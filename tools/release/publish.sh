@@ -71,10 +71,8 @@ echo "release: publishing${unpublished}"
 git config --global --add safe.directory "${CI_PROJECT_DIR}"
 corepack enable
 pnpm install --frozen-lockfile
+# Builds dist/. The rest of the gate already passed on this commit: the job needs `test`.
 pnpm typecheck
-pnpm lint
-pnpm depcruise
-pnpm test
 # One at a time: concurrent uploads that share dependencies have deadlocked
 # GitLab's package processing. Already-published versions are skipped. The
 # checkout is a detached HEAD, which pnpm's branch check would reject.
