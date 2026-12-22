@@ -1,5 +1,18 @@
 # @yadad/editor
 
+## 0.22.0
+
+### Minor Changes
+
+- 470ef3d: A field can no longer be removed while something still names it: a calendar's or board's done field, saved filters, compare columns, row actions, checklists, the entity's own actions, or another entity's `display` or `colorFrom`. `removeField` takes the other entities as an optional fourth argument for that last case; `EntityFieldsEditor` passes its `entities`. A dashboard over another entity with the same field id no longer blocks a removal.
+
+### Patch Changes
+
+- Updated dependencies [be8b73a]
+- Updated dependencies [b69dcee]
+  - @yadad/core@0.21.1
+  - @yadad/runtime@0.23.0
+
 ## 0.21.0
 
 ### Minor Changes

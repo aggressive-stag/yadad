@@ -1,5 +1,11 @@
 # @yadad/core
 
+## 0.21.1
+
+### Patch Changes
+
+- be8b73a: A wrong value under `not` on a datetime field is reported once, not twice.
+
 ## 0.21.0
 
 ### Minor Changes
