@@ -1027,7 +1027,6 @@ function containsViewerLeaf(value: unknown, depth = 0): boolean {
   return containsViewerLeaf(value["condition"], depth + 1);
 }
 
-/** `editableWhen` only narrows `editable: true`, so it needs it (RFC 0006). */
 /** Checks a column's `compare` (RFC 0007): exactly one of `to` and `field`, and not on an editable column. Field types are checked in the set pass. */
 function checkCompare(errors: Errors, column: JsonObject, path: Path): void {
   const compare = column["compare"];
@@ -1054,6 +1053,7 @@ function checkCompare(errors: Errors, column: JsonObject, path: Path): void {
   }
 }
 
+/** `editableWhen` only narrows `editable: true`, so it needs it (RFC 0006). */
 function checkEditableWhen(errors: Errors, owner: JsonObject, path: Path): void {
   if (owner["editableWhen"] !== undefined && owner["editable"] !== true) {
     errors.add([...path, "editableWhen"], "invalid-value", `"editableWhen" has no effect while "editable" is not true.`, "editableWhen only narrows editable: true. Set editable to true or remove editableWhen.");
@@ -2219,7 +2219,6 @@ function checkQuickFilterExtras(errors: DocumentError[], document: string, entit
   }
 }
 
-/** A tags field holds a list (RFC 0008 item 15): no order, no partition. */
 /** A `readOnly` field (RFC 0010 item 8) is set by the server: a form cannot ask for it and a table cannot edit it in place. */
 function checkNotReadOnly(errors: DocumentError[], document: string, entity: EntityDocument, fieldId: string, path: Path, what: string): void {
   const field = entity.fields.find((f) => f.id === fieldId);
@@ -2233,6 +2232,7 @@ function checkNotReadOnly(errors: DocumentError[], document: string, entity: Ent
   });
 }
 
+/** A tags field holds a list (RFC 0008 item 15): no order, no partition. */
 function checkNotTags(errors: DocumentError[], document: string, entity: EntityDocument, fieldId: string, path: Path, what: string): void {
   const field = entity.fields.find((f) => f.id === fieldId);
   if (field?.type !== "tags") return;
@@ -2257,7 +2257,6 @@ function checkReferenceOps(errors: DocumentError[], document: string, entity: En
       return;
     case "not":
       checkReferenceOps(errors, document, entity, condition.condition, [...base, "condition"]);
-      checkDatetimeConditions(errors, document, entity, condition.condition, [...base, "condition"]);
       return;
     case "viewerIn":
     case "fieldEqFact": // comparing a reference with the viewer's own fact value is the point (RFC 0009 item 1)

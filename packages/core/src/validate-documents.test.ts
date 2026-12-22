@@ -661,3 +661,10 @@ describe("RFC 0009 — set-level refs (fieldEqFact, subRecords)", () => {
     expect(result.warnings.map((w) => [w.path, w.code])).toEqual([["/facts/1", "empty"]]);
   });
 });
+
+test("a wrong datetime value under `not` is reported once", () => {
+  const entity = { kind: "entity", specVersion: 8, id: "visit", revision: 1, fields: [{ id: "at", type: "datetime", label: "At" }] };
+  const table = { kind: "table", specVersion: 8, id: "visits", revision: 1, entity: "visit", dataSource: "db", columns: [{ field: "at" }], filter: { op: "not", condition: { op: "eq", field: "at", value: "yesterday" } } };
+  const result = validateDocuments([entity, table]);
+  expect(result.ok ? [] : result.errors.map((e) => e.path)).toEqual(["/filter/condition/value"]);
+});
