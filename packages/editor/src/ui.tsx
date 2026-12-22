@@ -22,6 +22,11 @@ export function choiceField(id: string, label: string, choices: readonly string[
   return { id, type: "select", label, options: { source: "static", values: [...choices] } };
 }
 
+/** What a picker calls an item: its label, with the id behind it when another item has the same label. The choice is found again by this text, so it has to be unique. */
+export function pickLabel(item: { readonly id: string; readonly label: string }, among: readonly { readonly id: string; readonly label: string }[]): string {
+  return among.some((other) => other.id !== item.id && other.label === item.label) ? `${item.label} (${item.id})` : item.label;
+}
+
 /** A document-style id from a title: lowercase letters, digits and underscores, unique among `used`. */
 export function idFromTitle(title: string, used: Iterable<string>, fallback: string): string {
   const slug = title

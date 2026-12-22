@@ -12,7 +12,7 @@ import { applyEdit, editRunner } from "./save-result.js";
 import { arrowStep, DropIndicator, ReorderGrip, useReorder } from "./reorder.js";
 import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import type { ConditionDraft } from "./condition-builder.js";
-import { asText, choiceField, describeCondition, idFromTitle, propertyInput, toolbarStyle, warningList } from "./ui.js";
+import { asText, choiceField, describeCondition, idFromTitle, pickLabel, propertyInput, toolbarStyle, warningList } from "./ui.js";
 import {
   addFormItem,
   addSection,
@@ -382,22 +382,26 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, 
       const textFields = (child?.fields ?? []).filter((f) => f.type === "text");
       const boolFields = (child?.fields ?? []).filter((f) => f.type === "boolean");
       const numFields = [{ id: "", label: "(no order field)" } as const, ...(child?.fields ?? []).filter((f) => f.type === "number")];
+      const pickedLabel = (list: readonly { readonly id: string; readonly label: string }[], fieldId: string | undefined): string | undefined => {
+        const picked = list.find((f) => f.id === fieldId);
+        return picked && pickLabel(picked, list);
+      };
       const patchDraft = (patch: Partial<SubRecordDraft>) => setSubEdit({ sectionId: section.id, draft: { ...draft, ...patch } });
       const ready = draft.entity !== "" && draft.via !== "" && draft.titleField !== "" && draft.doneField !== "";
       return (
         <div data-yadad-subrecord-builder={section.id} style={{ marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
               <div data-yadad-editor-toolbar="" style={toolbarStyle}>
-                {propertyInput(registry, `${base}-sub-via-${section.id}`, choiceField("sub_via", "Linked by", viaFields.map((f) => f.label)), childLabel(draft.entity, draft.via), (v) =>
-                  patchDraft({ via: viaFields.find((f) => f.label === v)?.id ?? draft.via }),
+                {propertyInput(registry, `${base}-sub-via-${section.id}`, choiceField("sub_via", "Linked by", viaFields.map((f) => pickLabel(f, viaFields))), pickedLabel(viaFields, draft.via), (v) =>
+                  patchDraft({ via: viaFields.find((f) => pickLabel(f, viaFields) === v)?.id ?? draft.via }),
                 )}
-                {propertyInput(registry, `${base}-sub-title-${section.id}`, choiceField("sub_title", "Row title from", textFields.map((f) => f.label)), childLabel(draft.entity, draft.titleField), (v) =>
-                  patchDraft({ titleField: textFields.find((f) => f.label === v)?.id ?? draft.titleField }),
+                {propertyInput(registry, `${base}-sub-title-${section.id}`, choiceField("sub_title", "Row title from", textFields.map((f) => pickLabel(f, textFields))), pickedLabel(textFields, draft.titleField), (v) =>
+                  patchDraft({ titleField: textFields.find((f) => pickLabel(f, textFields) === v)?.id ?? draft.titleField }),
                 )}
-                {propertyInput(registry, `${base}-sub-done-${section.id}`, choiceField("sub_done", "Tick from", boolFields.map((f) => f.label)), childLabel(draft.entity, draft.doneField), (v) =>
-                  patchDraft({ doneField: boolFields.find((f) => f.label === v)?.id ?? draft.doneField }),
+                {propertyInput(registry, `${base}-sub-done-${section.id}`, choiceField("sub_done", "Tick from", boolFields.map((f) => pickLabel(f, boolFields))), pickedLabel(boolFields, draft.doneField), (v) =>
+                  patchDraft({ doneField: boolFields.find((f) => pickLabel(f, boolFields) === v)?.id ?? draft.doneField }),
                 )}
-                {propertyInput(registry, `${base}-sub-order-${section.id}`, choiceField("sub_order", "Order by", numFields.map((f) => f.label)), numFields.find((f) => f.id === (draft.orderField ?? ""))?.label ?? "(no order field)", (v) => {
-                  const picked = numFields.find((f) => f.label === v)?.id ?? "";
+                {propertyInput(registry, `${base}-sub-order-${section.id}`, choiceField("sub_order", "Order by", numFields.map((f) => pickLabel(f, numFields))), pickedLabel(numFields, draft.orderField) ?? "(no order field)", (v) => {
+                  const picked = numFields.find((f) => pickLabel(f, numFields) === v)?.id ?? "";
                   patchDraft({ orderField: picked === "" ? undefined : picked });
                 })}
                 {propertyInput(registry, `${base}-sub-add-${section.id}`, { id: "sub_add", type: "text", label: "Add button label (optional)" }, draft.addLabel ?? "", (v) => patchDraft({ addLabel: asText(v) }))}

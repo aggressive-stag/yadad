@@ -4,7 +4,7 @@ import type { EntityDocument } from "@yadad/core";
 import { mockRegistry } from "@yadad/testing";
 import { useState } from "react";
 import { afterEach, describe, expect, test } from "vitest";
-import { builtOf, ConditionBuilder } from "./condition-builder.js";
+import { builtOf, ConditionBuilder, starterDraft } from "./condition-builder.js";
 import type { ConditionDraft } from "./condition-builder.js";
 
 afterEach(cleanup);
@@ -38,6 +38,36 @@ function Harness({ initial, onDraft }: { initial: ConditionDraft; onDraft: (d: C
     />
   );
 }
+
+describe("a tags field", () => {
+  const note: EntityDocument = { kind: "entity", specVersion: 8, id: "note", revision: 1, fields: [{ id: "tags", type: "tags", label: "Tags" }, { id: "a", type: "text", label: "Name" }, { id: "b", type: "text", label: "Name" }] };
+  function Notes({ initial, onDraft }: { initial: ConditionDraft | undefined; onDraft: (d: ConditionDraft | undefined) => void }) {
+    const [draft, setDraft] = useState(initial);
+    return <ConditionBuilder id="t" label="Show only when" registry={mockRegistry} entity={note} draft={draft} onChange={(d) => { setDraft(d); onDraft(d); }} />;
+  }
+  const last = (drafts: (ConditionDraft | undefined)[]) => builtOf(drafts.at(-1));
+
+  test("can be asked whether it contains a tag", () => {
+    const drafts: (ConditionDraft | undefined)[] = [];
+    const start = starterDraft(note.fields);
+    expect(start?.comparisons[0]?.op).toBe("contains"); // "is" is not something tags can be
+    render(<Notes initial={start} onDraft={(d) => drafts.push(d)} />);
+    fireEvent.change(document.getElementById("t-value-0") as HTMLInputElement, { target: { value: "urgent" } });
+    expect(last(drafts)).toEqual({ op: "contains", field: "tags", value: "urgent" });
+  });
+
+  test("keeps the list of an existing \"is one of\"", () => {
+    render(<Notes initial={{ combine: "all", comparisons: [{ not: false, op: "in", field: "tags", values: ["red", "blue"] }] }} onDraft={() => undefined} />);
+    expect((document.getElementById("t-value-0") as HTMLInputElement).value).toContain("red");
+  });
+
+  test("two fields with one label can both be picked", () => {
+    const drafts: (ConditionDraft | undefined)[] = [];
+    render(<Notes initial={starterDraft(note.fields)} onDraft={(d) => drafts.push(d)} />);
+    fireEvent.change(document.getElementById("t-field-0") as HTMLSelectElement, { target: { value: "Name (b)" } });
+    expect(drafts.at(-1)?.comparisons[0]).toMatchObject({ field: "b" });
+  });
+});
 
 describe("ConditionBuilder", () => {
   test("changing the field resets an operator the new type does not offer", () => {

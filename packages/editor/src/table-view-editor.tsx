@@ -12,7 +12,7 @@ import type { EditorResult } from "./save-result.js";
 import { arrowStep, DropIndicator, ReorderGrip, useReorder } from "./reorder.js";
 import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import type { ConditionDraft } from "./condition-builder.js";
-import { asText, choiceField, describeCondition, propertyInput, toolbarStyle } from "./ui.js";
+import { asText, choiceField, describeCondition, pickLabel, propertyInput, toolbarStyle } from "./ui.js";
 import { ViewerRule } from "./viewer-rule.js";
 import { rowActionTargets, setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, setRowAction, setRowActionVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
 import { EditVisibleRule } from "./edit-visible-rule.js";
@@ -398,7 +398,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
               {toFields.length === 0 ? (
                 <p>{`${pickedTarget ? targetLabel(pickedTarget) : "The target"} has no ${pickedFrom?.type ?? "matching"} field to match.`}</p>
               ) : (
-                propertyInput(registry, `${base}-ra-to`, choiceField("row_action_to", "With this field of the target", toFields.map((f) => f.label)), pickedTo?.label, (v) => setRowTo(toFields.find((f) => f.label === v)?.id))
+                propertyInput(registry, `${base}-ra-to`, choiceField("row_action_to", "With this field of the target", toFields.map((f) => pickLabel(f, toFields))), pickedTo && pickLabel(pickedTo, toFields), (v) => setRowTo(toFields.find((f) => pickLabel(f, toFields) === v)?.id))
               )}
               <Button label="Set row action" type="button" variant="secondary" disabled={!pickedTarget || !pickedFrom || !pickedTo} onPress={applyRowAction} />
               {action && <Button label="Remove row action" type="button" variant="secondary" disabled={false} onPress={() => run(setRowAction(current, entity, context, undefined), () => announce("Row action removed."))} />}

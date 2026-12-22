@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { buildGroup, describeComparisonValue, isViewerComparison, OPERATOR_WORDS, operatorsFor, parseGroup, roundTrips, takesRelativeDate, takesRelativeInstant, takesValue } from "./conditions.js";
 import type { Comparison, Group } from "./conditions.js";
 import { renderInput } from "./inputs.js";
-import { choiceField, describeCondition } from "./ui.js";
+import { asText, choiceField, describeCondition, pickLabel } from "./ui.js";
 
 /** A relative date still being typed: the number of days may be empty. */
 interface DraftRelativeDate {
@@ -35,10 +35,13 @@ interface DraftGroup {
 /** The draft shape the editors keep in state; exported for their hooks. */
 export type ConditionDraft = DraftGroup;
 
+/** A new comparison on a field, with the first operator its type offers ("is" for most, "contains" for tags). */
+const startOn = (field: Field): DraftComparison => ({ not: false, op: operatorsFor(field.type)[0] ?? "eq", field: field.id });
+
 /** A fresh draft to start a new condition: one comparison, no value yet. */
 export function starterDraft(fields: readonly Field[], excludeField?: string): DraftGroup | undefined {
   const field = fields.find((f) => f.id !== excludeField);
-  return field ? { combine: "all", comparisons: [{ not: false, op: "eq", field: field.id }] } : undefined;
+  return field ? { combine: "all", comparisons: [startOn(field)] } : undefined;
 }
 
 /** A fresh draft that reads the viewer: one comparison on the first fact, no values yet. */
@@ -136,7 +139,7 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
     const next = entity?.fields.find((f) => f.id === fieldId);
     const current = draft?.comparisons[i];
     const keep = next !== undefined && current !== undefined && operatorsFor(next.type).includes(current.op);
-    setComparison(i, { field: fieldId, ...(keep ? {} : { op: "eq" as const }), value: undefined, values: undefined });
+    setComparison(i, { field: fieldId, ...(keep || next === undefined ? {} : { op: startOn(next).op }), value: undefined, values: undefined });
   };
   const onOperator = (i: number, op: DraftComparison["op"]) => {
     // A date comparison keeps "today plus N" when only the operator changes between comparing ops.
@@ -149,7 +152,7 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
 
   const onSource = (i: number, source: keyof typeof SOURCES) => {
     if (source === "viewer") setComparison(i, { op: "viewerIn", field: facts[0]!.id, value: undefined, values: undefined });
-    else setComparison(i, { op: "eq", field: candidates[0]!.id, value: undefined, values: undefined });
+    else setComparison(i, { ...startOn(candidates[0]!), value: undefined, values: undefined });
   };
   const onFact = (i: number, factId: string) => setComparison(i, { field: factId, values: undefined });
 
@@ -186,7 +189,7 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
               return (
                 <div key={i} data-yadad-condition-comparison={`${id}-${i}`} style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)", alignItems: "center", marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
                   {candidates.length > 0 && renderInput(registry, choiceField("source", "Compare", Object.values(SOURCES)), SOURCES.viewer, { inputId: `${id}-source-${i}`, invalid: false }, () => onSource(i, "field"))}
-                  {renderInput(registry, choiceField("fact", label, facts.map((x) => x.label)), fact.label, { inputId: `${id}-fact-${i}`, invalid: false }, (v) => onFact(i, facts.find((x) => x.label === v)?.id ?? c.field))}
+                  {renderInput(registry, choiceField("fact", label, facts.map((x) => pickLabel(x, facts))), pickLabel(fact, facts), { inputId: `${id}-fact-${i}`, invalid: false }, (v) => onFact(i, facts.find((x) => pickLabel(x, facts) === v)?.id ?? c.field))}
                   <span>is one of</span>
                   <span role="group" aria-label={`Values of ${fact.label}`} style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--yadad-space-1, 0.25rem)" }}>
                     {factValues(fact).map((v) => (
@@ -211,7 +214,7 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
             return (
               <div key={i} data-yadad-condition-comparison={`${id}-${i}`} style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)", alignItems: "center", marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
                 {facts.length > 0 && renderInput(registry, choiceField("source", "Compare", Object.values(SOURCES)), SOURCES.field, { inputId: `${id}-source-${i}`, invalid: false }, () => onSource(i, "viewer"))}
-                {renderInput(registry, choiceField("field", label, candidates.map((x) => x.label)), labelOf(c.field), { inputId: fieldId, invalid: false }, (v) => onField(i, candidates.find((x) => x.label === v)?.id ?? c.field))}
+                {renderInput(registry, choiceField("field", label, candidates.map((x) => pickLabel(x, candidates))), pickLabel(f, candidates), { inputId: fieldId, invalid: false }, (v) => onField(i, candidates.find((x) => pickLabel(x, candidates) === v)?.id ?? c.field))}
                 {renderInput(registry, opField, OPERATOR_WORDS[c.op] ?? "is", { inputId: opId, invalid: false }, (v) => {
                   const op = ops.find((o) => OPERATOR_WORDS[o] === v);
                   if (op) onOperator(i, op);
@@ -258,6 +261,10 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
                       ? renderInput(registry, DAYS_FIELD, c.value.daysFromToday, { inputId: `${id}-days-${i}`, invalid: false }, (v) =>
                           setComparison(i, { value: { daysFromToday: typeof v === "number" && Number.isInteger(v) ? v : undefined } }),
                         )
+                      : f.type === "tags" && c.op === "in"
+                      ? renderInput(registry, f, c.values as FieldValue | undefined, { inputId: `${id}-value-${i}`, invalid: false }, (v) => setComparison(i, { values: Array.isArray(v) ? v : undefined }))
+                      : f.type === "tags" // "contains" asks for one tag, not a list
+                      ? renderInput(registry, { id: f.id, type: "text", label: f.label }, asText(c.value as FieldValue | undefined), { inputId: `${id}-value-${i}`, invalid: false }, (v) => setComparison(i, { value: asText(v) === "" ? undefined : asText(v) }))
                       : renderInput(registry, f, c.value as FieldValue | undefined, { inputId: `${id}-value-${i}`, invalid: false }, (v) => setComparison(i, { value: v }))}
                   </>
                 )}
@@ -273,7 +280,7 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
               type="button"
               variant="secondary"
               disabled={false}
-              onPress={() => onChange({ combine: draft.combine, comparisons: [...draft.comparisons, candidates.length > 0 ? { not: false, op: "eq", field: candidates[0]!.id } : { not: false, op: "viewerIn", field: facts[0]!.id }] })}
+              onPress={() => onChange({ combine: draft.combine, comparisons: [...draft.comparisons, candidates.length > 0 ? startOn(candidates[0]!) : { not: false, op: "viewerIn", field: facts[0]!.id }] })}
             />
           </div>
         </>

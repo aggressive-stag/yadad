@@ -13,7 +13,7 @@ import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import { EditFormSettings } from "./edit-visible-rule.js";
 import { ViewerRule } from "./viewer-rule.js";
 import type { ConditionDraft } from "./condition-builder.js";
-import { asText, choiceField, describeCondition, propertyInput, toolbarStyle } from "./ui.js";
+import { asText, choiceField, describeCondition, pickLabel, propertyInput, toolbarStyle } from "./ui.js";
 import {
   addBoardCardField,
   addBoardGroupBy,
@@ -453,7 +453,7 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
               {toFields.length === 0 ? (
                 <p>{`${pickedTarget ? targetLabel(pickedTarget) : "The target"} has no ${pickedFrom?.type ?? "matching"} field to match.`}</p>
               ) : (
-                propertyInput(registry, `${base}-ra-to`, choiceField("row_action_to", "With this field of the target", toFields.map((f) => f.label)), pickedTo?.label, (v) => setRowTo(toFields.find((f) => f.label === v)?.id))
+                propertyInput(registry, `${base}-ra-to`, choiceField("row_action_to", "With this field of the target", toFields.map((f) => pickLabel(f, toFields))), pickedTo && pickLabel(pickedTo, toFields), (v) => setRowTo(toFields.find((f) => pickLabel(f, toFields) === v)?.id))
               )}
               <Button label="Set row action" type="button" variant="secondary" disabled={!pickedTarget || !pickedFrom || !pickedTo} onPress={applyRowAction} />
               {action && viewer && <ViewerRule registry={registry} viewer={viewer} rule="Open rows" target="row action" condition={action.visibleWhen} otherwise="Rows open for everyone" onSet={(c) => run(setRowActionVisibleWhen(current, c), () => announce("Row action: updated who it opens for."))} />}
