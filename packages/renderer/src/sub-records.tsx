@@ -1,5 +1,5 @@
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, RecordActionItem, RecordValues, ReferenceField, Registry, SubRecordSection } from "@yadad/core";
-import { canEditField, sortRecords, submitEdit, submitForm } from "@yadad/runtime";
+import { adapterFailure, canEditField, sortRecords, submitEdit, submitForm } from "@yadad/runtime";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
@@ -33,6 +33,9 @@ export interface SubRecordSectionProps {
   readonly parent?: DataRecord;
 }
 
+/** The most rows a checklist loads, the records protocol's own per-request cap. */
+const CHECKLIST_LIMIT = 500;
+
 /** The row being edited: its id, the values typed so far, and the errors of the last try. */
 interface EditingRow {
   readonly id: string;
@@ -45,6 +48,9 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   const refEntities = entities ?? documents?.entities;
   const { Table, Button, ErrorSummary } = registry.layout;
   const [rows, setRows] = useState<readonly DataRecord[]>([]);
+  /** More rows exist than were loaded. */
+  const [more, setMore] = useState(false);
+  const [reloads, setReloads] = useState(0);
   const [status, setStatus] = useState<"loading" | "loaded" | "failed">("loading");
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState<RecordValues>({});
@@ -76,10 +82,16 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     let live = true;
     setStatus("loading");
     void adapter
-      .find(child.id, { filter: { op: "eq", field: viaField.id, value: parent.id } })
+      .find(child.id, {
+        filter: { op: "eq", field: viaField.id, value: parent.id },
+        // Sorted by the server, so a list past the limit keeps its first rows and not just any.
+        ...(orderField === undefined ? {} : { sort: [{ field: orderField.id, dir: "asc" as const }] }),
+        page: { offset: 0, limit: CHECKLIST_LIMIT },
+      })
       .then((page) => {
         if (!live) return;
         setRows(orderField === undefined ? page.items : sortRecords(page.items, [{ field: orderField.id, dir: "asc" }]));
+        setMore(page.total !== undefined ? page.total > page.items.length : (page.next ?? null) !== null);
         setStatus("loaded");
       })
       .catch((error: unknown) => {
@@ -90,7 +102,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     return () => {
       live = false;
     };
-  }, [adapter, child, viaField, parent, orderField, reloadKey]);
+  }, [adapter, child, viaField, parent, orderField, reloadKey, reloads]);
 
   // An added row or a row that entered editing gets its input focused once,
   // the same rule the table follows for the field it starts editing.
@@ -110,6 +122,8 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
 
   const refuse = useCallback((errors: readonly DocumentError[]): void => {
     announce(errors.map((e) => e.message).join(" ") || "The write was refused.");
+    // The row on screen is out of date: load what the server has, so the next try can succeed.
+    if (errors.some((e) => e.code === "forbidden" || e.code === "conflict" || e.code === "not-found")) setReloads((n) => n + 1);
   }, [announce]);
 
   const titleOf = (row: DataRecord): string => {
@@ -174,7 +188,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       setRows((r) => r.filter((x) => x.id !== row.id));
       announce(`Removed ${titleOf(row)}.`);
     } catch (error) {
-      announce(error instanceof Error ? error.message : String(error));
+      refuse(adapterFailure(error));
     } finally {
       setBusy(false);
     }
@@ -196,7 +210,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     // The row's inputs are labelled by the column headers, the table's own pattern.
     const common: CommonInputProps = { inputId, invalid: titleErrors.length > 0, labelledBy: `${uid}-col-title`, ...(titleErrors.length > 0 ? { describedBy: errorId } : {}) };
     const title = titleField === undefined ? null : inEdit && titleField
-      ? renderInput(registry, titleField, editing.values[sub.titleField], common, (v) => setEditing({ ...editing, values: { ...editing.values, [sub.titleField]: v ?? null }, errors: [] }), references)
+      ? renderInput(registry, titleField, sub.titleField in editing.values ? editing.values[sub.titleField] : row.values[sub.titleField], common, (v) => setEditing({ ...editing, values: { ...editing.values, [sub.titleField]: v ?? null }, errors: [] }), references)
       : editable
         ? <button type="button" data-yadad-sub-record-edit={row.id} onClick={() => { focusRow.current = row.id; setEditing({ id: row.id, values: {}, errors: [] }); }}>{titleOf(row)}</button>
         : <span>{titleOf(row)}</span>;
@@ -237,6 +251,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
         empty={<span>No rows yet.</span>}
         {...(rows.some((r) => actionsFor(r) !== undefined) ? { actionsLabel: "Actions" } : {})}
       />
+      {more && <p data-yadad-sub-records-more="">Showing the first {rows.length} rows.</p>}
       <div data-yadad-sub-record-add="">
         {titleField !== undefined && (
           <input

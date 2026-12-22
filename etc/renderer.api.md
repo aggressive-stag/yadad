@@ -34,6 +34,7 @@ export function BoardRenderer(input: BoardRendererProps): ReactNode;
 export interface BoardRendererProps {
     readonly dataSources: ReadonlyMap<string, DataAdapter>;
     readonly documents?: DocumentSet;
+    readonly drafts?: FormRendererProps["drafts"];
     readonly entities?: ReadonlyMap<string, EntityDocument>;
     // (undocumented)
     readonly entity: EntityDocument;
@@ -58,6 +59,7 @@ export function CalendarRenderer(input: CalendarRendererProps): ReactNode;
 export interface CalendarRendererProps {
     readonly dataSources: ReadonlyMap<string, DataAdapter>;
     readonly documents?: DocumentSet;
+    readonly drafts?: FormRendererProps["drafts"];
     readonly entities?: ReadonlyMap<string, EntityDocument>;
     // (undocumented)
     readonly entity: EntityDocument;
@@ -118,7 +120,7 @@ export interface DrillStep {
     readonly viewId: string;
 }
 
-// @public (undocumented)
+// @public
 export function FormRenderer(input: FormRendererProps): ReactNode;
 
 // @public (undocumented)

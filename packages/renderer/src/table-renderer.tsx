@@ -444,6 +444,15 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     for (const row of rows) if (row.getAttribute("data-yadad-row-edit") === id) row.querySelector<HTMLElement>("button")?.focus();
   }, [formOpen]);
   const [quick, setQuick] = useState<RecordValues>(() => initialQuickFilters(view, entity, viewerZone(formatting)));
+  // The document's own starting point changed under a mounted table (an editor's preview): start from the new one.
+  const startsFrom = JSON.stringify([view.sort ?? [], view.quickFilters ?? []]);
+  const [startedFrom, setStartedFrom] = useState(startsFrom);
+  if (startsFrom !== startedFrom) {
+    setStartedFrom(startsFrom);
+    setSort(view.sort ?? []);
+    setQuick(initialQuickFilters(view, entity, viewerZone(formatting)));
+    setPage(0);
+  }
   // RFC 0010 item 10: a text quick filter shows what the viewer types at once but commits (and reloads) only after a pause.
   const [typedQuick, setTypedQuick] = useState<Readonly<RecordValues>>({});
   const typedTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -504,6 +513,12 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     Promise.all([adapter.find(entity.id, mainQuery), prevLoad, nextLoad]).then(
       ([result, prev, next]) => {
         if (!current) return;
+        if (result.items.length === 0 && page > 0) {
+          // The page is gone: its last records were removed or left the filter. Go to the last one
+          // that exists; "No records yet." and no pager would leave the viewer nowhere to go.
+          setPage(result.total === undefined ? page - 1 : Math.min(page - 1, Math.max(0, Math.ceil(result.total / pageSize) - 1)));
+          return;
+        }
         setRows({ status: "loaded", items: result.items, ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
         // The response decides: total keeps offset paging; next with no total switches to cursors (RFC 0007).
         setPaging((prev) => {
@@ -547,6 +562,15 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     if (!first) return;
     document.getElementById(`${tableId}-${editingId}-${first.field}`)?.focus();
   }, [editingId, tableId, shownColumns, viewer, entity]);
+
+  // RFC 0007 compare columns: the word diff of each row against its comparator, by column. Diffing long
+  // text is the slowest thing a table does, so only new rows pay for it, not every keystroke or click.
+  const diffs = useMemo(() => {
+    const items = rows.status === "loaded" ? rows.items : [];
+    return new Map(shownColumns.flatMap((c) =>
+      c.compare !== undefined && entity.fields.some((f) => f.id === c.field && f.type === "text") ? [[diffKey(c), compareCells(items, { field: c.field, compare: c.compare }, edges[c.field])] as const] : [],
+    ));
+  }, [rows, edges, shownColumns, entity]);
 
   // Drafts (the form's rule): typed input in the open row edit is stored after a pause; a
   // restored draft alone never rewrites the store. An emptied edit clears the stored draft.
@@ -639,8 +663,9 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     } else {
       // A refused save keeps the draft: the text is still there to fix and retry.
       setEditing({ ...editing, state: { ...editing.state, errors: result.errors } });
-      // A refusal may mean the record's permissions changed: reload to refresh `can` (RFC 0006).
-      if (result.errors.some((e) => e.code === "forbidden")) setReloads((n) => n + 1);
+      // The row on screen is not what the server has: its permissions, its version or the record itself
+      // changed. Reload, so the next Edit starts from the current one instead of conflicting for ever.
+      if (result.errors.some((e) => e.code === "forbidden" || e.code === "conflict" || e.code === "not-found")) setReloads((n) => n + 1);
     }
   }
 
@@ -736,8 +761,7 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     );
 
   const items = rows.status === "loaded" ? rows.items : [];
-  // RFC 0007 compare columns: the word diff of each row against its comparator; undefined for a row without a neighbour.
-  const columnDiffs = columns.map((c) => (c.compare !== undefined && c.field.type === "text" ? compareCells(items, { field: c.field.id, compare: c.compare }, edges[c.field.id]) : undefined));
+  const columnDiffs = columns.map((c) => (c.compare !== undefined ? diffs.get(diffKey({ field: c.field.id, compare: c.compare })) : undefined));
   // Record actions (RFC 0007): the component draws these buttons; the renderer never builds one.
   const rowActions = items.map((record) => recordActions.items(record));
   const tableRows: TableRow<ReactNode>[] = items.map((record, rowIndex) => ({
@@ -925,6 +949,9 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     </>
   );
 }
+
+/** A compare column by what it compares, so two columns over one field keep their own diffs. */
+const diffKey = (c: { readonly field: string; readonly compare?: TableView["columns"][number]["compare"] }): string => JSON.stringify([c.field, c.compare]);
 
 const BOOLEAN_CHOICES = ["Yes", "No"];
 

@@ -8,6 +8,7 @@ import { loadFailure } from "./load-state.js";
 import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
+import type { FormRendererProps } from "./form-renderer.js";
 import { useReferences } from "./references.js";
 import type { ReferenceSupport } from "./references.js";
 import { checkViewSetup } from "./setup.js";
@@ -61,6 +62,8 @@ export interface BoardRendererProps {
   readonly viewer?: ResolvedViewer;
   /** The viewer's locale and zone for datetime fields (RFC 0007); absent, the environment's. */
   readonly formatting?: FieldFormatting;
+  /** Opt-in drafts for the edit form (`editForm`) and for tables opened from here: unsaved input survives leaving it. */
+  readonly drafts?: FormRendererProps["drafts"];
   /**
    * Called once after each **successful user-initiated write** made inside this
    * renderer: a move, a record action. Never on load or reload. A dashboard
@@ -100,7 +103,7 @@ interface Opened {
  * container, with the target table filtered by that card and a Back button.
  * The board stays mounted (hidden), so Back returns to the same grouping.
  */
-export function BoardRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, groupBy, initialGroupBy, onGroupByChange, viewer: viewerProp, formatting, onChanged }: BoardRendererProps): ReactNode {
+export function BoardRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, groupBy, initialGroupBy, onGroupByChange, viewer: viewerProp, formatting, drafts, onChanged }: BoardRendererProps): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -177,6 +180,7 @@ export function BoardRenderer({ entity: entityProp, view: viewProp, registry, da
           {...(initialGroupBy !== undefined ? { initialGroupBy } : {})}
           {...(onGroupByChange ? { onGroupByChange } : {})}
           {...(formatting ? { formatting } : {})}
+          {...(drafts !== undefined ? { drafts } : {})}
           {...(action && actionErrors.length === 0 && rowActionVisible(action, viewer) ? { onOpen: open } : {})}
           {...(onChanged ? { onChanged } : {})}
         />
@@ -189,7 +193,7 @@ export function BoardRenderer({ entity: entityProp, view: viewProp, registry, da
               {opened.heading}
             </h2>
           </div>
-          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(onChanged ? { onChanged } : {})} />
+          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
         </div>
       )}
     </div>
@@ -214,6 +218,8 @@ interface BoardBodyProps {
   readonly onGroupByChange?: (field: string) => void;
   readonly onOpen?: (record: DataRecord) => void;
   readonly formatting?: FieldFormatting;
+  /** Opt-in drafts for the edit form (`editForm`) and for tables opened from here: unsaved input survives leaving it. */
+  readonly drafts?: FormRendererProps["drafts"];
   readonly onChanged?: () => void;
 }
 
@@ -228,7 +234,7 @@ function moveErrors(error: unknown): DocumentError[] {
   return [{ path: "", code, message: failureMessage(error), hint: "The card is back in its column. Reload if the problem stays." }];
 }
 
-function BoardBody({ entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, formatting, onChanged }: BoardBodyProps): ReactNode {
+function BoardBody({ entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, formatting, drafts, onChanged }: BoardBodyProps): ReactNode {
   const clock = (): Date => now ?? new Date();
 
   // The grouping choice: uncontrolled state by default, host-controlled when `groupBy` is set.
@@ -591,6 +597,7 @@ function BoardBody({ entity, view, registry, dataSources, entities, reloadKey, n
           documents={documents}
           viewer={viewer}
           formatting={formatting}
+          drafts={drafts}
           onClose={closeEdit}
         />
       )}

@@ -8,6 +8,7 @@ import { loadFailure } from "./load-state.js";
 import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
+import type { FormRendererProps } from "./form-renderer.js";
 import { useReferences } from "./references.js";
 import type { ReferenceSupport } from "./references.js";
 import { checkViewSetup } from "./setup.js";
@@ -49,6 +50,8 @@ export interface CalendarRendererProps {
   readonly initialAnchor?: string;
   /** The viewer's locale and zone for datetime fields (RFC 0007); absent, the environment's. */
   readonly formatting?: FieldFormatting;
+  /** Opt-in drafts for the edit form (`editForm`) and for tables opened from here: unsaved input survives leaving it. */
+  readonly drafts?: FormRendererProps["drafts"];
   /**
    * Called once after each **successful user-initiated write** made inside this
    * renderer: a move, a record action. Never on load or reload. A dashboard
@@ -89,7 +92,7 @@ interface Opened {
  * container, with the target table filtered by that record and a Back button.
  * The calendar stays mounted (hidden), so Back returns to the same period.
  */
-export function CalendarRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, onChanged }: CalendarRendererProps): ReactNode {
+export function CalendarRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarRendererProps): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -166,6 +169,7 @@ export function CalendarRenderer({ entity: entityProp, view: viewProp, registry,
           {...(initialMode ? { initialMode } : {})}
           {...(initialAnchor !== undefined ? { initialAnchor } : {})}
           {...(formatting ? { formatting } : {})}
+          {...(drafts !== undefined ? { drafts } : {})}
           {...(action && actionErrors.length === 0 && rowActionVisible(action, viewer) ? { onOpen: open } : {})}
           {...(onChanged ? { onChanged } : {})}
         />
@@ -178,7 +182,7 @@ export function CalendarRenderer({ entity: entityProp, view: viewProp, registry,
               {opened.heading}
             </h2>
           </div>
-          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(onChanged ? { onChanged } : {})} />
+          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
         </div>
       )}
     </div>
@@ -202,6 +206,8 @@ interface CalendarBodyProps {
   readonly initialMode?: CalendarMode;
   readonly initialAnchor?: string;
   readonly formatting?: FieldFormatting;
+  /** Opt-in drafts for the edit form (`editForm`) and for tables opened from here: unsaved input survives leaving it. */
+  readonly drafts?: FormRendererProps["drafts"];
   readonly onChanged?: () => void;
 }
 
@@ -218,7 +224,7 @@ function moveErrors(error: unknown): DocumentError[] {
   return [{ path: "", code, message: failureMessage(error), hint: "The entry is back on its day. Reload if the problem stays." }];
 }
 
-function CalendarBody({ entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, initialMode, initialAnchor, formatting, onChanged }: CalendarBodyProps): ReactNode {
+function CalendarBody({ entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarBodyProps): ReactNode {
   const clock = (): Date => now ?? new Date();
   const modes = view.modes ?? DEFAULT_MODES;
   const weekStartsOn = view.weekStartsOn ?? 1;
@@ -551,6 +557,7 @@ function CalendarBody({ entity, view, registry, dataSources, entities, reloadKey
           documents={documents}
           viewer={viewer}
           formatting={formatting}
+          drafts={drafts}
           onClose={closeEdit}
         />
       )}

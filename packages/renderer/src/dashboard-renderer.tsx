@@ -166,7 +166,7 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
     const entity = view && view.kind !== "dashboard" ? documents.entities.get(view.entity) : undefined;
     if (!view || !entity) return null; // reported by checkDashboard
     if (item.widget === "count" || item.widget === "stat") {
-      return view.kind === "table" ? <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} /> : null;
+      return view.kind === "table" ? <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} formatting={formatting} /> : null;
     }
     if (item.widget === "series") {
       return view.kind === "table" ? (
@@ -180,11 +180,11 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
       return <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} onChanged={bump} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
     }
     if (view.kind === "calendar") {
-      return <CalendarRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={bump} />;
+      return <CalendarRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={bump} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     if (view.kind === "board") {
       // The group-by choice is uncontrolled inside a cell (RFC 0005).
-      return <BoardRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={bump} />;
+      return <BoardRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={bump} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     return null;
   };
@@ -230,13 +230,14 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
   );
 }
 
-const NUMBER_FORMAT = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+/** Grouped digits and at most two decimals, in the viewer's locale. */
+const numberText = (n: number, formatting: FieldFormatting | undefined): string => new Intl.NumberFormat(formatting?.locale, { maximumFractionDigits: 2 }).format(n);
 const NO_VALUE = "\u2014";
 
 /** A stat's value as text: grouped digits, at most two decimals, a dash for nothing. */
-function formatStat(value: AggregateResult["value"]): string {
+function formatStat(value: AggregateResult["value"], formatting: FieldFormatting | undefined): string {
   if (value === undefined) return NO_VALUE;
-  return typeof value === "number" ? NUMBER_FORMAT.format(value) : value;
+  return typeof value === "number" ? numberText(value, formatting) : value;
 }
 
 /** Loads a count or a stat and shows it through the registry's count component (a labelled number). */
@@ -247,6 +248,7 @@ function CountLoader({
   registry,
   dataSources,
   reloadKey,
+  formatting,
 }: {
   widget: CountWidget | StatWidget;
   view: TableView;
@@ -254,6 +256,7 @@ function CountLoader({
   registry: Registry<ReactNode>;
   dataSources: ReadonlyMap<string, DataAdapter>;
   reloadKey: number;
+  formatting?: FieldFormatting | undefined;
 }): ReactNode {
   const [result, setResult] = useState<AggregateResult | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
@@ -294,15 +297,15 @@ function CountLoader({
   if (widget.widget === "count") {
     // A counting server answers `total` in one read; a counting-free one walked pages up to the cap, and the cap with more pending shows "5000+" (RFC 0007).
     const capped = result !== undefined && result.partial && result.read === AGGREGATE_MAX_RECORDS;
-    return <Count label={widget.label} value={result?.total} {...(capped ? { text: `${NUMBER_FORMAT.format(AGGREGATE_MAX_RECORDS)}+` } : {})} />;
+    return <Count label={widget.label} value={result?.total} {...(capped ? { text: `${numberText(AGGREGATE_MAX_RECORDS, formatting)}+` } : {})} />;
   }
   const value = typeof result?.value === "number" ? result.value : undefined;
   return (
     <>
-      <Count label={widget.label} value={value} {...(result ? { text: formatStat(result.value) } : {})} />
+      <Count label={widget.label} value={value} {...(result ? { text: formatStat(result.value, formatting) } : {})} />
       {result?.partial ? (
         <small data-yadad-stat-partial="" role="note">
-          Partial: the first {NUMBER_FORMAT.format(result.read)} of {NUMBER_FORMAT.format(result.total)} records.
+          Partial: the first {numberText(result.read, formatting)}{result.total > result.read ? ` of ${numberText(result.total, formatting)}` : ""} records.
         </small>
       ) : null}
     </>
@@ -444,7 +447,7 @@ function SeriesLoader({
             ? references.display(referenceField, g.key).label
             : g.key,
     value: g.value,
-    text: g.value === undefined ? NO_VALUE : NUMBER_FORMAT.format(g.value),
+    text: g.value === undefined ? NO_VALUE : numberText(g.value, formatting),
   }));
 
   return <Series label={widget.label} display={widget.display} groups={groups} skipped={result?.skipped ?? 0} {...(result?.partial ? { partial: result.partial } : {})} loading={result === undefined} measureLabel={measureLabel(widget.measure)} aggregation={widget.measure.op} />;

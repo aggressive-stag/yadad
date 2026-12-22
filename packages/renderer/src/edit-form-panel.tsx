@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
 import type { FieldFormatting } from "./fields.js";
 import { FormRenderer } from "./form-renderer.js";
+import type { FormRendererProps } from "./form-renderer.js";
 
 /**
  * The form a calendar's or board's `editForm` names (card 107), or what is wrong with it. The table
@@ -41,6 +42,7 @@ export interface EditFormPanelProps {
   readonly documents?: DocumentSet | undefined;
   readonly viewer: ResolvedViewer;
   readonly formatting?: FieldFormatting | undefined;
+  readonly drafts?: FormRendererProps["drafts"] | undefined;
   /** Back was pressed, or a save went through (`saved` is the record the server answered with). */
   readonly onClose: (saved?: DataRecord) => void;
 }
@@ -50,7 +52,7 @@ export interface EditFormPanelProps {
  * panel opens, and the ordinary `FormRenderer` with `record`, so the save is the one card 99 built
  * (changed fields only, `baseVersion`, the conflict message in the form).
  */
-export function EditFormPanel({ entity, form, record, name, registry, dataSources, entities, documents, viewer, formatting, onClose }: EditFormPanelProps): ReactNode {
+export function EditFormPanel({ entity, form, record, name, registry, dataSources, entities, documents, viewer, formatting, drafts, onClose }: EditFormPanelProps): ReactNode {
   const { Button } = registry.layout;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -72,6 +74,7 @@ export function EditFormPanel({ entity, form, record, name, registry, dataSource
         {...(documents ? { documents } : {})}
         viewer={viewer}
         {...(formatting ? { formatting } : {})}
+        {...(drafts !== undefined ? { drafts } : {})}
         record={record}
         onSaved={(saved) => onClose(saved)}
       />

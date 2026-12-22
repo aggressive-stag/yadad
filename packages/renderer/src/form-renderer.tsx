@@ -76,11 +76,6 @@ export interface FormRendererProps {
 }
 
 /**
- * Renders a form view for its entity. Every visible piece (sections, fields,
- * the Save button) comes from the injected registry; saving goes through
- * runtime and the data adapter.
- */
-/**
  * An error on a field of the record being edited that this form does not render
  * (card 105): the viewer cannot change it here, so the summary says so and where
  * to fix it. The save stays blocked (the client or the server refused it); nothing
@@ -99,6 +94,11 @@ function clampRows(n: number | undefined): number {
   return Math.min(BATCH_ROW_CAP, Math.max(1, Math.floor(n)));
 }
 
+/**
+ * Renders a form view for its entity. Every visible piece (sections, fields,
+ * the Save button) comes from the injected registry; saving goes through
+ * runtime and the data adapter.
+ */
 export function FormRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, onSaved, drafts, viewer: viewerProp, documents: documentsProp, formatting, parent, reloadKey, initialRows, record: recordProp }: FormRendererProps): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
@@ -119,16 +119,20 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
   const [restored, setRestored] = useState<RestoredDraft | null>(initial);
   const [state, setState] = useState<FormState>(initial ? { values: initial.values, errors: initial.invalidFields } : emptyFormState);
   const [saving, setSaving] = useState(false);
+  // Only input typed in this session is written back, so restoring alone never touches the stored draft.
+  const typed = useRef(false);
   if (record !== seenRecord) {
     // The host handed over another record (or a newer version of this one): start from it.
     setSeenRecord(record);
     setBase(record);
-    setState(emptyFormState);
+    typed.current = false; // nothing typed into this record yet, so its stored draft is not ours to clear
+    const draft = record?.id === seenRecord?.id ? undefined : store?.load(view.id, record?.id);
+    const next = draft ? restoreDraft(entity, draft, record?.version) : null;
+    setRestored(next);
+    setState(next ? { values: next.values, errors: next.invalidFields } : emptyFormState);
   }
   // What the form shows: the record's values under what the viewer changed (a create form has no record).
   const current = base ? { ...base.values, ...state.values } : state.values;
-  // Only input typed in this session is written back, so restoring alone never touches the stored draft.
-  const typed = useRef(false);
 
   // The batch composer (RFC 0009 item 4): `repeat: "batch"` renders the field
   // set once per queued row and the submit writes all rows through one atomic
