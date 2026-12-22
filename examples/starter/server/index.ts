@@ -86,8 +86,9 @@ function toSql(entity: EntityDocument, c: Condition, params: (string | number)[]
       for (const [i, v] of list.entries()) params.push(scalar(v, `${path}/values/${i}`));
       return `${column} IN (${list.map(() => "?").join(", ")})`;
     }
-    case "empty": return `${col()} IS NULL`;
-    case "notEmpty": return `${col()} IS NOT NULL`;
+    // Blank text is empty too, as in the engine's own adapters.
+    case "empty": return `ifnull(${col()}, '') = ''`;
+    case "notEmpty": return `ifnull(${col()}, '') <> ''`;
     case "and":
     case "or":
       return "(" + nested("conditions").map((x, i) => toSql(entity, x, params, `${path}/conditions/${i}`)).join(op === "and" ? " AND " : " OR ") + ")";
@@ -187,7 +188,9 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
       const merged: Values = { ...(JSON.parse(row.vals) as Values), ...patch };
       for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
       values(); // shape check
-      validate(entity, merged, "/values");
+      // A readOnly value is the server's own: what is stored is not the client's to answer for, only what it sent.
+      const theirs = Object.fromEntries(Object.entries(merged).filter(([k]) => k in patch || entity.fields.find((f) => f.id === k)?.readOnly !== true));
+      validate(entity, theirs, "/values");
       const r = db.prepare("UPDATE records SET vals = ?, revision = ?, version = version + 1 WHERE rid = ? RETURNING *").get(JSON.stringify(merged), revision, row.rid) as Row;
       return { status: 200, body: toRecord(r) };
     }
