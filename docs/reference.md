@@ -236,6 +236,21 @@ The widgets:
 
 The board, form and batch form examples above can be embedded the same way. Views are separate documents, so a dashboard never repeats them; it points at them by id.
 
+## Limits, and what the viewer sees past them
+
+| What | Limit | Past it |
+|---|---|---|
+| Table page | `pageSize`, 25 by default, at most 1,000 | A pager. |
+| Checklist rows | 500 | The first 500 in `orderField` order, and "Showing the first 500 rows." |
+| Choices in a reference picker or filter | 200 | The first 200, and a line that says so. |
+| Reference labels looked up at once | 500 different records | The rest show the record's id. "Unknown" always means the record is gone. |
+| Board cards | 1,000 in 50 columns | The first 1,000, and a note. |
+| Calendar entries in a period | 2,000 | The first 2,000, and a note. |
+| Records read for a `stat` or a `series` | 5,000 | The value covers what was read and is marked partial. |
+| Groups in a `series` | `limit`, 50 by default, at most 200 | A date series keeps the newest; any other keeps the first in the chosen order. |
+
+A server may send less than it is asked for. The records protocol's own default is 50 records a request and its cap is 500.
+
 ## See also
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md), section 6 for the design of each kind and section 7 for validation.
