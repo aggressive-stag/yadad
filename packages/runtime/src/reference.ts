@@ -127,6 +127,31 @@ export async function resolveReferenceColors(adapter: DataAdapter, target: Entit
   return colors;
 }
 
+/** What a reference cell shows of its target record. */
+export interface ResolvedReference {
+  readonly label: string;
+  /** The `colorFrom` colour, when the field has one and it paints a `#RRGGBB`. */
+  readonly color?: string;
+}
+
+/**
+ * Resolves the label and the `colorFrom` colour of a set of record ids from one read per
+ * record. An id is null when its record does not exist. At most `REFERENCE_RESOLVE_LIMIT`
+ * ids are read; the ones past it are absent, which is "not looked up", never "deleted".
+ */
+export async function resolveReferences(adapter: DataAdapter, target: EntityDocument, field: ReferenceField, ids: readonly string[]): Promise<ReadonlyMap<string, ResolvedReference | null>> {
+  const display = referenceDisplayField(target, field);
+  const colour = field.colorFrom === undefined ? undefined : referenceColorField(target, field);
+  const unique = [...new Set(ids.filter((id) => id !== ""))].slice(0, REFERENCE_RESOLVE_LIMIT);
+  const records = await Promise.all(unique.map((id) => adapter.findOne(target.id, id)));
+  return new Map(unique.map((id, i) => {
+    const record = records[i];
+    if (!record) return [id, null];
+    const color = colour ? referenceColorOf(record.values[colour.id], colour) : undefined;
+    return [id, { label: referenceLabel(record, display), ...(color === undefined ? {} : { color }) }];
+  }));
+}
+
 /**
  * Resolves labels for a set of record ids (duplicates and blanks are
  * ignored). The returned map holds only ids whose record exists, so a missing

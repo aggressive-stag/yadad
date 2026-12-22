@@ -1,4 +1,4 @@
-import type { Condition, DataAdapter, FieldValue, Measure, RecordValues, SeriesBucket, SeriesSortBy, SeriesSortDir } from "@yadad/core";
+import type { Condition, DataAdapter, FieldValue, Measure, Query, RecordValues, SeriesBucket, SeriesSortBy, SeriesSortDir } from "@yadad/core";
 import { isIsoDate, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX } from "@yadad/core";
 import { resolveRelativeDates } from "./condition.js";
 import { walkWithNext } from "./memory-adapter.js";
@@ -18,7 +18,7 @@ export interface AggregateResult {
   readonly partial: boolean;
   /** Records the value was computed from. */
   readonly read: number;
-  /** Records that matched the filter. */
+  /** Records that matched the filter; equal to `read` when the result is partial and the server does not count. */
   readonly total: number;
 }
 
@@ -95,6 +95,35 @@ export function computeMeasure(records: readonly RecordValues[], measure: Measur
   return acc.result();
 }
 
+/**
+ * Feeds every matching record to `add`, up to `maxRecords`. A server that counts is paged by
+ * offset until its total; one that does not (RFC 0007) by following `next`. `total` is
+ * undefined while nobody knows it: more records were pending when the cap was reached.
+ */
+async function readRecords(
+  adapter: DataAdapter,
+  entityId: string,
+  base: Omit<Query, "page">,
+  limits: { readonly maxRecords: number; readonly pageSize: number },
+  add: (values: RecordValues) => void,
+): Promise<{ readonly read: number; readonly total: number | undefined }> {
+  let read = 0;
+  let cursor: string | undefined;
+  let total: number | undefined;
+  while (read < limits.maxRecords) {
+    const limit = Math.min(limits.pageSize, limits.maxRecords - read);
+    const page = await adapter.find(entityId, { ...base, page: cursor === undefined ? { offset: read, limit } : { cursor, limit } });
+    for (const record of page.items) add(record.values);
+    read += page.items.length;
+    total = page.total;
+    cursor = page.next ?? undefined;
+    if (page.items.length === 0) return { read, total: total ?? read };
+    if (total !== undefined ? read >= total : cursor === undefined) return { read, total: total ?? read };
+    if (total !== undefined) cursor = undefined; // a total keeps offset paging
+  }
+  return { read, total };
+}
+
 export interface AggregateOptions {
   /** The filter to apply: usually the table view's fixed filter and the widget's, joined with `and`. Relative dates are resolved here. */
   readonly filter?: Condition;
@@ -130,16 +159,9 @@ export async function aggregate(adapter: DataAdapter, entityId: string, measure:
   const maxRecords = options.maxRecords ?? AGGREGATE_MAX_RECORDS;
   const pageSize = options.pageSize ?? AGGREGATE_PAGE_SIZE;
   const acc = accumulator(measure);
-  let read = 0;
-  let total = 0;
-  while (read < maxRecords) {
-    const page = await adapter.find(entityId, { ...base, page: { offset: read, limit: Math.min(pageSize, maxRecords - read) } });
-    for (const record of page.items) acc.add(record.values);
-    read += page.items.length;
-    total = page.total ?? read; // RFC 0007: card 34h (no total: the pages are not followed by `next` yet)
-    if (page.items.length === 0 || read >= total) break;
-  }
-  return { value: acc.result(), partial: total > read, read, total };
+  const { read, total } = await readRecords(adapter, entityId, base, { maxRecords, pageSize }, acc.add);
+  // More records than were read, but nobody knows how many: `total` then repeats `read`.
+  return { value: acc.result(), partial: total === undefined || total > read, read, total: total ?? read };
 }
 
 /** How a series groups records: one field, its type read from the entity, dates optionally bucketed. */
@@ -206,17 +228,20 @@ const dayAdd = (day: string, n: number): string => {
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 };
 
-/** Every bucket key from the first to the last, stepping the calendar (RFC 0001 slice 2, decision 5). */
+/**
+ * Every bucket key from the first to the last, stepping the calendar (RFC 0001 slice 2, decision 5).
+ * Counted back from the last, so a range past the cap loses its oldest buckets, not its newest.
+ */
 function bucketRange(from: string, to: string, bucket: SeriesBucket): string[] {
   if (bucket === "month") {
     const keys: string[] = [];
-    for (let cur = from; cur <= to && keys.length < SERIES_LIMIT_MAX; cur = monthAdd(cur, 1)) keys.push(cur);
-    return keys;
+    for (let cur = to; cur >= from && keys.length < SERIES_LIMIT_MAX; cur = monthAdd(cur, -1)) keys.push(cur);
+    return keys.reverse();
   }
   const step = bucket === "week" ? 7 : 1;
   const keys: string[] = [];
-  for (let cur = from; cur <= to && keys.length < SERIES_LIMIT_MAX; cur = dayAdd(cur, step)) keys.push(cur);
-  return keys;
+  for (let cur = to; cur >= from && keys.length < SERIES_LIMIT_MAX; cur = dayAdd(cur, -step)) keys.push(cur);
+  return keys.reverse();
 }
 
 const compareGroup = (dir: SeriesSortDir) => (a: SeriesGroup, b: SeriesGroup): number => {
@@ -249,55 +274,17 @@ export async function aggregateSeries(adapter: DataAdapter, entityId: string, sp
     return acc;
   };
 
-  let read = 0;
-  let total = 0;
   let skipped = 0;
-  const addAll = (records: readonly RecordValues[]): void => {
-    for (const values of records) {
-      const raw = groupKey(values, spec.groupBy.field);
-      if (raw === undefined) {
-        skipped += 1;
-        continue;
-      }
-      const key = spec.groupBy.type === "date" ? bucketKey(raw, spec.groupBy.bucket ?? "day") : raw;
-      if (key === undefined) {
-        skipped += 1; // a malformed date buckets into nothing
-        continue;
-      }
-      accFor(key).add(values);
-    }
+  const addRecord = (values: RecordValues): void => {
+    const raw = groupKey(values, spec.groupBy.field);
+    // A malformed date buckets into nothing.
+    const key = raw !== undefined && spec.groupBy.type === "date" ? bucketKey(raw, spec.groupBy.bucket ?? "day") : raw;
+    if (key === undefined) skipped += 1;
+    else accFor(key).add(values);
   };
-
-  if (spec.measure.op === "count") {
-    // The count request first: a server that counts answers without sending rows.
-    const first = await adapter.find(entityId, { ...base, page: { offset: 0, limit: 0 } });
-    if (first.total !== undefined) {
-      total = first.total;
-      if (total > 0) {
-        // The total says how many records exist, but grouping needs every row.
-        while (read < maxRecords) {
-          const page = await adapter.find(entityId, { ...base, page: { offset: read, limit: Math.min(pageSize, maxRecords - read) } });
-          addAll(page.items.map((r) => r.values));
-          read += page.items.length;
-          if (page.items.length === 0 || read >= total) break;
-        }
-      }
-    } else {
-      const walked = await walkWithNext(adapter, entityId, base, { maxRecords, pageSize });
-      addAll(walked.items.map((r) => r.values));
-      read = walked.items.length;
-      total = read; // no total to know; same reporting as `aggregate`
-      if (walked.hasMore) total = read + 1; // partial: more rows exist past the ceiling
-    }
-  } else {
-    while (read < maxRecords) {
-      const page = await adapter.find(entityId, { ...base, page: { offset: read, limit: Math.min(pageSize, maxRecords - read) } });
-      addAll(page.items.map((r) => r.values));
-      read += page.items.length;
-      total = page.total ?? read;
-      if (page.items.length === 0 || read >= total) break;
-    }
-  }
+  const counted = await readRecords(adapter, entityId, base, { maxRecords, pageSize }, addRecord);
+  const read = counted.read;
+  const total = counted.total ?? read + 1; // unknown: at least one more exists past the ceiling
   const partial = total > read ? { read, total } : undefined;
 
   const by = spec.sort?.by ?? "group";
@@ -336,6 +323,7 @@ export async function aggregateSeries(adapter: DataAdapter, entityId: string, sp
   const limit = Math.min(spec.limit ?? SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX);
   // A date series is chronological, so a cap keeps the *newest* buckets (decision 5);
   // every other cap keeps the first N of the sort the reader asked for.
-  const kept = spec.groupBy.type === "date" && by === "group" ? groups.slice(-limit) : groups.slice(0, limit);
+  const newestLast = spec.groupBy.type === "date" && by === "group" && dir === "asc";
+  const kept = newestLast ? groups.slice(-limit) : groups.slice(0, limit);
   return { groups: kept, skipped, ...(partial ? { partial } : {}) };
 }

@@ -45,7 +45,7 @@ export async function submitEdit(entity: EntityDocument, record: DataRecord, pat
   const errors = validateRecord(entity, { ...served, ...patch });
   if (errors.length > 0) return { ok: false, errors };
   // A missing value and null both mean empty, so clearing an empty field is no change.
-  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => (record.values[key] ?? null) !== value));
+  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => !sameValue(record.values[key] ?? null, value)));
   if (Object.keys(changed).length === 0) return { ok: true, record };
   try {
     const saved = await adapter.update(entity.id, record.id, changed, { entityRevision: entity.revision, baseVersion: record.version });
@@ -54,6 +54,9 @@ export async function submitEdit(entity: EntityDocument, record: DataRecord, pat
     return { ok: false, errors: adapterFailure(error) };
   }
 }
+
+/** Two stored values are the same; a tags value is a list, so it is compared item by item. */
+const sameValue = (a: FieldValue, b: FieldValue): boolean => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => v === b[i]) : a === b);
 
 /**
  * What a form that edits `record` hands to `submitEdit`: the values the viewer touched, with the form's

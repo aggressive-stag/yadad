@@ -117,6 +117,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
     const message = errors[0]?.message ?? `The request failed with status ${status}.`;
     switch (status) {
       case 400:
+      case 422: // what many frameworks send for the same thing
         throw new RecordValidationError(
           "The server rejected the request.",
           errors.map((e) => ({ path: e.path, code: e.code as DocumentError["code"], message: e.message, hint: e.hint })),
@@ -132,9 +133,16 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
         throw new RecordConflictError(message, isObject(current) ? readRecord(current as unknown as DataRecord) : null);
       }
       default:
-        throw new Error(`The server responded with status ${status}.`);
+        throw new Error(errors[0]?.message ?? `The server responded with status ${status}.`);
     }
   }
+
+  /** A success whose body is not what the protocol promises: a sign-in page or a proxy's HTML, most often. */
+  const unexpected = (expected: string): never => {
+    throw new Error(`The server's answer was not ${expected}. You may need to sign in again, or the data address may be wrong.`);
+  };
+  const recordFrom = (body: unknown): DataRecord => (isObject(body) && typeof body.id === "string" ? readRecord(body as unknown as DataRecord) : unexpected("a record"));
+  const warnedMissing = new Set<string>();
 
   const post = async <T>(url: string, payload: unknown): Promise<T> => {
     const { status, body } = await send("POST", url, JSON.stringify(payload));
@@ -156,10 +164,17 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
       assertQueryHasNoViewer(query);
       const { status, body } = await send("GET", `${base}/${entity}${queryString(query)}`);
       // An unknown entity is a 404; the in-process adapters surface it as an empty page.
-      if (status === 404) return { items: [], total: 0 };
+      if (status === 404) {
+        // A mistyped base URL ends up here too and looks like an empty app, so say it once.
+        if (!warnedMissing.has(entity)) {
+          warnedMissing.add(entity);
+          console.warn(`yadad: ${base}/${entity} answered 404, so "${entity}" is shown as empty. Check the adapter's baseUrl if it should have records.`);
+        }
+        return { items: [], total: 0 };
+      }
       if (status < 200 || status >= 300) throwForStatus(status, body);
       const page = body as Page<DataRecord>;
-      if (!Array.isArray(page?.items)) return page;
+      if (!Array.isArray(page?.items)) return unexpected("a list of records");
       const { notice, ...rest } = page;
       const valid = isPageNotice(notice);
       if (notice !== undefined && !valid) console.warn("yadad: dropped a malformed notice from a list response");
@@ -170,14 +185,14 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
       // A missing record (or another user's record) is a 404, read as "not found".
       if (status === 404) return null;
       if (status < 200 || status >= 300) throwForStatus(status, body);
-      return readRecord(body as DataRecord);
+      return recordFrom(body);
     },
     async create(entity, values, meta) {
-      return readRecord(await post<DataRecord>(`${base}/${entity}`, { values, entityRevision: meta.entityRevision }));
+      return recordFrom(await post<unknown>(`${base}/${entity}`, { values, entityRevision: meta.entityRevision }));
     },
     async update(entity, id, patch, meta) {
-      return readRecord(
-        await sendPatch<DataRecord>(`${base}/${entity}/${encodeURIComponent(id)}`, {
+      return recordFrom(
+        await sendPatch<unknown>(`${base}/${entity}/${encodeURIComponent(id)}`, {
           values: patch,
           entityRevision: meta.entityRevision,
           baseVersion: meta.baseVersion,
@@ -206,7 +221,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
       );
       if (status === 204) return null; // the action removed the record
       if (status < 200 || status >= 300) throwForStatus(status, body);
-      return readRecord(body as DataRecord);
+      return recordFrom(body);
     },
   };
 }

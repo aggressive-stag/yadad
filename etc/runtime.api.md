@@ -701,10 +701,20 @@ export function resetDraftWarning(): void;
 export function resolveComparisonValue(value: ComparisonValue, now: Date | undefined): Scalar;
 
 // @public
+export interface ResolvedReference {
+    readonly color?: string;
+    // (undocumented)
+    readonly label: string;
+}
+
+// @public
 export function resolveReferenceColors(adapter: DataAdapter, target: EntityDocument, colour: Field, ids: readonly string[]): Promise<ReadonlyMap<string, string>>;
 
 // @public
 export function resolveReferenceLabels(adapter: DataAdapter, target: EntityDocument, field: ReferenceField, ids: readonly string[]): Promise<ReadonlyMap<string, string>>;
+
+// @public
+export function resolveReferences(adapter: DataAdapter, target: EntityDocument, field: ReferenceField, ids: readonly string[]): Promise<ReadonlyMap<string, ResolvedReference | null>>;
 
 // @public
 export function resolveRelativeDates(condition: Condition, now?: Date): Condition;
