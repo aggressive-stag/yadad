@@ -162,7 +162,7 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
   };
 
   const remove = (field: Field) => {
-    const result = removeField(current, field.id, views);
+    const result = removeField(current, field.id, views, entities);
     if (!result.ok) setProblems([result.error]);
     else applyPatch(edit(session, result.patch));
   };

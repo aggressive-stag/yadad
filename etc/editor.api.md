@@ -492,7 +492,7 @@ export function removeCalendarDetailField(view: CalendarView, fieldId: string): 
 export function removeColumn(view: TableView, fieldId: string): Result;
 
 // @public
-export function removeField(entity: EntityDocument, fieldId: string, views: Iterable<ViewDocument>): {
+export function removeField(entity: EntityDocument, fieldId: string, views: Iterable<ViewDocument>, entities?: Iterable<EntityDocument>): {
     ok: true;
     patch: PatchOperation[];
 } | {

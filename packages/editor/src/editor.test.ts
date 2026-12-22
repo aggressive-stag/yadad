@@ -1,4 +1,4 @@
-import type { DashboardView, EntityDocument, FormView, TableView } from "@yadad/core";
+import type { DashboardView, EntityDocument, FormView, TableView, ViewDocument } from "@yadad/core";
 import { describe, expect, test } from "vitest";
 import { addField, fieldReferences, removeField, updateField } from "./fields.js";
 import { moveItem, resizeItem } from "./layout.js";
@@ -97,6 +97,35 @@ describe("field edits", () => {
     const spare = removeField(entity, "spare", views);
     if (!spare.ok) throw new Error(spare.error.message);
     expect(edit(startSession(entity), spare.patch).current.fields.map((f) => f.id)).toEqual(["felt", "notes"]);
+  });
+});
+
+describe("removing a field anything in the set still names", () => {
+  const done = { id: "done", type: "boolean", label: "Done" } as const;
+  const job: EntityDocument = { kind: "entity", specVersion: 8, id: "job", revision: 1, fields: [{ id: "title", type: "text", label: "Title" }, { id: "due", type: "date", label: "Due" }, done] };
+  const refusal = (fieldId: string, views: ViewDocument[], entities: EntityDocument[] = [], entity = job): string => {
+    const result = removeField(entity, fieldId, views, entities);
+    return result.ok ? "removed" : result.error.message;
+  };
+
+  test("a calendar's done field and a table's saved filter", () => {
+    const calendar = { kind: "calendar", specVersion: 8, id: "cal", revision: 1, entity: "job", dataSource: "db", dateField: "due", titleField: "title", doneField: "done" } as ViewDocument;
+    expect(refusal("done", [calendar])).toContain("cal/doneField");
+    const table = { kind: "table", specVersion: 8, id: "t", revision: 1, entity: "job", dataSource: "db", columns: [{ field: "title" }], filters: [{ id: "open", name: "Open", condition: { op: "eq", field: "done", value: false } }] } as ViewDocument;
+    expect(refusal("done", [table])).toContain("t/filters/0/condition");
+  });
+
+  test("another entity's reference that shows it, and the entity's own action", () => {
+    const note: EntityDocument = { kind: "entity", specVersion: 8, id: "note", revision: 1, fields: [{ id: "job", type: "reference", label: "Job", entity: "job", display: "title" }] };
+    expect(refusal("title", [], [note])).toContain("note/fields/0/display");
+    const acting: EntityDocument = { ...job, actions: [{ id: "close", label: "Close", visibleWhen: { op: "eq", field: "done", value: false } }] };
+    expect(refusal("done", [], [], acting)).toContain("job/actions/0");
+  });
+
+  test("a dashboard over another entity with the same field id does not block it", () => {
+    const other = { kind: "table", specVersion: 8, id: "others", revision: 1, entity: "other", dataSource: "db", columns: [{ field: "done" }] } as ViewDocument;
+    const home = { kind: "dashboard", specVersion: 8, id: "home", revision: 1, tabs: [{ id: "m", title: "M", items: [{ id: "n", widget: "count", view: "others", label: "Open", filter: { op: "eq", field: "done", value: false }, x: 0, y: 0, w: 3, h: 1 }] }] } as unknown as ViewDocument;
+    expect(refusal("done", [other, home])).toBe("removed");
   });
 });
 
