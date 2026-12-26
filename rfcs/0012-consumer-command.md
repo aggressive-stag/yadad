@@ -1,6 +1,6 @@
 # RFC 0012: A command consumers can run to validate and describe
 
-- Status: Accepted (2026-11-14). See `## Owner decisions`.
+- Status: Implemented (2026-11-14, `@yadad/cli` 0.1.0, command `ydcli`). Accepted 2026-11-14; see `## Owner decisions`.
 - Touches: the package list or `core`'s `package.json` (a `bin`), depending on the option chosen. Nothing in the document contract, `specVersion` or the records protocol.
 - Needs an RFC because AGENTS.md rule 7 says no new package without one, and a `bin` changes what a package ships.
 

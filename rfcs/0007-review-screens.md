@@ -1,6 +1,6 @@
 # RFC 0007: Review screens
 
-- Status: Accepted (2026-10-17). Slice 1 is not started.
+- Status: Implemented (2026-10-21: `specVersion` 6 added `datetime`, entity `actions`, view `recordActions`, column `compare` and optional page totals; D45 in `docs/DECISIONS.md`). Accepted 2026-10-17.
 - Touches: `core` (a `datetime` field type, entity `actions`, view `recordActions`, a table column `compare`, optional `Page.total`, cursor paging, `RecordPermissions.actions`, one optional registry key, validator, `describeContract`, `recordJsonSchema`), `runtime` (datetime helpers, word diff, `DataAdapter.act`, memory and HTTP adapters, `viewStates` axes), `renderer` (record actions on tables, boards and calendars, the confirm and input flow, compare columns, paging without a total), `testing` (mock registry, contract kit, state checks), `editor`, `apps/showcase`, `docs/records-protocol.md`, the components repo (a dialog, datetime input and display, row-action buttons, diff marks).
 - Bumps `specVersion` from 5 to **6** (read `SPEC_VERSION`; if another step landed first, take the next number) with an identity `migrate()` step (additive) and a before/after fixture pair.
 
