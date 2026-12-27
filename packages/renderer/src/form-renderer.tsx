@@ -2,7 +2,7 @@ import { conditionFields, jsonPointer, sectionItems } from "@yadad/core";
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, FieldValue, FormItem, FormSection, FormView, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
 import { applyFormRules, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, setFieldValue, submitBatchCreate, submitEdit, submitForm } from "@yadad/runtime";
 import type { DraftStore, FormState, RestoredDraft } from "@yadad/runtime";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
 import { checkViewSetup } from "./setup.js";
@@ -146,16 +146,43 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
   const [batchErrors, setBatchErrors] = useState<readonly DocumentError[]>([]);
 
   const debounceMs = drafts?.debounceMs ?? 400;
+  // The draft write that is waiting out the debounce. It carries the key it was made for, so
+  // flushing it later (after the form was handed another record) still writes under the old key.
+  const pendingWrite = useRef<(() => void) | null>(null);
+  const flushPending = useCallback((): void => {
+    const write = pendingWrite.current;
+    pendingWrite.current = null;
+    write?.();
+  }, []);
   useEffect(() => {
     if (!store || !typed.current || isBatch) return;
-    const timer = setTimeout(() => {
+    const savedAt = Date.now(); // when the person typed: a sign-out after this moment drops the write
+    const recordId = base?.id;
+    const recordVersion = base?.version;
+    const write = (): void => {
       // Store what the form would save, so hidden clearWhenHidden values are not kept.
       const values = base ? state.values : applyFormRules(entity, view, state.values, viewer).values;
-      if (Object.keys(values).length === 0) store.clear(view.id, base?.id);
-      else store.save(view.id, base?.id, { values, entityRevision: entity.revision, savedAt: Date.now(), ...(base ? { recordVersion: base.version } : {}) });
-    }, debounceMs);
+      if (Object.keys(values).length === 0) store.clear(view.id, recordId);
+      else store.save(view.id, recordId, { values, entityRevision: entity.revision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}) });
+    };
+    pendingWrite.current = write;
+    const timer = setTimeout(flushPending, debounceMs);
     return () => clearTimeout(timer);
-  }, [store, debounceMs, entity, view, state.values, viewer, isBatch, base]);
+  }, [store, debounceMs, entity, view, state.values, viewer, isBatch, base, flushPending]);
+  // Input typed in the last `debounceMs` must not be lost when the form is handed another record
+  // (the cleanup runs when `seenRecord` changes), unmounts, or the page is hidden or closed.
+  useEffect(() => {
+    const onHide = (): void => {
+      if (document.visibilityState === "hidden") flushPending();
+    };
+    window.addEventListener("pagehide", flushPending);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", flushPending);
+      document.removeEventListener("visibilitychange", onHide);
+      flushPending();
+    };
+  }, [seenRecord, flushPending]);
 
   const adapter = dataSources.get(view.dataSource);
   const refEntities = entities ?? documents?.entities;
@@ -203,6 +230,7 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
     setSaving(false);
     if (result.ok) {
       typed.current = false;
+      pendingWrite.current = null;
       store?.clear(view.id, base?.id);
       setRestored(null);
       setState(emptyFormState);
@@ -233,6 +261,7 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
 
   const discard = (): void => {
     typed.current = false;
+    pendingWrite.current = null;
     store?.clear(view.id, base?.id);
     setRestored(null);
     setState(emptyFormState);

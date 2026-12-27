@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Condition, DataRecord, EntityDocument, FormView } from "@yadad/core";
-import { createDraftStore, createMemoryAdapter } from "@yadad/runtime";
+import { clearDrafts, createDraftStore, createMemoryAdapter } from "@yadad/runtime";
 import type { DraftStorage } from "@yadad/runtime";
 import { mockRegistry } from "@yadad/testing";
 import { afterEach, describe, expect, test } from "vitest";
@@ -112,5 +112,73 @@ describe("form drafts", () => {
     expect(notice).toContain("This form has changed since then");
     expect(notice).toContain("left out");
     expect((screen.getByLabelText(/Name/) as HTMLInputElement).value).toBe("Ada");
+  });
+
+  describe("the pending write is flushed, not dropped (RFC 0013 fix 3)", () => {
+    const rec = (id: string, name: string): DataRecord => ({ id, entityId: "contact", entityRevision: 1, version: "v1", values: { name } });
+    const editing = (storage: DraftStorage, record: DataRecord, scope?: string) => (
+      <FormRenderer
+        entity={entity}
+        view={view}
+        registry={mockRegistry}
+        dataSources={new Map([["default", createMemoryAdapter()]])}
+        record={record}
+        drafts={{ store: createDraftStore(storage, scope ? { scope } : undefined), debounceMs: 400 }}
+      />
+    );
+    const keyFor = (id: string, scope?: string) => `yadad:draft:${scope ? `${scope}:` : ""}contact_form:${id}`;
+
+    test("input typed just before another record is handed over is stored under the old record's key", () => {
+      const storage = memoryStorage();
+      const { rerender } = render(editing(storage, rec("a", "Ann")));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Ann typed" } });
+      expect(storage.data.size).toBe(0); // still inside the 400 ms wait
+      rerender(editing(storage, rec("b", "Bob")));
+      expect(JSON.parse(storage.data.get(keyFor("a"))!).values.name).toBe("Ann typed");
+      expect(storage.data.has(keyFor("b"))).toBe(false); // nothing leaks into the new record
+      expect((screen.getByLabelText(/Name/) as HTMLInputElement).value).toBe("Bob");
+      // and it comes back when the person returns to the first record
+      rerender(editing(storage, rec("a", "Ann")));
+      expect((screen.getByLabelText(/Name/) as HTMLInputElement).value).toBe("Ann typed");
+    });
+
+    test("unmounting inside the wait flushes it", () => {
+      const storage = memoryStorage();
+      const { unmount } = render(editing(storage, rec("a", "Ann")));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Late" } });
+      unmount();
+      expect(JSON.parse(storage.data.get(keyFor("a"))!).values.name).toBe("Late");
+    });
+
+    test("a page hide flushes it, once", () => {
+      const storage = memoryStorage();
+      render(editing(storage, rec("a", "Ann")));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Hidden" } });
+      window.dispatchEvent(new Event("pagehide"));
+      expect(JSON.parse(storage.data.get(keyFor("a"))!).values.name).toBe("Hidden");
+    });
+
+    test("a saved form does not write its draft afterwards", async () => {
+      const storage = memoryStorage();
+      const { unmount } = render(
+        <FormRenderer entity={entity} view={view} registry={mockRegistry} dataSources={new Map([["default", createMemoryAdapter()]])} drafts={{ store: createDraftStore(storage), debounceMs: 400 }} />,
+      );
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Saved" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect((screen.getByLabelText(/Name/) as HTMLInputElement).value).toBe(""));
+      unmount();
+      expect(storage.data.size).toBe(0);
+    });
+
+    test("a sign-out that clears drafts is not undone by a late flush", async () => {
+      const storage = memoryStorage();
+      const { unmount } = render(editing(storage, rec("a", "Ann"), "u1"));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Secret" } });
+      await new Promise((r) => setTimeout(r, 5));
+      clearDrafts(storage, { scope: "u1" });
+      unmount(); // the host tears the page down after clearing
+      window.dispatchEvent(new Event("pagehide"));
+      expect(storage.data.size).toBe(0);
+    });
   });
 });

@@ -132,6 +132,20 @@ describe("drafts scoped to a user", () => {
     expect(createDraftStore(s, { scope: "a:b" }).load("f")).toBeNull();
   });
 
+  test("a draft typed before clearDrafts and saved after it is dropped; a later one is kept", () => {
+    const s = memoryStorage();
+    const store = createDraftStore(s, { scope: "a" });
+    const other = createDraftStore(s, { scope: "b" });
+    const typedBefore = { values: { name: "x" }, entityRevision: 1, savedAt: Date.now() - 10 };
+    clearDrafts(s, { scope: "a" });
+    store.save("f", "r", typedBefore);
+    expect(s.data.size).toBe(0);
+    other.save("f", "r", typedBefore); // another scope was not cleared
+    expect(s.data.size).toBe(1);
+    store.save("f", "r", { ...typedBefore, savedAt: Date.now() + 10 }); // typed after the sign-out
+    expect(s.data.size).toBe(2);
+  });
+
   test("clearDrafts with a scope removes only that scope; store.clear() clears its own", () => {
     const s = listable();
     const a = createDraftStore(s, { scope: "a" });

@@ -103,6 +103,7 @@ const store = createDraftStore(window.localStorage, { scope: user.id });
 ```
 
 - Pass the signed-in user's id as `scope` and call `clearDrafts(window.localStorage)` on sign-out, so a shared browser never shows one person's unsaved input to the next (see "Drafts and shared browsers" in the runtime README).
+- A write still waiting out `debounceMs` is flushed, not dropped, when the form is handed another record (under the old record's key), unmounts, or the page is hidden or closed. A draft typed before `clearDrafts` is never written back after it.
 - Drafts are kept per form view id, for create forms (stored under `yadad:draft:<viewId>:new`). Only input typed in the current session is written back, and what is stored is what the form would save (hidden `clearWhenHidden` values are left out).
 - A draft is cleared when the form is saved, when the user discards the restored values, or when every value has been emptied.
 - If the documents changed since the draft was taken, values for fields the entity no longer has are dropped, and the form shows a "Restored unsaved changes" notice saying the form changed (entity revision differs) and/or that some values were left out. The restored values are never saved automatically.

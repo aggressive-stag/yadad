@@ -118,6 +118,8 @@ export function createDraftStore(storage: DraftStorage, options?: string | Draft
     save(formId, recordId, draft) {
       try {
         const k = key(formId, recordId);
+        // Typed before a sign-out that cleared these drafts: drop it, do not undo the clear.
+        if (clearedAt.get(storage)?.some((c) => k.startsWith(c.base) && draft.savedAt < c.at)) return;
         storage.setItem(k, JSON.stringify(draft));
         let set = tracked.get(storage);
         if (set === undefined) tracked.set(storage, (set = new Set()));
@@ -151,8 +153,16 @@ export function createDraftStore(storage: DraftStorage, options?: string | Draft
  */
 export function clearDrafts(storage: DraftStorage, options?: DraftOptions): void {
   const { prefix, scope } = resolveOptions(options);
-  removeKeys(storage, `${prefix}:draft:${scopePart(scope)}`);
+  const base = `${prefix}:draft:${scopePart(scope)}`;
+  removeKeys(storage, base);
+  // Remember when, so a write that was typed before this moment and flushed after it (a form closing)
+  // cannot bring the draft back.
+  const list = clearedAt.get(storage) ?? [];
+  list.push({ base, at: Date.now() });
+  clearedAt.set(storage, list);
 }
+
+const clearedAt = new WeakMap<object, { base: string; at: number }[]>();
 
 /** Test hook: lets a test see the one-time warning again. */
 export function resetDraftWarning(): void {
