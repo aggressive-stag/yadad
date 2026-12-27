@@ -2,15 +2,17 @@
 // It imports the runtime (for the expected answers) and Vitest (for `describeConformance`), and nothing
 // that needs React or a DOM, so a backend's CI can run it on plain Node.
 import type { EntityDocument, FieldValue } from "@yadad/core";
-import { afterAll as _afterAll, beforeAll, describe, it } from "vitest";
+import { beforeAll, describe, it } from "vitest";
 import { buildChecks, type Check } from "./protocol/checks.js";
 import { Ctx, Fail, Skip, type Refusals, type ResolvedConfig } from "./protocol/context.js";
 import { Http, type ConformanceCredential } from "./protocol/http.js";
 import { analyze, SEED_COUNT, seedValues, type Role } from "./protocol/seed.js";
 
+/** The kinds of field the suite gives a part to in its seed. */
+export type ConformanceRole = Role;
+
 export type { ConformanceCredential } from "./protocol/http.js";
 
-void _afterAll;
 
 /** A record of another entity that the entity under test must point at. The suite makes it first and removes it last. */
 export interface ConformanceParent {
@@ -75,7 +77,7 @@ export interface ConformanceOptions {
   /** Checks that fail today. A listed check that passes fails the run. */
   readonly knownDeviations?: readonly ConformanceDeviation[];
   /** Which field plays each role in the seed, when the first writable field of that type is the wrong one. */
-  readonly fields?: Partial<Record<Role, string>>;
+  readonly fields?: Partial<Record<ConformanceRole, string>>;
   /** Replaces the values the suite tries for a field, for a field with rules the entity document cannot state. */
   readonly values?: Readonly<Record<string, readonly FieldValue[]>>;
   /**
