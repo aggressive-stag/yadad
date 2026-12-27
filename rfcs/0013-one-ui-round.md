@@ -15,7 +15,7 @@ Most of the gaps come from one missing idea: **a value chosen while the app runs
 3. A new record **starts from** constants, params, or the latest record of a view.
 4. A form edits **the record a param names**.
 
-The rest are smaller and independent: grouped rows (5), moving checklist rows (6), number formats (7), units (8), calendar-tied dates (9), empty text (10), dashboard events (11), focus after an add (12), network errors (13), a protocol conformance suite (14), protocol wording (15) and the layout probe (16).
+The rest are smaller and independent: grouped rows (5), moving checklist rows (6), number formats (7), units (8), calendar-tied dates (9), empty text (10), dashboard events (11), focus after an add (12), network errors (13), a protocol conformance suite (14), protocol wording (15), the layout probe (16) and stepper increments (17).
 
 Nothing here moves authority: the server stays the only one, documents decide what the screen offers, and `can` and conditions only narrow it (RFC 0006). There are no string expressions, no templates, no free-form props and no component names in documents.
 
@@ -475,6 +475,27 @@ The suite needs answers the protocol document does not give. These are the propo
 
 **Engine.** None. **Host code.** One vendored file of about 38 kB in each of the three. **Size.** One components card.
 
+### 17. How far a stepper button moves
+
+**Source.** The workout log. Its number buttons move a weight by the exercise's own increment, or by 5 lb or 2.5 kg when it has none. Added on 2026-12-27, when the components' new steppers were read against it.
+
+**Problem.** The buttons move by the field's `step`. But `step` also says which values are valid. That field has a `step` of 0.5 because 102.5 is a real weight, so going from 100 to 105 takes ten presses. Raising `step` to 5 would refuse 102.5. And one fixed number cannot differ by exercise.
+
+**Options.** (a) `increment` on a form item: a number or a param. (b) `increment` on the entity's field: one value for every screen and every record, which is the problem again. (c) `incrementFrom` a field of the record: a new record has no such value yet.
+
+**Recommendation.** (a).
+
+```json
+{ "field": "weight", "increment": { "param": "weight_increment" } }
+```
+
+- Allowed on a number field's form item. It is a positive number, or a `number` param. Without it, or with the param unset, the buttons move by `step`, as today.
+- It changes the **buttons only**. What may be typed and saved is still `step`, `min` and `max`.
+- A fixed `increment` must be a multiple of `step` when both are set, or a press could make a value that cannot be saved. A param's value is checked when the form opens; one that does not fit is ignored with a console warning.
+- A number field with an `increment` and no `step` gets the buttons too.
+
+**State grid.** None new. **Components.** Yes: `InputProps` for a number gains `increment`. **Host code.** Workout log: none of its own; it passes the increment with the exercise. **Size.** Half a card.
+
 ## Fix without a contract change
 
 Found while checking the claims. Each is a bug or a wrong sentence, and none waits for a decision.
@@ -535,6 +556,7 @@ The owner delegated this round on 2026-12-26. These are the verdicts, reviewed a
 | 14. Conformance suite | Accept (a) |
 | 15. Protocol wording | Accept as in the table |
 | 16. Layout probe | Accept (a), built in the components repo |
+| 17. Stepper increments | Accept (a): on the form item, for the buttons only |
 
 ## Build order
 
@@ -555,8 +577,9 @@ Each card is at most about eight commits and releases alone, with fixtures, a `d
 | 110k | 7 | core, runtime, renderer, editor | none | Workout log: set rows, logging (with C2) |
 | 110l | 8 | core, runtime, renderer, editor | 110k | Workout log: charts, settings |
 | 110m | 6, and its suite checks | core, runtime, renderer, testing, editor | 110d | Task app: task panel |
+| 110n | 17 | core, renderer, testing, editor | 110b | Workout log: logging a set (with C2) |
 | C1 | 5: table headings | components | 110j | |
-| C2 | 7: number text mode | components | 110k | |
+| C2 | 7: number text mode; 17: `increment` | components | 110k, 110n | |
 | C3 | 16 | components | none | Both: layout checks |
 
-**What can run at the same time.** 110a, 110c and 110d share no package, so they can start together, and so can C3. 110b shares `renderer` with 110c and `testing` with 110d, so it waits for both to land. From 110e to 110m every card touches `core` and `renderer`, so they run one at a time. "After" lists only real dependencies, so that part of the order can change: 110f is small and frees a whole screen, which is why it is early.
+**What can run at the same time.** 110a, 110c and 110d share no package, so they can start together, and so can C3. 110b shares `renderer` with 110c and `testing` with 110d, so it waits for both to land. From 110e to 110n every card touches `core` and `renderer`, so they run one at a time. "After" lists only real dependencies, so that part of the order can change: 110f is small and frees a whole screen, which is why it is early.
