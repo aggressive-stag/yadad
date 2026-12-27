@@ -289,6 +289,48 @@ The board, form and batch form examples above can be embedded the same way. View
 
 A server may send less than it is asked for. The records protocol's own default is 50 records a request and its cap is 500.
 
+## Checking a backend
+
+`@yadad/testing/protocol` checks that a server speaks the [records protocol](records-protocol.md), over HTTP. It is for a backend's own CI. It imports `@yadad/core`, `@yadad/runtime` and Vitest, and nothing that needs React or a DOM, so it runs on plain Node.
+
+**It writes and deletes records.** Point it at a test account, never at data you keep. It makes its own records, removes them when it finishes (also when a check throws), and deletes only what it made or what its own actions made (found by comparing record ids around each action). It refuses to start, with an error, when the account already holds records of the entity; set `allowExistingRecords: true` to run anyway on an otherwise idle account that holds fewer than 400 of them. The credential is sent to `baseUrl` only, as the header you name. It is never printed, never part of a result, and removed from any message that would hold it.
+
+```ts
+import { describeConformance } from "@yadad/testing/protocol";
+import entity from "../documents/task.json";
+
+describeConformance({
+  baseUrl: () => server.url + "/api/records",              // a value, or a function run when the suite starts
+  credential: async () => ({ header: "Cookie", value: await signUpFreshAccount() }),
+  entity,
+  parent: { entity: "list", field: "list", values: { name: "Groceries" } },   // when a task needs a list
+  knownDeviations: [{ check: "sort: text order reads digits as numbers", reason: "Postgres collation" }],
+});
+```
+
+| Export | What it does |
+| --- | --- |
+| `runConformance(options)` | Returns `Promise<ConformanceResult[]>`, one `{ name, ok, status, detail }` per check, in a fixed order. `status` is `passed`, `failed`, `skipped` or `deviation`; `ok` is true only for `passed`. Rejects, before writing anything, when the options are wrong, the credential is refused or the account is not empty |
+| `describeConformance(options)` | The same run as a Vitest suite: one `it` per check, the run happening once before the first. A skipped check and a known deviation show as skipped with their reason; a failed check fails its test |
+| `conformanceChecks(options)` | The names of the checks this entity and these options give, and the reason for each that is already known to be skipped. No request is sent |
+| `failedChecks(results)` | The results that fail a run: `failed` ones, which include a listed deviation that now passes |
+| `formatConformance(results)` | One line per check and a count, for a CI log |
+
+| Option | Meaning |
+| --- | --- |
+| `baseUrl` | The records endpoint, for example `http://127.0.0.1:8000/api/records`. A string, or a function that returns one |
+| `entity` | The entity document under test. The suite writes only fields it declares, and takes values that `validateRecord` accepts |
+| `credential` | `{ header, value }`, or a function that returns it, for a fresh account. Leave it out for a backend without sign-in: the check that an unsigned request is a `401` is then skipped |
+| `parent` | `{ entity, field, values, entityRevision? }`: a record of another entity that the entity needs. Made first, removed last |
+| `offers` | `{ cursor, batch, total }`. Defaults: pages by offset, offers `_batch`, counts unless it pages by cursor. `batch: false` skips the `_batch` checks; `cursor: true` runs the cursor checks instead of the offset ones |
+| `refusals` | Functions that make a record the credential may read but not change (`update`, `delete`, and one per action id), for the `can` and `403` checks. The protocol has no way to ask for one, so the backend makes it its own way. `release(id)` removes it afterwards. Without them those checks are skipped |
+| `knownDeviations` | `{ check, reason }[]`. A listed check that fails is reported as a `deviation` and does not fail the run. A listed check that passes, or is skipped, **fails the run**, so the list cannot go stale. A name that is not a check is an error |
+| `today` | `{ zone }`, for a backend that accepts only dates near its own today. The seed then uses the days around today in that IANA zone, and the run waits (up to three minutes) when the zone's midnight is within 90 seconds, so a change of day cannot split it. Without it the seed uses fixed dates in 2031, and no check depends on a time zone; datetimes are always UTC instants |
+| `fields`, `values` | Which field plays each role (`text`, `number`, `boolean`, `select`, `date`, `datetime`, `tags`) when the first field of that type is the wrong one, and the values to try for a field whose rules the document cannot state |
+| `allowExistingRecords`, `timeoutMs` | See above; and the time for one request in milliseconds (30,000) |
+
+Every expected answer comes from the runtime itself: `evaluateCondition` for a filter and the memory adapter's sort for an order, over the records the suite created, so the suite and the memory adapter cannot disagree. The seed separates the cases a careless server confuses: empty, zero and `false`, upper and lower case, accents, numbers that sort differently as text (`9` and `10`), dates and instants a millisecond or a day either side of the cut, equal sort keys (paging must neither repeat nor skip a record), and tags that differ in case or are part of one another. Two checks follow the runtime's text collation, case and accents ignored and digit runs read as numbers (`sort: text order ignores case and accents`, `sort: text order reads digits as numbers`); a backend whose database orders text differently lists them. Text ordering operators (`gt` on text) are not checked, because every collation differs. A check that needs a field type the entity lacks, or a field that accepts too few distinct values, is skipped with that reason.
+
 ## See also
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md), section 6 for the design of each kind and section 7 for validation.

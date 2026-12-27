@@ -38,6 +38,11 @@ export function openDatabase(file: string): DatabaseSync {
   db.exec(`CREATE TABLE IF NOT EXISTS records (
     rid INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL, version INTEGER NOT NULL,
     revision INTEGER NOT NULL, vals TEXT NOT NULL)`);
+  // SQLite lower-cases ASCII only and compares text byte by byte. These two give the protocol's text rules:
+  // `contains` compares lower-cased text, and a text sort ignores case and accents and reads digit runs as numbers.
+  db.function("js_lower", { deterministic: true }, (v) => (typeof v === "string" ? v.toLowerCase() : null));
+  db.function("sort_key", { deterministic: true }, (v) =>
+    typeof v === "string" ? v.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\d+/g, (d) => d.padStart(24, "0")) : v);
   return db;
 }
 
@@ -71,12 +76,14 @@ function toSql(entity: EntityDocument, c: Condition, params: (string | number)[]
     return list as Condition[];
   };
   const op = c.op;
+  // A comparison with an empty value is NULL in SQL, and NOT NULL is NULL. The protocol says it is false, so `not`
+  // of it is true: every leaf answers 0 or 1.
   if (op in COMPARE) {
     const column = col();
     const value = scalar(c.value, `${path}/value`);
     params.push(value);
     // neq uses IS NOT so a record with an empty value matches "not Done", as the memory adapter does.
-    return `${column} ${COMPARE[op]} ?`;
+    return `COALESCE(${column} ${COMPARE[op]} ?, 0)`;
   }
   switch (op) {
     case "in": {
@@ -84,11 +91,17 @@ function toSql(entity: EntityDocument, c: Condition, params: (string | number)[]
       const list = Array.isArray(c.values) ? c.values : [];
       if (list.length === 0) fail(400, `${path}/values`, "invalid-value", `"in" needs a non-empty values list.`, "Send values: [...].");
       for (const [i, v] of list.entries()) params.push(scalar(v, `${path}/values/${i}`));
-      return `${column} IN (${list.map(() => "?").join(", ")})`;
+      return `COALESCE(${column} IN (${list.map(() => "?").join(", ")}), 0)`;
     }
-    // Blank text is empty too, as in the engine's own adapters.
-    case "empty": return `ifnull(${col()}, '') = ''`;
-    case "notEmpty": return `ifnull(${col()}, '') <> ''`;
+    case "contains": {
+      const column = col();
+      if (typeof c.value !== "string") fail(400, `${path}/value`, "invalid-value", `"contains" needs a text value.`, "Send value: \"text\".");
+      params.push((c.value as string).toLowerCase());
+      return `COALESCE(instr(js_lower(${column}), ?) > 0, 0)`;
+    }
+    // Blank text is empty too, as in the engine's own adapters. Zero and false are values, so they are not empty.
+    case "empty": return `trim(ifnull(${col()}, '')) = ''`;
+    case "notEmpty": return `trim(ifnull(${col()}, '')) <> ''`;
     case "and":
     case "or":
       return "(" + nested("conditions").map((x, i) => toSql(entity, x, params, `${path}/conditions/${i}`)).join(op === "and" ? " AND " : " OR ") + ")";
@@ -115,8 +128,8 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
     if (errors.length > 0) throw new HttpError(400, errors);
   }
 
-  const conflict = (row: Row | undefined, what: string): never => {
-    throw new HttpError(409, [{ path: "/baseVersion", code: "conflict", message: `This ${what} was changed since you loaded it.`, hint: "Reload it and try again." }], { current: row ? toRecord(row) : null });
+  const conflict = (row: Row | undefined, what: string, path = "/baseVersion"): never => {
+    throw new HttpError(409, [{ path, code: "conflict", message: `This ${what} was changed since you loaded it.`, hint: "Reload it and try again." }], { current: row ? toRecord(row) : null });
   };
 
   function list(entity: EntityDocument, q: URLSearchParams) {
@@ -144,13 +157,53 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
       if (!entity.fields.some((f) => f.id === s.field) || (s.dir !== "asc" && s.dir !== "desc"))
         fail(400, `/sort/${i}`, "invalid-value", "A sort key needs a field of the entity and dir asc or desc.", 'Send { "field": "due", "dir": "asc" }.');
       orderParams.push(`$.${s.field}`, `$.${s.field}`);
-      // empty values last in both directions, then the value itself
-      return `json_extract(vals, ?) IS NULL, json_extract(vals, ?) ${s.dir === "desc" ? "DESC" : "ASC"}`;
+      // empty values last in both directions, then the value itself; text by its sort key (see openDatabase)
+      const type = entity.fields.find((f) => f.id === s.field)?.type;
+      const value = type === "text" || type === "select" || type === "reference" ? "sort_key(json_extract(vals, ?))" : "json_extract(vals, ?)";
+      return `json_extract(vals, ?) IS NULL, ${value} ${s.dir === "desc" ? "DESC" : "ASC"}`;
     });
     order.push("rid ASC"); // a stable order
     const total = (db.prepare(`SELECT COUNT(*) AS n FROM records WHERE ${where}`).get(...params) as { n: number }).n;
     const rows = db.prepare(`SELECT * FROM records WHERE ${where} ORDER BY ${order.join(", ")} LIMIT ? OFFSET ?`).all(...params, ...orderParams, limit, offset) as Row[];
     return { items: rows.map(toRecord), total };
+  }
+
+  /** `_batch`: deletes, then creates, all or nothing. The error path points into the request body. */
+  function batch(entity: EntityDocument, body: Record<string, unknown>, revision: number): { created: object[]; deleted: string[] } {
+    const items = (key: "create" | "delete"): Record<string, unknown>[] => {
+      const v = body[key];
+      if (v === undefined) return [];
+      if (!Array.isArray(v) || v.some((x) => typeof x !== "object" || x === null || Array.isArray(x))) return fail(400, `/${key}`, "type", `${key} must be a list of objects.`, `Send { ${key}: [ ... ] }.`);
+      return v as Record<string, unknown>[];
+    };
+    const deletes = items("delete");
+    const creates = items("create");
+    const deleted: string[] = [];
+    const created: object[] = [];
+    db.exec("BEGIN");
+    try {
+      for (const [i, d] of deletes.entries()) {
+        const row = typeof d["id"] === "string" ? getRow(entity.id, d["id"]) : undefined;
+        if (!row) fail(404, `/delete/${i}`, "not-found", `No such ${entity.id}.`, "Reload the list.");
+        const base = d["baseVersion"];
+        if (base !== undefined && typeof base !== "string") fail(400, `/delete/${i}/baseVersion`, "type", "baseVersion must be text.", "Send the version you loaded.");
+        if (base !== undefined && base !== String(row!.version)) conflict(row, entity.id, `/delete/${i}/baseVersion`);
+        db.prepare("DELETE FROM records WHERE rid = ?").run(row!.rid);
+        deleted.push(String(row!.rid));
+      }
+      for (const [i, c] of creates.entries()) {
+        const raw = c["values"];
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail(400, `/create/${i}/values`, "type", "values must be an object.", "Send { values: { ... } }.");
+        const v = Object.fromEntries(Object.entries(raw as Values).filter(([, x]) => x !== null));
+        validate(entity, v, `/create/${i}/values`);
+        created.push(toRecord(db.prepare("INSERT INTO records (entity, version, revision, vals) VALUES (?, 1, ?, ?) RETURNING *").get(entity.id, revision, JSON.stringify(v)) as Row));
+      }
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+    return { created, deleted };
   }
 
   function handle(method: string, url: URL, body: Record<string, unknown>): { status: number; body?: unknown } {
@@ -175,6 +228,8 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
       }
       return fail(405, "", "invalid-value", `${method} is not supported here.`, "Use GET or POST.");
     }
+
+    if (id === "_batch" && method === "POST") return { status: 200, body: batch(entity, body, revision) };
 
     const row = getRow(entity.id, id);
     if (method === "GET") return row ? { status: 200, body: toRecord(row) } : fail(404, "", "not-found", `No such ${entity.id}.`, "Reload the list.");

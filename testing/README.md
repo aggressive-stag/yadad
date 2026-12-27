@@ -8,9 +8,9 @@ A built yadad app makes no requests to yadad infrastructure: all data comes from
 npm install --save-dev @yadad/testing
 ```
 
-Peer dependencies: React 19, `react-dom`, `vitest` and `jsdom`.
+Peer dependencies: `vitest`, and for the React and DOM entry points React 19, `react-dom` and `jsdom` (all three are optional, so a backend that installs the package only for `@yadad/testing/protocol` needs none of them).
 
-The package has four entry points. Import only the one you need:
+The package has five entry points. Import only the one you need:
 
 | Entry point | Who needs it | What it needs |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ The package has four entry points. Import only the one you need:
 | `@yadad/testing/state-checks` | An app that wants every state of its views checked (`checkViewStates`) | A DOM (jsdom); no test runner |
 | `@yadad/testing/contract-kit` | A component set: proves it satisfies the `Registry` contract, and runs the record-action scenarios | A DOM (jsdom) and Vitest |
 | `@yadad/testing/focus-kit` | A component set or renderer: proves focus lands in the right place after a record action | A DOM (jsdom) and Vitest |
+| `@yadad/testing/protocol` | A backend: proves its server speaks the records protocol, over HTTP | Node 22 and Vitest (for `describeConformance`); no React, no DOM |
 
 ## Mock registry
 
@@ -277,6 +278,25 @@ The five interaction shapes it asserts, and the timing pair, are listed on `desc
 - Capability gates, the way the optional registry keys gate the contract kit: a registry with no panel (nothing marked `data-yadad-focus-return`) yields ZERO panel checks, and no `layout.Dialog` key yields zero dialog checks — never a false failure. Pass `capabilities` to state a capability the probe cannot see; the kit's own tests assert both directions.
 - The reserved attributes it reads (`data-yadad-record`, `data-yadad-record-view`, `data-yadad-focus-return`) are the renderer's own: any component set that wants the panel and view-scoped shapes must carry them.
 - Negative control (Do step 5): `packages/renderer/src/focus-contract.test.tsx` mounts an inert host that never restores focus; every shape check must go red against it, so a check that only ever sees passing hosts cannot pass CI quietly. One honest exception: `focus timing (no-steal)` stays green — a host that never restores focus also never *steals* it, so only a restoring host can fail that check.
+
+## Records-protocol conformance
+
+`@yadad/testing/protocol` sends HTTP requests to a backend and checks every answer against [docs/records-protocol.md](../docs/records-protocol.md). A backend runs it in its own CI. **It writes and deletes records**: give it a test account, and read [Checking a backend](../docs/reference.md#checking-a-backend) for what it does to the account, how it cleans up, and why it refuses to start when the account already holds records of the entity.
+
+```ts
+import { describeConformance, runConformance, failedChecks, formatConformance } from "@yadad/testing/protocol";
+
+describeConformance({ baseUrl, credential: { header: "Authorization", value: `Bearer ${token}` }, entity });
+
+// or, without Vitest's suite shape:
+const results = await runConformance({ baseUrl, credential, entity });
+if (failedChecks(results).length > 0) throw new Error(formatConformance(results));
+```
+
+- `runConformance(options)` returns `{ name, ok, status, detail }[]`. `status` is `passed`, `failed`, `skipped` (the backend does not offer it, with the reason in `detail`) or `deviation` (a failure the backend has listed in `knownDeviations`, with its reason). A listed deviation that starts to pass is a `failed` result, so the list cannot go stale.
+- `describeConformance(options)` registers one Vitest `it` per check. Options accept a function for `baseUrl` and `credential`, because a test server's port and a fresh account's cookie exist only once the suite starts.
+- `conformanceChecks(options)` lists the check names without sending a request; `failedChecks` and `formatConformance` read a result list.
+- Expected answers to a filter or a sort are computed by `@yadad/runtime`'s `evaluateCondition` and sort, over the records the suite made. The suite's own tests run it against an in-process server, once for every check with one planted fault that the check must catch, among them an action that runs on an unknown input and deletes the record.
 
 ## How it fits
 

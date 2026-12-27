@@ -68,7 +68,7 @@ describe("records server", () => {
   });
 
   test("an operator the server lacks is a 400 with a path, not a 500 and not an unfiltered list", async () => {
-    const r = await call("GET", `/task?filter=${encodeURIComponent(JSON.stringify({ op: "contains", field: "title", value: "A" }))}`);
+    const r = await call("GET", `/task?filter=${encodeURIComponent(JSON.stringify({ op: "startsWith", field: "title", value: "A" }))}`);
     assert.equal(r.status, 400);
     assert.equal(r.json.errors[0]?.path, "/filter/op");
     assert.equal(r.json.errors[0]?.code, "invalid-value");
@@ -77,6 +77,44 @@ describe("records server", () => {
     const injected = await call("GET", `/task?filter=${encodeURIComponent(JSON.stringify({ op: "eq", field: "status'; DROP TABLE records;--", value: 1 }))}`);
     assert.equal(injected.status, 400);
     assert.equal((await call("GET", "/task?limit=1")).status, 200); // the table is still there
+  });
+
+  test("contains ignores case and counts accents; not matches an empty value", async () => {
+    const x = await create("task", { title: "Éclair 10", status: "To do" });
+    const f = (c: object) => filterOf(c).then((r) => titles(r).filter((t: string) => t === "Éclair 10" || t.length === 1));
+    assert.deepEqual(await f({ op: "contains", field: "title", value: "ÉCL" }), ["Éclair 10"]);
+    assert.deepEqual(await f({ op: "contains", field: "title", value: "ecl" }), []);
+    assert.deepEqual(await f({ op: "not", condition: { op: "gt", field: "due", value: "2026-02-01" } }), ["Éclair 10", "A", "B", "D"]);
+    await call("DELETE", `/task/${x.id}`);
+  });
+
+  test("text sorts ignore case and accents and read digits as numbers", async () => {
+    const made = [];
+    for (const title of ["item 10", "item 2", "Item 9", "ítem 1"]) made.push(await create("task", { title, status: "To do" }));
+    const asc = titles(await list(`sort=${encodeURIComponent('[{"field":"title","dir":"asc"}]')}&limit=50`)).filter((t: string) => /^[ií]tem/i.test(t));
+    assert.deepEqual(asc, ["ítem 1", "item 2", "Item 9", "item 10"]);
+    for (const m of made) await call("DELETE", `/task/${m.id}`);
+  });
+
+  test("_batch deletes then creates, all or nothing, with the path of the failing item", async () => {
+    const keep = await create("task", { title: "Batch keep", status: "To do" });
+    const gone = await create("task", { title: "Batch gone", status: "To do" });
+    const ok = await call("POST", "/task/_batch", { entityRevision: 1, delete: [{ id: gone.id, baseVersion: gone.version }], create: [{ values: { title: "Batch new", status: "To do" } }] });
+    assert.equal(ok.status, 200);
+    assert.deepEqual((ok.json as unknown as { deleted: string[] }).deleted, [gone.id]);
+    assert.equal((await call("GET", `/task/${gone.id}`)).status, 404);
+    const before = (await list("limit=0")).total;
+    const bad = await call("POST", "/task/_batch", { entityRevision: 1, create: [{ values: { title: "Nope 1", status: "To do" } }, { values: { title: "Nope 2", status: "Sleeping" } }] });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.json.errors[0]?.path, "/create/1/values/status");
+    const stale = await call("POST", "/task/_batch", { entityRevision: 1, delete: [{ id: keep.id, baseVersion: keep.version }, { id: gone.id }], create: [{ values: { title: "Nope 3", status: "To do" } }] });
+    assert.equal(stale.status, 404);
+    assert.equal(stale.json.errors[0]?.path, "/delete/1");
+    const wrong = await call("POST", "/task/_batch", { entityRevision: 1, delete: [{ id: keep.id, baseVersion: "zz" }] });
+    assert.equal(wrong.status, 409);
+    assert.equal(wrong.json.errors[0]?.path, "/delete/0/baseVersion");
+    assert.equal((await list("limit=0")).total, before);
+    assert.equal((await call("GET", `/task/${keep.id}`)).status, 200);
   });
 
   test("sort puts empty values last in both directions", async () => {

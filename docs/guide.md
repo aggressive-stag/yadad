@@ -361,7 +361,7 @@ Two more checks are worth adding when the app grows. `validateDocuments` checks 
 
 # Guide, part 2: put a backend behind the app
 
-Part 1 kept records in the browser. Here the same app talks to a server. The server is the starter's `server/index.ts`, about 240 lines of Node with SQLite. It implements the [records protocol](records-protocol.md), the HTTP contract that yadad's data adapter speaks. Any language works: a backend that answers the requests below gets the form, tables, board, calendar and dashboard with no more UI code.
+Part 1 kept records in the browser. Here the same app talks to a server. The server is the starter's `server/index.ts`, about 300 lines of Node with SQLite. It implements the [records protocol](records-protocol.md), the HTTP contract that yadad's data adapter speaks. Any language works: a backend that answers the requests below gets the form, tables, board, calendar and dashboard with no more UI code.
 
 Every request and response in this part is real. A test (`examples/starter/tests/guide.test.tsx`) starts the starter's server, drives it with yadad's own HTTP adapter and compares the traffic with the text here, so a change in the adapter, the server or the protocol fails the test until the guide is updated.
 
@@ -778,11 +778,26 @@ With this record the table offers no edit, and a board does not let the status b
 | `total` in a list answer | A page with neither `total` nor `next` is treated as the last page, so a table cannot tell there is more, and a count widget has nothing to read. Send it as soon as you can |
 | `limit=0` support | A count widget asks for `limit=0` to read the total. A server that refuses it leaves the widget saying it could not load. `limit=0` is legal: empty `items`, and the real `total` |
 | `can` on records | The UI offers every edit; the server refuses what is not allowed |
-| `POST /{entity}/_batch` | A form with `repeat: "batch"` fails to save its rows with the server's `404` message. Everything else works |
+| `POST /{entity}/_batch` | A form with `repeat: "batch"` fails to save its rows with the server's `404` message. Everything else works. The starter implements it |
 | `POST /{entity}/{id}/actions/{action}` | An entity's record actions (a Done or Archive button) fail with the server's `404` message when pressed. Tables, forms and boards work |
 | Cursor paging | Only needed for a server that cannot count. Offset and limit are enough |
 
-The starter implements create, read, list, update and delete, with `total`, and skips the rest. Read the [records protocol](records-protocol.md) when you need batches or actions.
+The starter implements create, read, list, update, delete and `_batch`, with `total`, and skips the rest. Read the [records protocol](records-protocol.md) when you need actions or cursors.
+
+## Check your server
+
+When your own backend answers the requests above, a test can tell you where it still differs from the protocol. `@yadad/testing/protocol` sends the requests, over HTTP, and compares each answer with the runtime's own: paging, every filter operator, sorting, versions, the error body, `_batch`, your entity's actions and `can`. The starter runs it on itself in `tests/conformance.test.ts`:
+
+```ts
+import { describeConformance } from "@yadad/testing/protocol";
+
+describeConformance({
+  baseUrl: () => `http://127.0.0.1:${port}/api/records`,
+  entity: entities.get("task")!,
+});
+```
+
+It **writes and deletes records**, so give it a test account. It refuses to start when the account already holds records of that entity, and it removes what it made when it finishes. A check your backend does not offer is reported as skipped with the reason, and a check it fails today goes in `knownDeviations` with a reason, so it is on record until you fix it. The options are in the [document reference](reference.md#checking-a-backend).
 
 ## Sign-in, scoping and CSRF
 

@@ -18,8 +18,8 @@ It is in flux like the documents (no freeze is planned): a change here is a chan
 {
   "id": "s12.0.2",               // opaque string
   "entityId": "set",             // entity document id
-  "entityRevision": 3,           // entity revision the record was last saved under
-  "version": "2026-10-05T18:22:07.123Z", // opaque; changes on every write to the record
+  "entityRevision": 3,           // entity revision the record was last saved under; a whole number
+  "version": "2026-10-05T18:22:07.123Z", // opaque; two different contents never share one
   "values": { "weight": 100, "reps": 5 },
   "can": { "update": false }     // optional: what the current viewer may do with this record
 }
@@ -27,7 +27,7 @@ It is in flux like the documents (no freeze is planned): a change here is a chan
 
 - `can` is optional and states what the viewer making the request may do with this record: `{ "update"?: boolean, "delete"?: boolean, "actions"?: { [actionId]: boolean }, "fields"?: { [fieldId]: boolean } }`. A missing `can`, or a missing key in it, means "not stated": the client offers the action and the server decides, so servers that do not implement it change nothing. It only restricts: `"update": true` enables nothing the document does not already offer. It is a read-time snapshot for this viewer, may change without `version` changing, and is never cached across reloads or sent back: a request body never carries `can`, and a server ignores it if sent. It appears on every Record the server returns (list items, `GET`, `POST`/`PATCH`/batch responses, the `current` record of a `409`). The server still enforces: a refused write is a `403`; the client puts the edit or the moved card back, shows the response's message and reloads, which refreshes `can`. A client treats a malformed `can` (not an object, a non-boolean, an unknown key) as absent.
 - `can.fields` (RFC 0008 item 9) narrows `"update"` per field: an object from field id to boolean, same rules as `actions` — only `false` restricts, a missing key means "not stated", and a malformed one drops the whole `can`. It answers "may this viewer write *this field* of this record", which is per-record data the document cannot carry (a card assignee, a row owner). The client consults it where the document offers a per-field write: inline edit of a table cell, dragging a board card across the column field, dragging a calendar entry between days. It never enables: `update: false` — or a refused write — wins whatever `fields` says. A server that never sends it changes nothing (fail-open, the server decides on write, as with the rest of `can`).
-- `entityRevision` is a schema stamp, not concurrency control: the client does not convert old records on read and does not read this number. A write carries the revision the client built its `values` against, and the server stamps it on the saved record. A server never rejects a write because the request's `entityRevision` is older or newer than its own current one: it judges the `values` by its own rules, so a field it does not know is a `400` (unknown field) and everything else is accepted. The stamp is the only thing the revision changes.
+- `entityRevision` is a schema stamp, not concurrency control: the client does not convert old records on read and does not read this number. A write carries the revision the client built its `values` against, and the server stamps it on the saved record. A server never rejects a write because the request's `entityRevision` is older or newer than its own current one: it judges the `values` by its own rules, so a field it does not know is a `400` (unknown field) and everything else is accepted. The stamp is the only thing the revision changes. A server should return in a record what the write carried, but no client reads it; the conformance suite checks only that it is a whole number.
 - **Records saved under an older entity revision** are served as they are. The client treats four cases like this (`packages/renderer/src/old-records.test.tsx` shows each):
   - *A value for a field the entity no longer has.* A table ignores it. An inline edit never sends it back, because an update carries only the fields that changed, so it never meets the "unknown field is a `400`" rule. The server may keep such a value in storage and may serve it; it may also strip it on read. Neither changes what the client does, and stripping is not required.
   - *A field that became required and is empty on the record.* The cell shows empty. Saving an edit of any other field of that record is refused by the client with a `required` error before any request is sent, until the person fills the field in. The server therefore never sees such a save from this client.
@@ -35,7 +35,7 @@ It is in flux like the documents (no freeze is planned): a change here is a chan
   - *A valid record with a lower `entityRevision`.* It is shown and edited like any other. A save re-stamps it with the entity's current revision (the server stamps what the request carries).
 
   A server needs no migration step for these, and no client reads `entityRevision`. A server that validates every write against the current entity, as this protocol asks, rejects a write that leaves such a record invalid.
-- `version` is concurrency control. The client sends it back as `baseVersion` on writes; the server rejects the write if the record changed since. It must change on every write that changes the record, so two writes close together never share one. Its format is the server's business (a counter, a hash, or a timestamp fine-grained enough for that). Several records may share a version if the server stores them together; a write to any of them changes all of their versions.
+- `version` is concurrency control. The client sends it back as `baseVersion` on writes; the server rejects the write if the record changed since. Two different contents of a record never share a version, so a stale `baseVersion` is always caught. A version may repeat only when the record is back to exactly the same content as when it had that version, so a content hash is allowed: a record that goes from A to B and back to A may carry A's version again. Its format is the server's business (a counter, a hash, or a timestamp fine-grained enough that two writes close together differ). Several records may share a version if the server stores them together; a write to any of them changes all of their versions.
 
 ## Validating records on the server
 
@@ -89,11 +89,20 @@ A field marked `"readOnly": true` is set by the server (an id, a created-at). Re
 
 ### Listing
 
-- `filter`: a URL-encoded JSON condition, exactly the `Condition` AST from `@yadad/core` (ops `eq neq gt gte lt lte in contains empty notEmpty and or not`). Optional.
-- `sort`: URL-encoded JSON array of `{ "field", "dir": "asc" | "desc" }`, first key first. Empty values sort last in both directions. Optional; without it the order is the server's choice but stable.
-- `offset` (default 0, minimum 0) and `limit` (default 50, minimum 0, maximum 500). `limit=0` is legal: `items` is empty and `total` is still the real count (a count widget uses this). A `limit` above 500, a negative or non-integer `offset` or `limit` is a `400`.
+- `filter`: a URL-encoded JSON condition, exactly the `Condition` AST from `@yadad/core` (ops `eq neq gt gte lt lte in contains empty notEmpty and or not`). Optional. A bad filter is a `400` whose first error `path` starts with `/filter`. What each op means is what `evaluateCondition` in `@yadad/runtime` answers; the memory adapter and the conformance suite use that function, so they cannot disagree with it:
+  - **Empty** is `null`, a missing value, or blank text. Zero and `false` are values, not empty, so `eq 0` and `eq false` match them and `empty` does not. For a `tags` field an empty list is empty too, and a server stores one as `null`.
+  - **`eq`** compares exactly: text is case-sensitive and accents count (`"alpha"`, `"Alpha"` and `"álpha"` differ). A value of another type never equals.
+  - **`neq`** is "not `eq`", so a record whose field is empty matches `neq` with any value. A SQL backend has to handle `NULL` for this.
+  - **`gt gte lt lte`** compare numbers as numbers, and dates and instants as their canonical text. They never match an empty value, and never match across types (`10` is greater than `9`).
+  - **`contains`** on text compares lower-cased text: `"ALPHA"` finds `"alpha"`. Accents count (`"alp"` does not find `"álpha"`), and non-ASCII letters are lower-cased too (`"ÁLP"` finds `"álpha"`). It never matches an empty value. On a `tags` field it is element membership: it matches a whole element exactly, case included, and `"re"` does not find a tag `"red"`.
+  - **`in`** matches when the value is listed. On a `tags` field it matches when any element is listed.
+  - **`not`** is plain negation, so `not (gt 5)` does match a record with an empty value, because `gt 5` did not. A SQL backend must not let `NULL` leak through `NOT`.
+  - **`and`, `or`** are the usual all and any.
+- `sort`: URL-encoded JSON array of `{ "field", "dir": "asc" | "desc" }`, first key first. Empty values sort last in both directions. Optional; without it the order is the server's choice but stable. Records whose sort keys are all equal come in an order of the server's choice, but the same order on every request, so offset or cursor paging neither repeats nor skips a record. A bad direction, an unknown field and malformed JSON are each a `400`.
+  - **Text order.** The engine's own adapters order text with `Intl.Collator` set to numeric digits and base sensitivity: case and accents do not separate two texts, and `"item 2"` comes before `"item 10"`. A server whose database collates differently still follows the protocol, but it differs from the memory adapter; the conformance suite reports that as two checks a backend can list as known deviations. Numbers sort as numbers, dates and instants as their canonical text, `false` before `true`.
+- `offset` (default 0, minimum 0) and `limit` (default 50, minimum 0, maximum 500). `limit=0` is legal: `items` is empty and `total` is still the real count (a count widget uses this). A `limit` above 500, a negative or non-integer `offset` or `limit` is a `400`. A server never reduces a `limit` above 500 to 500: the client asked for a page it will not get, so it is told. An `offset` past the last record is legal and gives an empty page.
 - `total` counts every record matching `filter`, ignoring `offset` and `limit`. It is optional: a server that does not count leaves it out.
-- `cursor` is an alternative to `offset` for servers that page without counting: the opaque `next` of the previous response, which the client passes back and never parses. Sending both `cursor` and `offset` is a `400`. `next` is `null` or absent on the last page. A response with neither `total` nor `next` has no way to say "there is more", so the client treats it as the last page. `limit=0` is a count request and needs `total`.
+- `cursor` is an alternative to `offset` for servers that page without counting: the opaque `next` of the previous response, which the client passes back and never parses. Sending both `cursor` and `offset` is a `400`. A server that has no cursors answers a `cursor` with `400`: ignoring it would serve page one for ever. `next` is `null` or absent on the last page. A response with neither `total` nor `next` has no way to say "there is more", so the client treats it as the last page. `limit=0` is a count request and needs `total`.
 
 Relative dates never reach the server. A `{ "daysFromToday": N }` value is resolved by the runtime to a concrete `YYYY-MM-DD` date on every load, before the filter goes to the `DataAdapter`, so the server receives only concrete dates. A `{ "hoursFromNow": N }` value (a `datetime` field, whole hours, negative is the past) is resolved the same way to the stored `...Z` instant, so the server receives only concrete instants. A server that also accepts the `daysFromToday` leaf directly should validate it like any other value, and answer `400` rather than `500` when it does not support it.
 
@@ -115,11 +124,11 @@ Access *control* is the server's alone and stays out of documents — `can` is s
 
 ### Writes
 
-- **Create:** `values` holds the fields to set. Omitted fields are empty.
+- **Create:** `values` holds the fields to set. Omitted fields are empty, except that a server may **fill in** a missing `required` value (a default, the server's today) as long as the response shows it. It may not store a record with a required field empty: a create without one is either a `201` whose record holds the value, or a `400` at `/values/<field>`.
 - **Update:** `values` is a partial patch. An omitted field is unchanged, an explicit `null` clears it. `baseVersion` is required. An empty `values` is a no-op: `200` with the current record and its version unchanged (a stale `baseVersion` is still a `409`). The client skips the request when nothing changed, but servers must accept it.
 - **Delete:** `baseVersion` is optional. When present, the server rejects the delete with `409` if the record changed since. Clients send it whenever they have it.
 - **Stale and invalid at once:** check `baseVersion` first. A write whose `baseVersion` is stale is a `409`, even if its `values` are also invalid: the values were built against a record that has since changed, so judging them is meaningless, and the `current` record in the `409` is what the client needs to merge and resubmit. Only a write with a current `baseVersion` gets a `400` for bad values. (The client validates before sending, so a `400` on a fresh write means the server's rules are stricter.)
-- An unknown field id in `values` is a `400`, never silently dropped.
+- An unknown field id in `values` is a `400` at `/values/<field>`, never silently dropped. A value of the wrong type is a `400` at `/values/<field>` too. A key the body should not carry (a `can`) is ignored.
 - The server validates values against its own rules and may be stricter than the entity document (for example, a date that must be near the server's today). The server is the authority on "today".
 
 ### Batch
@@ -133,7 +142,7 @@ Access *control* is the server's alone and stays out of documents — `can` is s
 }
 ```
 
-All or nothing: if any item fails, nothing is written and the response is the error for the first failing item. Its `path` is a JSON Pointer into the batch *request body* above, not into a record: the third `create` item's `reps` value is `/create/2/values/reps`, and a stale second `delete` is `/delete/1` (with `409`). Deletes run before creates.
+All or nothing: if any item fails, nothing is written and the response is the error for the first failing item. Its `path` is a JSON Pointer into the batch *request body* above, not into a record: the third `create` item's `reps` value is `/create/2/values/reps`, and a stale second `delete` is `/delete/1/baseVersion` (with `409`, the 0-based index in the request; it matches `/baseVersion` on a single write). Deletes run before creates. The answer's `deleted` lists the ids removed, and every record in `created` is a full Record.
 
 ## Errors
 
@@ -146,6 +155,7 @@ Every non-2xx response has the same body shape as document errors in `@yadad/cor
 - `path` is a JSON Pointer into the request body (`""` for the request as a whole, `/filter/...` for a bad filter in the query string).
 - `code` is one of `type`, `required`, `unknown-property`, `invalid-value`, `not-found`, `conflict`, `unauthorized`, `forbidden`.
 - `message` is for a person; `hint` says what to change.
+- This holds for every non-2xx answer, including a route or method the server does not support (`404` or `405`) and a body that is not JSON (`400`). A framework's own `{ "detail": ... }` page is not the protocol's body.
 
 | Status | When | Body extras |
 | --- | --- | --- |
@@ -194,6 +204,12 @@ A `datetime` field's value is an instant, and it travels in exactly one form: `Y
 - `notice` (optional): the server's statement about this one answer, `{ "tone": "info" | "warning", "text": string }`, for example `{ "tone": "warning", "text": "Served without vector search" }`. `text` is plain text, never markup, and is not empty. It is per response and never cached or sent back, and it changes no record. A client drops a malformed `notice` (wrong tone, non-string or empty text, extra keys) with a console warning and shows the page without it.
 - `limit=0` is the count request and needs `total`. A count widget against a counting-free server walks pages up to the 5,000-record cap and shows what it read, or "5000+" when the cap was hit with more pending.
 - `cursor` and `offset` together is a `400`.
+
+## Checking a backend
+
+`@yadad/testing/protocol` checks a backend against this document, over HTTP, from the backend's own CI. `runConformance(options)` returns one result per check, and `describeConformance(options)` runs it as a Vitest suite. It takes a base URL, a credential header and an entity document; it covers paging (offset and cursor), every condition operator, sorting, versions, the error body, `_batch`, the entity's declared actions, and `can` with `403`. The expected answer to a filter or a sort comes from `evaluateCondition` and the sort in `@yadad/runtime`.
+
+**It writes and deletes records.** Run it against a test account, never against data you keep. It makes its own records (and a parent record if the entity needs one), and removes them at the end, also when a check throws. It deletes only what it made, or what its own actions made. It refuses to start when the account already holds records of the entity, unless the caller sets `allowExistingRecords`. The credential goes only in the request header, never in a result or an error. A check the backend does not offer is reported as skipped, with the reason. A backend lists the checks it fails today as known deviations, each with a reason; a listed check that passes fails the run, so the list cannot go stale. See `docs/reference.md` for the options.
 
 ## Examples
 

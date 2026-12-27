@@ -46,16 +46,19 @@ export interface ConformanceDeviation {
   readonly reason: string;
 }
 
+/** A value, or a function that makes it when the run starts (a server's port or a fresh account's cookie is known only then). */
+export type Later<T> = T | (() => T | Promise<T>);
+
 export interface ConformanceOptions {
   /** The records endpoint, for example `http://127.0.0.1:8000/api/records`. The entity id is added to it. */
-  readonly baseUrl: string;
+  readonly baseUrl: Later<string>;
   /** The entity under test. The suite writes only the fields this document declares. */
   readonly entity: EntityDocument;
   /**
    * One request header that signs in a fresh account, sent to `baseUrl` only and never printed or put in a result.
    * Leave it out for a backend with no sign-in; the check that a request without it is a 401 is then skipped.
    */
-  readonly credential?: ConformanceCredential;
+  readonly credential?: Later<ConformanceCredential>;
   /** A record the entity needs another record for. */
   readonly parent?: ConformanceParent;
   /**
@@ -153,7 +156,9 @@ export function conformanceChecks(options: ConformanceOptions): { readonly name:
 export async function runConformance(options: ConformanceOptions): Promise<ConformanceResult[]> {
   const checks = plan(options);
   const clock = options.clock ?? realClock;
-  const http = new Http(options.baseUrl, options.credential, options.timeoutMs ?? 30_000);
+  const later = async <T>(v: Later<T>): Promise<T> => (typeof v === "function" ? await (v as () => T | Promise<T>)() : v);
+  const credential = options.credential === undefined ? undefined : await later(options.credential);
+  const http = new Http(await later(options.baseUrl), credential, options.timeoutMs ?? 30_000);
   const known = new Map((options.knownDeviations ?? []).map((d) => [d.check, d.reason]));
   for (const name of known.keys()) {
     if (!checks.some((c) => c.name === name)) throw new Error(`knownDeviations lists "${name}", which is not a check of this run. conformanceChecks(options) lists the names.`);
