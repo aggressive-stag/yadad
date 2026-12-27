@@ -13,7 +13,8 @@ export type ErrorCode = (typeof ERROR_CODES)[number]
   | "not-found" // no such entity or record
   | "conflict" // the record changed (or was deleted) since it was read
   | "unauthorized" // not signed in
-  | "forbidden"; // signed in but not allowed
+  | "forbidden" // signed in but not allowed
+  | "network"; // no answer came back (the client's own: no server sends it)
 
 /** One problem with a document. Readable by a person, actionable by an agent. */
 export interface DocumentError {

@@ -53,7 +53,7 @@ export class AdapterError extends Error {
 }
 
 // @public
-export type AdapterErrorCode = "not-found" | "conflict" | "validation" | "unauthorized" | "forbidden";
+export type AdapterErrorCode = "not-found" | "conflict" | "validation" | "unauthorized" | "forbidden" | "network";
 
 // @public
 export interface BatchOperations {
@@ -379,7 +379,7 @@ export const COMPARE_NEIGHBOURS: readonly ["previousRow", "nextRow"];
 export type CompareNeighbour = (typeof COMPARE_NEIGHBOURS)[number];
 
 // @public
-export type ComparisonValue = Scalar | RelativeDate | RelativeInstant | ParamRef;
+export type ComparisonValue = Scalar | RelativeDate | RelativeInstant | PeriodStart | ParamRef;
 
 // @public
 export type Component<P, N> = (props: P) => N;
@@ -426,9 +426,12 @@ export type Condition =
 /**
 * A record field compared with the viewer's value of a declared fact
 * (RFC 0009 item 1) — `values[field] === viewer[fact]`. A RECORD condition:
-* legal in a filter, illegal among viewer-only conditions. The fact must be
-* declared on the context's viewer document; a reference field compares
-* against fact values that are record ids.
+* legal where a condition is evaluated against a record on screen (a form
+* item's `visibleWhen`/`requiredWhen`, an action's `visibleWhen`,
+* `editVisibleWhen`); illegal among viewer-only conditions and in every
+* filter, because a filter is sent to the server, which scopes records
+* itself. The fact must be declared on the context's viewer document; a
+* reference field compares against fact values that are record ids.
 */
 | {
     readonly op: "fieldEqFact";
@@ -494,6 +497,14 @@ export interface ContractDescription {
             readonly ops: readonly ConditionOp[];
             readonly fieldTypes: readonly FieldType[];
             readonly maxDays: number;
+            readonly example: string;
+        };
+        readonly periodStart: {
+            readonly description: string;
+            readonly ops: readonly ConditionOp[];
+            readonly fieldTypes: readonly FieldType[];
+            readonly units: readonly PeriodUnit[];
+            readonly maxOffsets: Readonly<Record<PeriodUnit, number>>;
             readonly example: string;
         };
         readonly relativeInstant: {
@@ -769,7 +780,7 @@ export interface EntityDocument {
 export const ERROR_CODES: readonly ["type", "required", "unknown-property", "invalid-value", "unknown-kind", "unknown-field-type", "unsupported-spec-version", "duplicate-id", "unknown-reference", "empty"];
 
 // @public
-export type ErrorCode = (typeof ERROR_CODES)[number] | "not-found" | "conflict" | "unauthorized" | "forbidden";
+export type ErrorCode = (typeof ERROR_CODES)[number] | "not-found" | "conflict" | "unauthorized" | "forbidden" | "network";
 
 // @public
 export interface ErrorSummaryProps {
@@ -1014,6 +1025,9 @@ export function isPaletteColor(hex: string): boolean;
 export function isParamRef(value: unknown): value is ParamRef;
 
 // @public
+export function isPeriodStart(value: unknown): value is PeriodStart;
+
+// @public
 export function isRelativeDate(value: unknown): value is RelativeDate;
 
 // @public
@@ -1033,6 +1047,9 @@ export const MAX_CONDITION_DEPTH = 16;
 
 // @public (undocumented)
 export const MAX_GRID_COLUMNS = 24;
+
+// @public
+export const MAX_PERIOD_OFFSETS: Readonly<Record<PeriodUnit, number>>;
 
 // @public
 export const MAX_RELATIVE_DAYS = 36500;
@@ -1088,6 +1105,13 @@ export interface NamedFilter {
     readonly id: string;
     // (undocumented)
     readonly name: string;
+}
+
+// @public
+export class NetworkError extends AdapterError {
+    constructor(message?: string, options?: {
+        readonly cause?: unknown;
+    });
 }
 
 // @public (undocumented)
@@ -1213,6 +1237,20 @@ export type ParamValue = string | number | boolean;
 // @public
 export type ParamValues = Readonly<Record<string, ParamValue | undefined>>;
 
+// @public
+export const PERIOD_UNITS: readonly ["day", "week", "month", "year"];
+
+// @public
+export interface PeriodStart {
+    // (undocumented)
+    readonly offset?: number;
+    // (undocumented)
+    readonly startOf: PeriodUnit;
+}
+
+// @public (undocumented)
+export type PeriodUnit = (typeof PERIOD_UNITS)[number];
+
 // @public (undocumented)
 export interface PropertySpec {
     // (undocumented)
@@ -1222,6 +1260,9 @@ export interface PropertySpec {
     // (undocumented)
     readonly required: boolean;
 }
+
+// @public
+export const PROTOCOL_LIMIT_MAX = 500;
 
 // @public (undocumented)
 export interface Query {
@@ -1684,6 +1725,9 @@ export interface SubRecordSection {
 // @public
 export const SUPPORTED_SPEC_VERSIONS: readonly [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+// @public
+export const TABLE_EMPTY_TEXT_MAX = 200;
+
 // @public (undocumented)
 export interface TableColumn {
     readonly compare?: ColumnCompare;
@@ -1734,6 +1778,7 @@ export interface TableView {
     readonly dataSource: string;
     readonly editForm?: string;
     readonly editVisibleWhen?: Condition;
+    readonly emptyText?: string;
     // (undocumented)
     readonly entity: string;
     readonly filter?: Condition;

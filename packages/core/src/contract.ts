@@ -2,8 +2,8 @@
 // descriptions `describeContract()` reports. The validator imports these
 // constants, so the description and the validation cannot drift apart.
 
-import type { ConditionOp } from "./condition.js";
-import { CONDITION_OPS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, PARAM_OPS, RELATIVE_DATE_OPS } from "./condition.js";
+import type { ConditionOp, PeriodUnit } from "./condition.js";
+import { CONDITION_OPS, MAX_PERIOD_OFFSETS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, PARAM_OPS, PERIOD_UNITS, RELATIVE_DATE_OPS } from "./condition.js";
 import type { CalendarListStart, CalendarMode, Document, FieldType, MeasureOp, ParamType, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, ViewerFactType, WidgetType } from "./document.js";
 import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_LIST_STARTS, CALENDAR_MODES, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, FIELD_TYPES, MEASURE_OPS, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, VIEWER_FACT_TYPES, WIDGET_TYPES, ROW_ACTION_LABEL_MAX } from "./document.js";
 
@@ -16,6 +16,12 @@ export const ID_HINT = 'Use lowercase letters, digits and underscores, starting 
 
 /** A whole number from 1 to 1000 is a valid `pageSize`. */
 export const PAGE_SIZE_MAX = 1000;
+
+/** The largest `limit` the records protocol accepts in one read (docs/records-protocol.md). A larger `pageSize` is warned about. */
+export const PROTOCOL_LIMIT_MAX = 500;
+
+/** A table's `emptyText` is at most this many characters. */
+export const TABLE_EMPTY_TEXT_MAX = 200;
 
 /** A `maxLength` on a text field is a whole number of characters from 1 to this (RFC 0008 item 13c, card 47g). */
 export const TEXT_MAX_LENGTH_CEILING = 100000;
@@ -144,6 +150,7 @@ export interface ContractDescription {
     readonly maxValueType: string;
     readonly maxDepth: number;
     readonly relativeDate: { readonly description: string; readonly ops: readonly ConditionOp[]; readonly fieldTypes: readonly FieldType[]; readonly maxDays: number; readonly example: string };
+    readonly periodStart: { readonly description: string; readonly ops: readonly ConditionOp[]; readonly fieldTypes: readonly FieldType[]; readonly units: readonly PeriodUnit[]; readonly maxOffsets: Readonly<Record<PeriodUnit, number>>; readonly example: string };
     readonly relativeInstant: { readonly description: string; readonly ops: readonly ConditionOp[]; readonly fieldTypes: readonly FieldType[]; readonly maxHours: number; readonly example: string };
   };
   readonly widgets: readonly WidgetSpec[];
@@ -266,7 +273,8 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "title", required: false, description: "Caption shown with the table." },
       { key: "sort", required: false, description: "Initial sort: an array of { field, dir: \"asc\" | \"desc\" }." },
       { key: "sortable", required: false, description: "Only false is accepted (RFC 0010): no column offers a sort, for a list the server serves in one order. A declared sort is then an error. A single column can opt out with its own sortable: false." },
-      { key: "pageSize", required: false, description: "Rows per page, a whole number from 1 to 1000." },
+      { key: "pageSize", required: false, description: `Rows per page, a whole number from 1 to 1000. Above ${PROTOCOL_LIMIT_MAX} the validator warns: a records-protocol server answers at most that many in one read.` },
+      { key: "emptyText", required: false, description: `What the table says when it has no records for its own filter, in place of "No records yet.": fixed text of 1 to ${TABLE_EMPTY_TEXT_MAX} characters (RFC 0013 item 10). "No records match the filters.", loading, a load error and a missing param keep their own words.` },
       { key: "filter", required: false, description: "A condition every row must always match." },
       { key: "filters", required: false, description: 'Named saved filters the host offers as chips (RFC 0009 item 5): an array of { id, name, condition }; the condition is a condition over this entity, checked exactly like the view\'s own filter. Which filter is selected is the host\'s business, not the document\'s.' },
       { key: "quickFilters", required: false, description: "An array of { field, default?, label?, placeholder? }; the viewer can set them. Select, boolean and reference fields match exactly (a reference by the stored record id), text by substring, number, date and datetime fields as a from/to range (either end may stay empty). default (RFC 0010) is the filter's initial state only, never persisted, and the viewer clears it like any chip: a string for select (one of its options), text and time fields, true or false for boolean, an array of strings for tags, a record id (non-empty string) for a reference field, { from?, to? } for number (numbers), date (\"YYYY-MM-DD\") and datetime (stored instants like \"2026-10-17T09:30:00.000Z\") fields. label names the control (the field's label is the default). placeholder is hint text for text filters only." },
@@ -590,7 +598,7 @@ export function describeContract(): ContractDescription {
     fieldTypes: FIELD_TYPES.map((type) => FIELD_SPECS[type]),
     conditions: {
       ops: CONDITION_OPS.map((op) => ({ op, shape: CONDITION_SHAPES[op], example: CONDITION_EXAMPLES[op] })),
-      maxValueType: "text, a number or true/false (contains: text only; eq, neq, gt, gte, lt, lte on a date field also take a relative date, and on a datetime field a relative instant; in a filter, any of them may be { \"param\": \"<id>\" } instead)",
+      maxValueType: "text, a number or true/false (contains: text only; eq, neq, gt, gte, lt, lte on a date field also take a relative date, on a datetime field a relative instant, and on either the start of a period; in a filter, any of them may be { \"param\": \"<id>\" } instead)",
       maxDepth: MAX_CONDITION_DEPTH,
       relativeDate: {
         description:
@@ -599,6 +607,15 @@ export function describeContract(): ContractDescription {
         fieldTypes: ["date"],
         maxDays: MAX_RELATIVE_DAYS,
         example: '{ "op": "gte", "field": "day", "value": { "daysFromToday": -7 } }',
+      },
+      periodStart: {
+        description:
+          'Instead of a fixed day or instant, the value of a comparison may be { "startOf": "day" | "week" | "month" | "year", "offset"?: <whole number of those> } (RFC 0013 item 9): the first day of that period in the viewer\'s zone, 0 (the default) being the current one and -1 the one before. Weeks start on Monday. On a date field it is that day; on a datetime field the first instant of it. Resolved before a query, so no adapter or server sees it. Date and datetime fields only; not in "in" or "contains", and not in a param or quick filter default.',
+        ops: [...RELATIVE_DATE_OPS],
+        fieldTypes: ["date", "datetime"],
+        units: [...PERIOD_UNITS],
+        maxOffsets: { ...MAX_PERIOD_OFFSETS },
+        example: '{ "op": "gte", "field": "completed_at", "value": { "startOf": "week" } }',
       },
       relativeInstant: {
         description:

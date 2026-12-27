@@ -1,0 +1,48 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "thing",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title"
+      },
+      {
+        "id": "day",
+        "type": "date",
+        "label": "Day"
+      },
+      {
+        "id": "done_at",
+        "type": "datetime",
+        "label": "Done at"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "thing_table",
+    "entity": "thing",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "quickFilters": [
+      {
+        "field": "day",
+        "default": {
+          "from": {
+            "startOf": "week"
+          }
+        }
+      }
+    ]
+  }
+]

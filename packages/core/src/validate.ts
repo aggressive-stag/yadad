@@ -5,9 +5,9 @@
 // cross-document referential checks (entity exists, field ids exist on it,
 // widgets point at existing views) that only hold across a whole set.
 
-import { CONDITION_OPS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, RELATIVE_DATE_OPS, isParamRef, isRelativeDate, isRelativeInstant } from "./condition.js";
+import { CONDITION_OPS, MAX_PERIOD_OFFSETS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, PERIOD_UNITS, RELATIVE_DATE_OPS, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant } from "./condition.js";
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
-import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
+import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, PROTOCOL_LIMIT_MAX, TABLE_EMPTY_TEXT_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
 import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
 import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
@@ -367,7 +367,7 @@ function checkEditFormKeys(errors: Errors, doc: JsonObject): void {
 }
 
 function validateTable(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen", "params"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen", "params", "emptyText"]);
   checkParams(errors, doc);
   checkEditFormKeys(errors, doc);
   checkSortableFlag(errors, doc, []);
@@ -437,9 +437,16 @@ function validateTable(errors: Errors, doc: JsonObject): void {
   checkSort(errors, doc, "a table's sort");
   checkSortAgainstSortable(errors, doc, columns);
 
+  const emptyText = doc["emptyText"];
+  if (emptyText !== undefined) {
+    if (typeof emptyText !== "string" || emptyText.trim() === "") errors.add(["emptyText"], "type", '"emptyText" must be non-empty text.', 'Say what the empty table means, e.g. "Nothing logged on this day.", or remove it.');
+    else if (emptyText.length > TABLE_EMPTY_TEXT_MAX) errors.add(["emptyText"], "invalid-value", `"emptyText" is limited to ${TABLE_EMPTY_TEXT_MAX} characters.`, "Shorten it.");
+  }
   const pageSize = doc["pageSize"];
   if (pageSize !== undefined && (typeof pageSize !== "number" || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > PAGE_SIZE_MAX)) {
     errors.add(["pageSize"], "invalid-value", `"pageSize" must be a whole number from 1 to ${PAGE_SIZE_MAX}.`, "Use e.g. 25.");
+  } else if (typeof pageSize === "number" && pageSize > PROTOCOL_LIMIT_MAX) {
+    errors.warn(["pageSize"], `"pageSize" ${pageSize} is more than the ${PROTOCOL_LIMIT_MAX} records a records-protocol server answers in one read, so such a server refuses the request.`, `Use ${PROTOCOL_LIMIT_MAX} or less.`);
   }
 }
 
@@ -957,8 +964,14 @@ function checkCondition(errors: Errors, value: unknown, path: Path, place: Condi
         } else {
           checkRelativeDate(errors, value["value"], [...path, "value"]);
         }
+      } else if (isPeriodStart(value["value"])) {
+        if (op === "contains") {
+          errors.add([...path, "value"], "type", '"contains" matches text, not the start of a period.', `Use ${CONDITION_SHAPES[op]}; { "startOf" } works with ${RELATIVE_DATE_OPS.join(", ")} on date and datetime fields.`);
+        } else {
+          checkPeriodStart(errors, value["value"], [...path, "value"]);
+        }
       } else if (!(op === "contains" ? typeof value["value"] === "string" : isScalar(value["value"]))) {
-        errors.add([...path, "value"], "type", `"value" must be ${op === "contains" ? "text" : "text, a number, true/false, { \"daysFromToday\": <whole number> }, { \"hoursFromNow\": <whole number> } or { \"param\": \"<param id>\" }"}.`, `Use ${CONDITION_SHAPES[op]}.`);
+        errors.add([...path, "value"], "type", `"value" must be ${op === "contains" ? "text" : "text, a number, true/false, { \"daysFromToday\": <whole number> }, { \"hoursFromNow\": <whole number> }, { \"startOf\": \"week\" } or { \"param\": \"<param id>\" }"}.`, `Use ${CONDITION_SHAPES[op]}.`);
       }
       return;
     case "in": {
@@ -966,7 +979,9 @@ function checkCondition(errors: Errors, value: unknown, path: Path, place: Condi
       checkId(errors, value, path, "field");
       const values = checkArray(errors, value, path, "values");
       values?.forEach((v, i) => {
-        if (isRelativeDate(v) || isRelativeInstant(v)) {
+        if (isPeriodStart(v)) {
+          errors.add([...path, "values", i], "type", '"in" lists fixed values; { "startOf" } is not allowed here, because nothing would resolve it.', `Use ${CONDITION_SHAPES.in} with fixed values, or compare with gte/lt and { "startOf": "week" } on a date or datetime field.`);
+        } else if (isRelativeDate(v) || isRelativeInstant(v)) {
           errors.add([...path, "values", i], "type", '"in" lists fixed values; a relative date or instant is not allowed here.', `Use ${CONDITION_SHAPES.in} with fixed values, or compare with gte/lte and { "daysFromToday": N } on a date field.`);
         } else if (!isScalar(v)) {
           errors.add([...path, "values", i], "type", "Each value must be text, a number or true/false.", `Use ${CONDITION_SHAPES.in}.`);
@@ -1027,6 +1042,26 @@ function checkRelativeDate(errors: Errors, value: object, path: Path): void {
     errors.add([...path, "daysFromToday"], "type", '"daysFromToday" must be a whole number.', shape);
   } else if (Math.abs(days) > MAX_RELATIVE_DAYS) {
     errors.add([...path, "daysFromToday"], "invalid-value", `"daysFromToday" ${days} is out of range.`, `Use a whole number from -${MAX_RELATIVE_DAYS} to ${MAX_RELATIVE_DAYS}.`);
+  }
+}
+
+/** The start of a period is exactly { startOf: <unit>, offset?: <whole number of those units> }. */
+function checkPeriodStart(errors: Errors, value: object, path: Path): void {
+  const obj = value as JsonObject;
+  const shape = 'Use { "startOf": "week" } for this Monday, { "startOf": "month", "offset": -1 } for the first of last month.';
+  for (const key of Object.keys(obj)) {
+    if (key !== "startOf" && key !== "offset") errors.add([...path, key], "unknown-property", `Unknown property "${key}" in the start of a period.`, shape, ["startOf", "offset"]);
+  }
+  const unit = PERIOD_UNITS.find((u) => u === obj["startOf"]);
+  if (unit === undefined) {
+    errors.add([...path, "startOf"], "invalid-value", `"startOf" must be one of ${PERIOD_UNITS.join(", ")}.`, shape, PERIOD_UNITS);
+  }
+  const offset = obj["offset"];
+  if (offset === undefined) return;
+  if (typeof offset !== "number" || !Number.isInteger(offset)) {
+    errors.add([...path, "offset"], "type", '"offset" must be a whole number.', shape);
+  } else if (unit !== undefined && Math.abs(offset) > MAX_PERIOD_OFFSETS[unit]) {
+    errors.add([...path, "offset"], "invalid-value", `"offset" ${offset} is out of range.`, `Use a whole number from -${MAX_PERIOD_OFFSETS[unit]} to ${MAX_PERIOD_OFFSETS[unit]} for "${unit}".`);
   }
 }
 
@@ -1546,6 +1581,10 @@ function checkParams(errors: Errors, doc: JsonObject): void {
 
 /** A param's `default` has the shape its type takes. A relative date or instant is worked out each time the param is read. */
 function checkParamDefault(errors: Errors, type: unknown, def: unknown, path: Path): void {
+  if ((type === "date" || type === "datetime") && isPeriodStart(def)) {
+    errors.add(path, "invalid-value", 'A param default cannot be { "startOf" }: only a condition resolves it.', `Compare the field with { "startOf" } in the filter itself, or give the param ${type === "date" ? 'a date or { "daysFromToday": 0 }' : 'an instant or { "hoursFromNow": 0 }'}.`);
+    return;
+  }
   const bad = (hint: string): void => errors.add(path, "type", `The default does not fit a ${String(type)} param.`, hint);
   switch (type) {
     case "text":
@@ -2460,6 +2499,10 @@ function checkQuickFilterExtras(errors: DocumentError[], document: string, entit
       for (const end of ["from", "to"]) {
         const bound = range[end];
         if (bound === undefined || isParamRef(bound)) continue;
+        if (isPeriodStart(bound)) {
+          bad("default", `A quick filter's default cannot be { "startOf" }: only a condition resolves it.`, 'Put { "startOf" } in the view\'s "filter" or a named filter, or give the default a fixed value.', [end]);
+          continue;
+        }
         const ok = field.type === "number" ? typeof bound === "number" && Number.isFinite(bound) : typeof bound === "string" && (field.type === "date" ? isIsoDate(bound) : isIsoDatetime(bound));
         if (!ok) bad("default", `${JSON.stringify(bound)} is not a valid "${end}" bound for ${field.type} field "${field.id}".`, hint, [end]);
       }
@@ -2581,7 +2624,7 @@ function checkTimeTagsConditions(errors: DocumentError[], document: string, enti
           return;
         }
         const bad = (path: Path, value: unknown): void => {
-          if (isParamRef(value)) return; // a param cannot fit a time field; reported by the param check
+          if (isParamRef(value) || isPeriodStart(value)) return; // reported by the param check / checkRelativeDateFields
           if (typeof value === "string" && isHhMm(value)) return;
           errors.push({ path: jsonPointer(path), code: "invalid-value", message: `${JSON.stringify(value)} is not a time like "09:30" for time field "${field.id}".`, hint: "Use HH:MM (24-hour, zero-padded).", document });
         };
@@ -2601,7 +2644,7 @@ function checkTimeTagsConditions(errors: DocumentError[], document: string, enti
         return;
       }
       const bad = (path: Path, value: unknown): void => {
-        if (isParamRef(value) || (typeof value === "string" && value !== "")) return;
+        if (isParamRef(value) || isPeriodStart(value) || (typeof value === "string" && value !== "")) return;
         errors.push({ path: jsonPointer(path), code: "invalid-value", message: `${JSON.stringify(value)} is not a tag for tags field "${field.id}".`, hint: "A tags condition compares with a non-empty text tag.", document });
       };
       if (condition.op === "in") condition.values.forEach((v, i) => bad([...base, "values", i], v));
@@ -2641,7 +2684,7 @@ function checkDatetimeConditions(errors: DocumentError[], document: string, enti
         return;
       }
       const bad = (path: Path, value: unknown): void => {
-        if (isRelativeDate(value) || isRelativeInstant(value) || isParamRef(value)) return; // reported by checkRelativeDateFields / the param check
+        if (isRelativeDate(value) || isRelativeInstant(value) || isPeriodStart(value) || isParamRef(value)) return; // reported by checkRelativeDateFields / the param check
         if (typeof value === "string" && isIsoDatetime(value)) return;
         errors.push({ path: jsonPointer(path), code: "invalid-value", message: `${JSON.stringify(value)} is not an instant in the stored form for datetime field "${field.id}".`, hint: canonical, document });
       };
@@ -2676,6 +2719,18 @@ function checkRelativeDateFields(errors: DocumentError[], document: string, enti
           code: "invalid-value",
           message: `A relative instant ({ "hoursFromNow" }) can only be compared with a datetime field, but "${target.id}" is a ${target.type} field.`,
           hint: `Use ${exampleFor(condition.op, target.type)}, or point "${condition.op}" at a datetime field.`,
+          document,
+        });
+        return;
+      }
+      if (isPeriodStart(condition.value)) {
+        const target = entity.fields.find((f) => f.id === condition.field);
+        if (!target || target.type === "date" || target.type === "datetime") return;
+        errors.push({
+          path: jsonPointer([...base, "value"]),
+          code: "invalid-value",
+          message: `The start of a period ({ "startOf" }) can only be compared with a date or datetime field, but "${target.id}" is a ${target.type} field, so nothing would resolve it.`,
+          hint: `Use ${exampleFor(condition.op, target.type)}, or point "${condition.op}" at a date or datetime field.`,
           document,
         });
         return;

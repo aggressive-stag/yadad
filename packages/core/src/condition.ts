@@ -23,6 +23,24 @@ export interface RelativeInstant {
   readonly hoursFromNow: number;
 }
 
+/** The calendar periods a `{ startOf }` value names. */
+export const PERIOD_UNITS = ["day", "week", "month", "year"] as const;
+export type PeriodUnit = (typeof PERIOD_UNITS)[number];
+
+/** A `{ startOf }` offset may reach this many units either way (about 100 years). */
+export const MAX_PERIOD_OFFSETS: Readonly<Record<PeriodUnit, number>> = Object.freeze({ day: 36500, week: 5200, month: 1200, year: 100 });
+
+/**
+ * The start of a calendar period in the viewer's zone (RFC 0013 item 9): `offset` whole periods from the
+ * current one (0, the default, is this one; -1 the one before). Weeks start on Monday. On a `date` field it
+ * is that day; on a `datetime` field the first instant of that day in the viewer's zone. The runtime
+ * replaces it before a condition is evaluated or sent, so adapters and servers never see this shape.
+ */
+export interface PeriodStart {
+  readonly startOf: PeriodUnit;
+  readonly offset?: number;
+}
+
 /**
  * A value chosen while the app runs (RFC 0013 item 1): `{ "param": "<id>" }` names a param the view declares.
  * The runtime replaces it with the param's value before any query, exactly as it does relative dates, so no
@@ -33,8 +51,8 @@ export interface ParamRef {
   readonly param: string;
 }
 
-/** What eq/neq/gt/gte/lt/lte compare a field with: a fixed value, a relative date (date fields only), a relative instant (datetime fields only) or a param (a filter only). */
-export type ComparisonValue = Scalar | RelativeDate | RelativeInstant | ParamRef;
+/** What eq/neq/gt/gte/lt/lte compare a field with: a fixed value, a relative date (date fields only), a relative instant (datetime fields only), the start of a period (either) or a param (a filter only). */
+export type ComparisonValue = Scalar | RelativeDate | RelativeInstant | PeriodStart | ParamRef;
 
 /** Relative dates may reach at most this many days from today (about 100 years). */
 export const MAX_RELATIVE_DAYS = 36500;
@@ -42,7 +60,7 @@ export const MAX_RELATIVE_DAYS = 36500;
 /** Relative instants may reach at most this many hours from now (about 100 years). */
 export const MAX_RELATIVE_HOURS = 876000;
 
-/** The comparison ops that accept a relative date or a relative instant. */
+/** The comparison ops that accept a relative date, a relative instant or the start of a period. */
 export const RELATIVE_DATE_OPS = ["eq", "neq", "gt", "gte", "lt", "lte"] as const;
 
 export type Condition =
@@ -62,9 +80,12 @@ export type Condition =
   /**
    * A record field compared with the viewer's value of a declared fact
    * (RFC 0009 item 1) — `values[field] === viewer[fact]`. A RECORD condition:
-   * legal in a filter, illegal among viewer-only conditions. The fact must be
-   * declared on the context's viewer document; a reference field compares
-   * against fact values that are record ids.
+   * legal where a condition is evaluated against a record on screen (a form
+   * item's `visibleWhen`/`requiredWhen`, an action's `visibleWhen`,
+   * `editVisibleWhen`); illegal among viewer-only conditions and in every
+   * filter, because a filter is sent to the server, which scopes records
+   * itself. The fact must be declared on the context's viewer document; a
+   * reference field compares against fact values that are record ids.
    */
   | { readonly op: "fieldEqFact"; readonly field: string; readonly fact: string };
 
@@ -84,6 +105,11 @@ export function isRelativeDate(value: unknown): value is RelativeDate {
 /** True for a `{ hoursFromNow }` value. Shape only; the validator checks the number. */
 export function isRelativeInstant(value: unknown): value is RelativeInstant {
   return typeof value === "object" && value !== null && !Array.isArray(value) && "hoursFromNow" in value;
+}
+
+/** True for a `{ startOf }` value. Shape only; the validator checks the unit and the offset. */
+export function isPeriodStart(value: unknown): value is PeriodStart {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && "startOf" in value;
 }
 
 /** True for a `{ param }` value. Shape only; the validator checks the id. */

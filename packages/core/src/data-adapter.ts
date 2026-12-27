@@ -122,8 +122,8 @@ export interface BatchResult {
   readonly deleted: readonly string[];
 }
 
-/** The category of a failed record operation, mirroring docs/records-protocol.md. */
-export type AdapterErrorCode = "not-found" | "conflict" | "validation" | "unauthorized" | "forbidden";
+/** The category of a failed record operation, mirroring docs/records-protocol.md. `network` is the client's own: no server sends it. */
+export type AdapterErrorCode = "not-found" | "conflict" | "validation" | "unauthorized" | "forbidden" | "network";
 
 /** Base class for every error a DataAdapter throws, so hosts can tell failures apart. */
 export class AdapterError extends Error {
@@ -179,6 +179,19 @@ export class ForbiddenError extends AdapterError {
   constructor(message: string) {
     super("forbidden", message);
     this.name = "ForbiddenError";
+  }
+}
+
+/**
+ * No answer came back: offline, a name that does not resolve, a lost connection or a timeout (RFC 0013
+ * item 13). It says nothing about what the server did, so a write that ends in it may have been saved.
+ * `cause` is what the transport threw.
+ */
+export class NetworkError extends AdapterError {
+  constructor(message = "Can't reach the server. Check your connection and try again.", options?: { readonly cause?: unknown }) {
+    super("network", message);
+    this.name = "NetworkError";
+    if (options !== undefined && "cause" in options) Object.defineProperty(this, "cause", { value: options.cause, configurable: true, writable: true });
   }
 }
 

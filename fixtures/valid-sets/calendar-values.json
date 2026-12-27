@@ -1,0 +1,109 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "thing",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title"
+      },
+      {
+        "id": "day",
+        "type": "date",
+        "label": "Day"
+      },
+      {
+        "id": "done_at",
+        "type": "datetime",
+        "label": "Done at"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "thing_table",
+    "entity": "thing",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "emptyText": "Nothing finished since Monday.",
+    "filter": {
+      "op": "and",
+      "conditions": [
+        {
+          "op": "gte",
+          "field": "done_at",
+          "value": {
+            "startOf": "week"
+          }
+        },
+        {
+          "op": "lte",
+          "field": "day",
+          "value": {
+            "startOf": "day",
+            "offset": 1
+          }
+        }
+      ]
+    },
+    "filters": [
+      {
+        "id": "last_month",
+        "name": "Since last month",
+        "condition": {
+          "op": "gte",
+          "field": "day",
+          "value": {
+            "startOf": "month",
+            "offset": -1
+          }
+        }
+      }
+    ],
+    "editForm": "thing_form",
+    "editVisibleWhen": {
+      "op": "gte",
+      "field": "done_at",
+      "value": {
+        "startOf": "year"
+      }
+    }
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "thing_form",
+    "entity": "thing",
+    "revision": 1,
+    "dataSource": "default",
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "day"
+          },
+          {
+            "field": "title",
+            "visibleWhen": {
+              "op": "gte",
+              "field": "day",
+              "value": {
+                "startOf": "week"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

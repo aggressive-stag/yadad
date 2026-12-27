@@ -418,6 +418,8 @@ export interface TableView {
   readonly sortable?: false;
   /** Rows per page. Defaults to 25. */
   readonly pageSize?: number;
+  /** What the table says instead of "No records yet." when it has no records for its own filter (RFC 0013 item 10). */
+  readonly emptyText?: string;
   /** Rows must always match this. */
   readonly filter?: Condition;
   /** Named saved filters the host offers as chips (RFC 0009 item 5); which one is selected stays the host's. */

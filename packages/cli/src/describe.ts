@@ -86,6 +86,9 @@ export function describe(args: readonly string[], io: Io): number {
   const rel = contract.conditions.relativeDate;
   add("conditions", `  relative dates (${rel.ops.join(", ")} on ${rel.fieldTypes.join(", ")} fields; up to ${rel.maxDays} days): ${rel.description}`);
   add("conditions", `    example: ${rel.example}`);
+  const period = contract.conditions.periodStart;
+  add("conditions", `  start of a period (${period.ops.join(", ")} on ${period.fieldTypes.join(", ")} fields; startOf ${period.units.join(", ")}): ${period.description}`);
+  add("conditions", `    example: ${period.example}`);
   const inst = contract.conditions.relativeInstant;
   add("conditions", `  relative instants (${inst.ops.join(", ")} on ${inst.fieldTypes.join(", ")} fields; up to ${inst.maxHours} hours): ${inst.description}`);
   add("conditions", `    example: ${inst.example}`);
