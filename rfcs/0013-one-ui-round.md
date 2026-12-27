@@ -1,12 +1,12 @@
 # RFC 0013: The one-UI round
 
-- Status: Draft
+- Status: Accepted (2026-12-27)
 - Touches: `core` (view `params`, a `{ "param" }` and a `{ "startOf" }` comparison value, `rowAction` targets and `label`, `FormView.initial`/`startFrom`/`record`, `ActionInputField.default`, `TableView.groupBy`/`emptyText`, `SubRecordSection.movable`, `NumberField.format`/`unitFrom`, `BatchOperations.update`, a `network` adapter error code; the validators, `describeContract`), `runtime` (resolving params, formatting and parsing numbers, batch updates, the state grid), `renderer` (one `params` prop, one `onOpen` callback, dashboard save events, form behaviour), `testing` (state checks, a protocol conformance suite), `editor` (the matching editors), `docs/records-protocol.md`, and the components repo (table headings, a text mode for number inputs, a layout probe).
 - No `specVersion` bump. Every contract key here is optional and additive (D52), so each item ships alone.
 
 ## Summary
 
-Two consumers, a workout log and a task app, are each replacing a hand-written UI with one built only from yadad documents, keeping everything the old UI does. Each walked its whole UI and listed what yadad cannot express. This RFC takes those gaps, plus the open proposals that bear on them, and recommends a verdict on each. Every claim that yadad cannot do something was checked against `main` at `0be0937` on 2026-12-26; the ones that turned out wrong are listed near the end.
+Two consumers, a workout log and a task app, are each replacing a hand-written UI with one built only from yadad documents, keeping everything the old UI does. Each walked its whole UI and listed what yadad cannot express. This RFC takes those gaps, plus the open proposals that bear on them, and decides each one. Every claim that yadad cannot do something was checked against `main` at `0be0937` on 2026-12-26; the ones that turned out wrong are listed near the end.
 
 Most of the gaps come from one missing idea: **a value chosen while the app runs** (a day, an exercise, a list, a search text) that several documents follow. Items 1 to 4 are that idea and its three uses:
 
@@ -141,7 +141,7 @@ A view reads the ids it declares and ignores the rest, so a host can keep one ob
 
 This also covers opening one known record: bind `id` to the reference param that a form's `record` reads (item 4).
 
-**Running an action from a row press** is declined. The workout log had it (tap anywhere on a set to tick it) and its own inventory gave it up. A row that writes when touched is easy to trigger by accident, and one-press `recordActions` and `doneField` already cover it with a visible control.
+**Running an action from a row press** is declined. The workout log has it today (tap anywhere on a set to tick it), so this is a small loss there: the same tick takes a press on a button. A row that writes when touched is easy to trigger by accident, one-press `recordActions` already do the job with a visible control, and only one consumer asks. If the button proves too fiddly in real use, that is the evidence to reopen this.
 
 **State grid.** None new. The checks pass an `onOpen` and assert that it receives every param the target requires.
 
@@ -515,7 +515,7 @@ Found while checking the claims. Each is a bug or a wrong sentence, and none wai
 
 ## Decisions
 
-The owner delegated this round on 2026-12-26 ("handle these things on your own"). These are the recommended verdicts, and the owner can overturn any of them.
+The owner delegated this round on 2026-12-26. These are the verdicts, reviewed and accepted on 2026-12-27; the owner can overturn any of them.
 
 | Item | Verdict |
 | --- | --- |
