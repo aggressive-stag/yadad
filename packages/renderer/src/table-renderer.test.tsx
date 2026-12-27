@@ -526,6 +526,19 @@ describe("RFC 0008 surfaces (card 47e)", () => {
     expect(within(nav).getAllByRole("button").every((c) => c.getAttribute("aria-pressed") === "false")).toBe(true);
   });
 
+  // A view with its own filter AND a lit saved filter used to build a new `and` on every render, so every
+  // load asked for another one, for ever. The spy stops answering after 20 reads, so a loop fails here
+  // instead of running the test worker out of memory.
+  test("a lit saved filter on a view with its own filter is read once", async () => {
+    const inner = createMemoryAdapter();
+    await inner.create("workout_set", { day: "2026-10-01", exercise: "Squat", weight: 100, done: true }, { entityRevision: 1 });
+    let reads = 0;
+    const spy: DataAdapter = { ...inner, find: (e, q) => (++reads > 20 ? new Promise(() => undefined) : inner.find(e, q)) };
+    await setup({ view: { ...filteredView, filter: { op: "gte", field: "weight", value: 0 } }, savedFilter: "heavy", dataSources: new Map([["default", spy]]) });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    expect(reads).toBe(1);
+  });
+
 });
 
 describe("RFC 0010 items 4, 5, 6, 8 (card 48j)", () => {
@@ -621,4 +634,5 @@ describe("page notice (RFC 0010 item 7)", () => {
     await waitFor(() => expect(screen.queryByText("Served without vector search.")).toBeNull());
     expect(document.querySelector("[data-yadad-page-notice]")).toBeNull();
   });
+
 });

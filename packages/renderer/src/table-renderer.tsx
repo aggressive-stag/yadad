@@ -494,9 +494,12 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
   // RFC 0009 item 5: the lit named filter joins the base before the quick filters do —
   // one `and` over the view's fixed filter and the saved condition, then combineFilters as-is.
   const savedCondition = savedFilter === undefined ? undefined : view.filters?.find((x) => x.id === savedFilter)?.condition;
-  const joinedBase: Condition | undefined = savedCondition === undefined ? baseFilter
-    : baseFilter === undefined ? savedCondition
-      : { op: "and", conditions: [baseFilter, savedCondition] };
+  // Memoized: this is a dependency of `filter`, and `filter` of the load, so a new object each render reloads for ever.
+  const joinedBase = useMemo((): Condition | undefined =>
+    savedCondition === undefined ? baseFilter
+      : baseFilter === undefined ? savedCondition
+        : { op: "and", conditions: [baseFilter, savedCondition] },
+  [baseFilter, savedCondition]);
   const filter = useMemo(() => combineFilters(view, entity, quick, joinedBase, zone), [view, entity, quick, joinedBase, zone]);
   // The view's own fixed filter is not the viewer's doing: only a quick filter with a value, a lit saved filter or a drill makes "match the filters" true.
   const viewerFiltered = savedCondition !== undefined || lockedFields.length > 0 || combineFilters(view, entity, quick, undefined, zone) !== undefined;
