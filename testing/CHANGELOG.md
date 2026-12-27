@@ -2,6 +2,12 @@
 
 > **Upgrade notes (0.12 and 0.13.1).** Hand-written `checkViewStates` drivers must pass `state.render.savedFilter` to `TableRenderer`'s `savedFilter` (and the other `state.render` keys the README lists), or the `saved-filter` check fails. Since runtime 0.14.1, states skipped silently before (labelled select values, entities with a `readOnly` value) are generated and checked, so expect new failures that are real. A `readOnly` field keeps its `field:<id>` axis only when a view condition references it. The calendar `done-missing` check respects `maxEntriesPerDay`. See "Upgrading hand-written drivers" in the README.
 
+## 0.17.0
+
+### Minor Changes
+
+- 2b90fb2: A conformance suite for records-protocol backends, `@yadad/testing/protocol` (RFC 0013 items 14 and 15). `runConformance(options)` sends HTTP requests to a backend and returns `{ name, ok, status, detail }[]`; `describeConformance(options)` runs it as a Vitest suite, one test per check. It takes a base URL, a credential header and an entity document, and checks paging (offset and cursor), every condition operator, `datetime` and `tags` filters, sorting, versions, the error body, `_batch`, the entity's declared actions and `can` with `403`. The expected answer to a filter or a sort comes from `@yadad/runtime`'s `evaluateCondition` and sort. It writes and deletes records on the server it is pointed at, so use a test account: it deletes only what it made or its own actions made, cleans up when a check throws, and refuses to start when the account already holds records of the entity unless `allowExistingRecords` is set. The credential is never printed. A check the backend does not offer is reported as skipped with its reason, and a backend lists known deviations with reasons: a listed deviation that starts to pass fails the run. The subpath needs no React or jsdom, adds no dependency, and the package's React, `react-dom` and `jsdom` peers are now optional. `docs/records-protocol.md` now answers what the suite needs: the path of a stale batch delete (`/delete/<index>/baseVersion`), what `contains`, `neq` and `not` do with case, accents and empty values, a create without a required field, when a version may repeat, `cursor` on a server without cursors, and `entityRevision` in a response.
+
 ## 0.16.14
 
 ### Patch Changes
