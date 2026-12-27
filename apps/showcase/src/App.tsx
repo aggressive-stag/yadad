@@ -170,7 +170,7 @@ const tasksBatchForm: FormView = {
   repeat: "batch",
   sections: [
     { id: "details", title: "Task", items: [{ field: "title" }, { field: "priority" }, { field: "owner" }, { field: "tags" }, { field: "due_time" }] },
-    { id: "checklist", title: "First steps", subRecords: { entity: "checklist_item", via: "task", titleField: "title", doneField: "done", orderField: "order", addLabel: "Add step" } },
+    { id: "checklist", title: "First steps", subRecords: { entity: "checklist_item", via: "task", titleField: "title", doneField: "done", orderField: "order", movable: true, addLabel: "Add step" } },
   ],
 };
 
@@ -184,7 +184,7 @@ const tasksEditForm: FormView = {
   dataSource: "tasks",
   sections: [
     { id: "details", title: "Task", items: [{ field: "title" }, { field: "status" }, { field: "priority" }, { field: "owner" }, { field: "tags" }, { field: "due_time" }] },
-    { id: "checklist", title: "Steps", subRecords: { entity: "checklist_item", via: "task", titleField: "title", doneField: "done", orderField: "order", addLabel: "Add step" } },
+    { id: "checklist", title: "Steps", subRecords: { entity: "checklist_item", via: "task", titleField: "title", doneField: "done", orderField: "order", movable: true, addLabel: "Add step" } },
   ],
 };
 
