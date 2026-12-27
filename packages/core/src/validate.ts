@@ -5,11 +5,11 @@
 // cross-document referential checks (entity exists, field ids exist on it,
 // widgets point at existing views) that only hold across a whole set.
 
-import { CONDITION_OPS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, RELATIVE_DATE_OPS, isRelativeDate, isRelativeInstant } from "./condition.js";
+import { CONDITION_OPS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, RELATIVE_DATE_OPS, isParamRef, isRelativeDate, isRelativeInstant } from "./condition.js";
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
-import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, RECORD_ACTIONS_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue } from "./document.js";
-import type { BoardView, CalendarView, QuickFilter, Document, DashboardView, EntityDocument, Field, FieldType, FormView, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact } from "./document.js";
+import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue } from "./document.js";
+import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
 import { jsonPointer } from "./errors.js";
 import type { DocumentError, ErrorCode } from "./errors.js";
@@ -288,7 +288,8 @@ const FIELD_KEYS: { readonly [K in FieldType]: { readonly required: readonly str
 };
 
 function validateForm(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat", "params"]);
+  checkParams(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
   checkId(errors, doc, [], "entity");
@@ -366,7 +367,8 @@ function checkEditFormKeys(errors: Errors, doc: JsonObject): void {
 }
 
 function validateTable(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen", "params"]);
+  checkParams(errors, doc);
   checkEditFormKeys(errors, doc);
   checkSortableFlag(errors, doc, []);
   checkCondition(errors, doc["filter"], ["filter"], "filter");
@@ -464,7 +466,8 @@ function checkSort(errors: Errors, doc: JsonObject, scope: string): void {
 const CALENDAR_ID_KEYS = ["dateField", "titleField", "colorField", "doneField"] as const;
 
 function validateCalendar(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "dateField"], ["title", "titleField", "detailFields", "colorField", "maxEntriesPerDay", "doneField", "filter", "sort", "modes", "weekStartsOn", "listStart", "editable", "editableWhen", "rowAction", "recordActions", "editForm", "editVisibleWhen"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "dateField"], ["title", "titleField", "detailFields", "colorField", "maxEntriesPerDay", "doneField", "filter", "sort", "modes", "weekStartsOn", "listStart", "editable", "editableWhen", "rowAction", "recordActions", "editForm", "editVisibleWhen", "params", "anchor"]);
+  checkParams(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
   checkId(errors, doc, [], "entity");
@@ -540,7 +543,8 @@ function validateCalendar(errors: Errors, doc: JsonObject): void {
 }
 
 function validateBoard(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "groupBy"], ["title", "titleField", "cardFields", "filter", "sort", "editable", "editableWhen", "rowAction", "recordActions", "columnsFrom", "doneField", "editForm", "editVisibleWhen"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "groupBy"], ["title", "titleField", "cardFields", "filter", "sort", "editable", "editableWhen", "rowAction", "recordActions", "columnsFrom", "doneField", "editForm", "editVisibleWhen", "params"]);
+  checkParams(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
   checkId(errors, doc, [], "entity");
@@ -629,7 +633,8 @@ function checkRowAction(errors: Errors, value: unknown): void {
 }
 
 function validateDashboard(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "revision", "tabs"], ["title"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "revision", "tabs"], ["title", "params"]);
+  checkParams(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
   checkRevision(errors, doc);
@@ -919,7 +924,11 @@ function checkCondition(errors: Errors, value: unknown, path: Path, place: Condi
       checkConditionKeys(errors, value, path, op, ["field", "value"]);
       checkId(errors, value, path, "field");
       if (value["value"] === undefined) return;
-      if (isRelativeInstant(value["value"])) {
+      if (isParamRef(value["value"])) {
+        if (place !== "filter") {
+          errors.add([...path, "value"], "invalid-value", "A param can only be read in a filter.", "Params go in a view's filter, a named filter, a widget's filter, a quick filter's default or a calendar's anchor. Here the condition decides what is offered, not what is queried.");
+        } else checkParamRef(errors, value["value"], [...path, "value"]);
+      } else if (isRelativeInstant(value["value"])) {
         if (op === "contains") {
           errors.add([...path, "value"], "type", '"contains" matches text, not a relative instant.', `Use ${CONDITION_SHAPES[op]}; relative instants work with ${RELATIVE_DATE_OPS.join(", ")} on datetime fields.`);
         } else {
@@ -932,7 +941,7 @@ function checkCondition(errors: Errors, value: unknown, path: Path, place: Condi
           checkRelativeDate(errors, value["value"], [...path, "value"]);
         }
       } else if (!(op === "contains" ? typeof value["value"] === "string" : isScalar(value["value"]))) {
-        errors.add([...path, "value"], "type", `"value" must be ${op === "contains" ? "text" : "text, a number, true/false, { \"daysFromToday\": <whole number> } or { \"hoursFromNow\": <whole number> }"}.`, `Use ${CONDITION_SHAPES[op]}.`);
+        errors.add([...path, "value"], "type", `"value" must be ${op === "contains" ? "text" : "text, a number, true/false, { \"daysFromToday\": <whole number> }, { \"hoursFromNow\": <whole number> } or { \"param\": \"<param id>\" }"}.`, `Use ${CONDITION_SHAPES[op]}.`);
       }
       return;
     case "in": {
@@ -1390,6 +1399,163 @@ function reportDuplicates(errors: Errors, entries: readonly { id: string; path: 
   }
 }
 
+// ---- params (RFC 0013 item 1) ----------------------------------------------
+
+const PARAM_SHAPE = 'Use { "id": "exercise", "label": "Exercise", "type": "text" | "number" | "boolean" | "date" | "datetime" | "reference" }, plus "entity" for a reference, and either "optional": true or a "default".';
+
+/** A `{ "param": "<id>" }` value is exactly that one key, and the id is a valid id. */
+function checkParamRef(errors: Errors, value: object, path: Path): void {
+  const obj = value as JsonObject;
+  for (const key of Object.keys(obj)) {
+    if (key !== "param") errors.add([...path, key], "unknown-property", `Unknown property "${key}" in a param reference.`, 'Use { "param": "<id of a param this view declares>" }.', ["param"]);
+  }
+  const id = obj["param"];
+  if (typeof id !== "string") errors.add([...path, "param"], "type", '"param" must be the id of a declared param.', 'Use { "param": "day" }.');
+  else if (!ID_PATTERN.test(id)) errors.add([...path, "param"], "invalid-value", `${JSON.stringify(id)} is not a valid id.`, ID_HINT);
+}
+
+interface DeclaredParam {
+  readonly type: unknown;
+  readonly optional: boolean;
+}
+
+/** Checks the shape of a view's `params` and every place that reads one. Which types fit which fields is the set pass's business. */
+function checkParams(errors: Errors, doc: JsonObject): void {
+  const declared = new Map<string, DeclaredParam>();
+  const list = checkArray(errors, doc, [], "params");
+  if (list) {
+    if (list.length > PARAMS_MAX) errors.add(["params"], "invalid-value", `A view declares at most ${PARAMS_MAX} params, but ${list.length} are listed.`, "Remove the ones nothing needs.");
+    const ids: { id: string; path: Path }[] = [];
+    list.forEach((entry, i) => {
+      const path: Path = ["params", i];
+      if (!isObject(entry)) {
+        errors.add(path, "type", "A param must be a JSON object.", PARAM_SHAPE);
+        return;
+      }
+      checkKeys(errors, entry, path, ["id", "label", "type"], ["optional", "default", "entity"]);
+      checkId(errors, entry, path, "id");
+      const label = entry["label"];
+      if (label !== undefined && (typeof label !== "string" || label.trim() === "" || label.length > PARAM_LABEL_MAX)) {
+        errors.add([...path, "label"], "invalid-value", `"label" must be 1 to ${PARAM_LABEL_MAX} characters of text.`, "It is what a person reads in \"<label>: nothing chosen yet.\"");
+      }
+      const type = entry["type"];
+      if (type !== undefined && !(PARAM_TYPES as readonly unknown[]).includes(type)) {
+        errors.add([...path, "type"], "invalid-value", `Unknown param type ${JSON.stringify(type)}.`, `Use one of: ${PARAM_TYPES.join(", ")}.`, PARAM_TYPES);
+      }
+      const entity = entry["entity"];
+      if (type === "reference") {
+        if (entity === undefined) errors.add([...path, "entity"], "required", 'A reference param needs "entity", the id of the entity whose record it names.', 'Add "entity": "<entity id>".');
+        else checkId(errors, entry, path, "entity");
+      } else if (entity !== undefined) {
+        errors.add([...path, "entity"], "unknown-property", `"entity" only belongs on a reference param, and this one is ${typeof type === "string" ? `a ${type} param` : "not one"}.`, 'Remove "entity".');
+      }
+      checkBoolean(errors, entry, path, "optional");
+      const def = entry["default"];
+      if (def !== undefined) {
+        if (entry["optional"] === true) errors.add([...path, "default"], "invalid-value", 'A param with a "default" is never missing, so it cannot also be "optional".', 'Keep "default" (always has a value) or "optional": true (may be unset), not both.');
+        else checkParamDefault(errors, type, def, [...path, "default"]);
+      }
+      if (typeof entry["id"] === "string") {
+        ids.push({ id: entry["id"], path: [...path, "id"] });
+        declared.set(entry["id"], { type, optional: entry["optional"] === true });
+      }
+    });
+    reportDuplicates(errors, ids, "param", "a view (each param id once)");
+  }
+
+  const read = (ref: unknown, path: Path, droppable: boolean, where: string): void => {
+    if (!isObject(ref)) return;
+    const id = ref["param"];
+    if (typeof id !== "string" || !ID_PATTERN.test(id)) return; // reported by checkParamRef
+    const param = declared.get(id);
+    if (!param) {
+      errors.add([...path, "param"], "unknown-reference", `Param "${id}" is not declared on this view.`, `Declare it in "params", or use one of: ${[...declared.keys()].join(", ") || "(none declared)"}.`, [...declared.keys()]);
+    } else if (param.optional && !droppable) {
+      errors.add([...path, "param"], "invalid-value", `Optional param "${id}" is read ${where}, where leaving it out could mean everything or nothing.`, 'An optional param may only be read at the top of a filter or directly inside "and" conditions from the top. Make it required or give it a default, or move the comparison out of "or" and "not".');
+    }
+  };
+  const walk = (cond: unknown, path: Path, droppable: boolean, depth = 0): void => {
+    if (!isObject(cond) || depth > MAX_CONDITION_DEPTH) return;
+    const op = cond["op"];
+    if (op === "and" || op === "or") {
+      if (Array.isArray(cond["conditions"])) cond["conditions"].forEach((c: unknown, i: number) => walk(c, [...path, "conditions", i], droppable && op === "and", depth + 1));
+    } else if (op === "not") {
+      walk(cond["condition"], [...path, "condition"], false, depth + 1);
+    } else if (isParamRef(cond["value"])) {
+      read(cond["value"], [...path, "value"], droppable, "inside an or or a not");
+    }
+  };
+
+  const filters: [unknown, Path][] = [[doc["filter"], ["filter"]]];
+  if (Array.isArray(doc["filters"])) doc["filters"].forEach((f: unknown, i) => isObject(f) && filters.push([f["condition"], ["filters", i, "condition"]]));
+  if (Array.isArray(doc["tabs"])) {
+    doc["tabs"].forEach((tab: unknown, i) => {
+      if (isObject(tab) && Array.isArray(tab["items"])) tab["items"].forEach((item: unknown, j: number) => isObject(item) && filters.push([item["filter"], ["tabs", i, "items", j, "filter"]]));
+    });
+  }
+  for (const [cond, path] of filters) walk(cond, path, true);
+
+  if (Array.isArray(doc["quickFilters"])) {
+    doc["quickFilters"].forEach((q: unknown, i) => {
+      if (!isObject(q)) return;
+      const def = q["default"];
+      const path: Path = ["quickFilters", i, "default"];
+      if (isParamRef(def)) {
+        checkParamRef(errors, def, path);
+        read(def, path, true, "in a quick filter");
+      } else if (isObject(def)) {
+        for (const end of ["from", "to"]) {
+          if (isParamRef(def[end])) {
+            checkParamRef(errors, def[end] as object, [...path, end]);
+            read(def[end], [...path, end], true, "in a quick filter");
+          }
+        }
+      }
+    });
+  }
+
+  if (doc["anchor"] !== undefined) {
+    const path: Path = ["anchor"];
+    if (!isParamRef(doc["anchor"])) {
+      errors.add(path, "type", '"anchor" must be a param reference.', 'Use { "param": "day" }, naming a date param this view declares.');
+    } else {
+      checkParamRef(errors, doc["anchor"], path);
+      read(doc["anchor"], path, true, "as an anchor");
+      const param = typeof doc["anchor"]["param"] === "string" ? declared.get(doc["anchor"]["param"]) : undefined;
+      if (param && param.type !== "date") errors.add([...path, "param"], "invalid-value", `A calendar's anchor needs a date param, but "${String(doc["anchor"]["param"])}" is ${typeof param.type === "string" ? `a ${param.type} param` : "not a date param"}.`, 'Declare it with "type": "date".');
+    }
+  }
+}
+
+/** A param's `default` has the shape its type takes. A relative date or instant is worked out each time the param is read. */
+function checkParamDefault(errors: Errors, type: unknown, def: unknown, path: Path): void {
+  const bad = (hint: string): void => errors.add(path, "type", `The default does not fit a ${String(type)} param.`, hint);
+  switch (type) {
+    case "text":
+      if (typeof def !== "string" || def === "" || def.length > PARAM_TEXT_MAX) bad(`Use text of 1 to ${PARAM_TEXT_MAX} characters.`);
+      return;
+    case "number":
+      if (typeof def !== "number" || !Number.isFinite(def)) bad("Use a finite number.");
+      return;
+    case "boolean":
+      if (typeof def !== "boolean") bad("Use true or false.");
+      return;
+    case "reference":
+      if (typeof def !== "string" || def === "" || def.length > PARAM_REFERENCE_MAX) bad(`Use a record id of 1 to ${PARAM_REFERENCE_MAX} characters.`);
+      return;
+    case "date":
+      if (isRelativeDate(def)) checkRelativeDate(errors, def, path);
+      else if (typeof def !== "string" || !isIsoDate(def)) bad('Use a date like "2026-10-04", or { "daysFromToday": 0 } for today.');
+      return;
+    case "datetime":
+      if (isRelativeInstant(def)) checkRelativeInstant(errors, def, path);
+      else if (typeof def !== "string" || !isIsoDatetime(def)) bad('Use an instant like "2026-10-17T09:30:00.000Z", or { "hoursFromNow": 0 } for now.');
+      return;
+    default:
+      return; // an unknown type is reported on the type
+  }
+}
+
 // ---- set of documents: cross-reference validation -------------------------
 
 /**
@@ -1422,7 +1588,7 @@ export function validateDocuments(inputs: readonly unknown[]): ValidationResult<
     if (result.ok) okDocs.push(result.value);
     else errors.push(...result.errors.map(tag));
   });
-  checkSetReferences(errors, okDocs);
+  checkSetReferences(errors, warnings, okDocs);
   checkViewerReferences(errors, warnings, okDocs);
   return errors.length > 0 ? { ok: false, errors, warnings } : { ok: true, value: okDocs, warnings };
 }
@@ -1441,7 +1607,7 @@ interface SetIndex {
   readonly dashboards: Map<string, DashboardView>;
 }
 
-function checkSetReferences(errors: DocumentError[], docs: readonly Document[]): void {
+function checkSetReferences(errors: DocumentError[], warnings: DocumentError[], docs: readonly Document[]): void {
   const idx: SetIndex = { entities: new Map(), forms: new Map(), tables: new Map(), calendars: new Map(), boards: new Map(), dashboards: new Map() };
   for (const doc of docs) {
     switch (doc.kind) {
@@ -1490,6 +1656,7 @@ function checkSetReferences(errors: DocumentError[], docs: readonly Document[]):
         break;
     }
   }
+  checkSetParams(errors, warnings, docs, idx);
 }
 
 /** Reports a document whose id collides with another of the same kind. */
@@ -2168,7 +2335,7 @@ function checkQuickFilterExtras(errors: DocumentError[], document: string, entit
     bad("placeholder", `A placeholder only applies to a text quick filter, and "${field.id}" is a ${field.type} field.`, "Remove the placeholder, or filter a text field.");
   }
   const value: unknown = filter.default;
-  if (value === undefined) return;
+  if (value === undefined || isParamRef(value)) return; // a param's type is checked by checkQuickFilterParam
   const shape = (hint: string): void => bad("default", `The default for ${field.type} quick filter "${field.id}" has the wrong shape.`, hint);
   switch (field.type) {
     case "text":
@@ -2204,7 +2371,7 @@ function checkQuickFilterExtras(errors: DocumentError[], document: string, entit
       }
       for (const end of ["from", "to"]) {
         const bound = range[end];
-        if (bound === undefined) continue;
+        if (bound === undefined || isParamRef(bound)) continue;
         const ok = field.type === "number" ? typeof bound === "number" && Number.isFinite(bound) : typeof bound === "string" && (field.type === "date" ? isIsoDate(bound) : isIsoDatetime(bound));
         if (!ok) bad("default", `${JSON.stringify(bound)} is not a valid "${end}" bound for ${field.type} field "${field.id}".`, hint, [end]);
       }
@@ -2326,6 +2493,7 @@ function checkTimeTagsConditions(errors: DocumentError[], document: string, enti
           return;
         }
         const bad = (path: Path, value: unknown): void => {
+          if (isParamRef(value)) return; // a param cannot fit a time field; reported by the param check
           if (typeof value === "string" && isHhMm(value)) return;
           errors.push({ path: jsonPointer(path), code: "invalid-value", message: `${JSON.stringify(value)} is not a time like "09:30" for time field "${field.id}".`, hint: "Use HH:MM (24-hour, zero-padded).", document });
         };
@@ -2345,7 +2513,7 @@ function checkTimeTagsConditions(errors: DocumentError[], document: string, enti
         return;
       }
       const bad = (path: Path, value: unknown): void => {
-        if (typeof value === "string" && value !== "") return;
+        if (isParamRef(value) || (typeof value === "string" && value !== "")) return;
         errors.push({ path: jsonPointer(path), code: "invalid-value", message: `${JSON.stringify(value)} is not a tag for tags field "${field.id}".`, hint: "A tags condition compares with a non-empty text tag.", document });
       };
       if (condition.op === "in") condition.values.forEach((v, i) => bad([...base, "values", i], v));
@@ -2385,7 +2553,7 @@ function checkDatetimeConditions(errors: DocumentError[], document: string, enti
         return;
       }
       const bad = (path: Path, value: unknown): void => {
-        if (isRelativeDate(value) || isRelativeInstant(value)) return; // reported by checkRelativeDateFields
+        if (isRelativeDate(value) || isRelativeInstant(value) || isParamRef(value)) return; // reported by checkRelativeDateFields / the param check
         if (typeof value === "string" && isIsoDatetime(value)) return;
         errors.push({ path: jsonPointer(path), code: "invalid-value", message: `${JSON.stringify(value)} is not an instant in the stored form for datetime field "${field.id}".`, hint: canonical, document });
       };
@@ -2596,6 +2764,210 @@ checkTimeTagsConditions(errors, doc.id, entity, item.filter, [...itemPath, "filt
       if (item.widget === "series") checkMeasureFields(errors, doc.id, entity, item.measure, [...itemPath, "measure"]);
     });
   });
+}
+
+// ---- params across a set (RFC 0013 item 1) -----------------------------------
+
+/** What a param of this type may be compared with, and why not otherwise. Undefined: it fits. */
+function paramFieldProblem(param: ParamDeclaration, field: Field, op: ConditionOp | "default"): string | undefined {
+  const is = (...types: FieldType[]): boolean => types.includes(field.type);
+  switch (param.type) {
+    case "text":
+      if (op === "contains") return is("text", "select", "tags") ? undefined : `"contains" matches text, not a ${field.type} field`;
+      return is("text", "select") ? undefined : `a text param fits a text or select field, not a ${field.type} field`;
+    case "number":
+      return is("number") ? undefined : `a number param fits a number field, not a ${field.type} field`;
+    case "boolean":
+      return is("boolean") ? undefined : `a boolean param fits a boolean field, not a ${field.type} field`;
+    case "date":
+      return is("date") ? undefined : `a date param fits a date field, not a ${field.type} field`;
+    case "datetime":
+      return is("datetime") ? undefined : `a datetime param fits a datetime field, not a ${field.type} field`;
+    case "reference":
+      if (field.type !== "reference") return `a reference param fits a reference field, not a ${field.type} field`;
+      return field.entity === param.entity ? undefined : `the param names a record of "${param.entity}", but the field points at "${field.entity}"`;
+  }
+}
+
+function checkParamLeaves(
+  errors: DocumentError[],
+  view: { readonly id: string },
+  entity: EntityDocument,
+  declared: ReadonlyMap<string, ParamDeclaration>,
+  used: Set<string>,
+  condition: Condition | undefined,
+  base: Path,
+): void {
+  if (!condition) return;
+  switch (condition.op) {
+    case "and":
+    case "or":
+      condition.conditions.forEach((c, i) => checkParamLeaves(errors, view, entity, declared, used, c, [...base, "conditions", i]));
+      return;
+    case "not":
+      checkParamLeaves(errors, view, entity, declared, used, condition.condition, [...base, "condition"]);
+      return;
+    case "eq":
+    case "neq":
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte":
+    case "contains": {
+      if (!isParamRef(condition.value)) return;
+      used.add(condition.value.param);
+      const param = declared.get(condition.value.param);
+      const field = entity.fields.find((f) => f.id === condition.field);
+      if (!param || !field) return; // reported elsewhere
+      const problem = paramFieldProblem(param, field, condition.op);
+      if (problem !== undefined) {
+        errors.push({ path: jsonPointer([...base, "value"]), code: "invalid-value", message: `Param "${param.id}" cannot be compared with "${field.id}": ${problem}.`, hint: "Compare a param with a field of the matching type, or declare the param with the type of the field.", document: view.id });
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+/** A quick filter's default that reads a param: the param's type must fit the field, and ranges read one per end. */
+function checkQuickFilterParam(errors: DocumentError[], view: { readonly id: string }, entity: EntityDocument, declared: ReadonlyMap<string, ParamDeclaration>, used: Set<string>, filter: QuickFilter, base: Path): void {
+  const value: unknown = filter.default;
+  const field = entity.fields.find((f) => f.id === filter.field);
+  if (!field) return;
+  const bad = (path: Path, message: string, hint: string): void => {
+    errors.push({ path: jsonPointer(path), code: "invalid-value", message, hint, document: view.id });
+  };
+  const check = (ref: { readonly param: string }, path: Path, range: boolean): void => {
+    used.add(ref.param);
+    const param = declared.get(ref.param);
+    if (!param) return; // undeclared: reported on the document
+    const isRange = field.type === "number" || field.type === "date" || field.type === "datetime";
+    if (range !== isRange) {
+      bad(path, isRange ? `A ${field.type} quick filter takes a range, so a param goes in "from" or "to", not in the whole default.` : `Quick filter "${field.id}" is not a range, so a param cannot sit in "from" or "to".`, isRange ? 'Use { "from": { "param": "..." } } and/or "to".' : 'Use { "param": "..." } as the whole default.');
+      return;
+    }
+    if (field.type === "time" || field.type === "tags") {
+      bad(path, `No param type fits a ${field.type} quick filter.`, "Leave the default out, or filter a field of another type.");
+      return;
+    }
+    const problem = paramFieldProblem(param, field, "default");
+    if (problem !== undefined) bad(path, `Param "${param.id}" cannot start quick filter "${field.id}": ${problem}.`, "Use a param whose type fits the field.");
+  };
+  if (isParamRef(value)) check(value, [...base, "default"], false);
+  else if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    for (const end of ["from", "to"] as const) {
+      const bound = (value as { readonly from?: unknown; readonly to?: unknown })[end];
+      if (isParamRef(bound)) check(bound, [...base, "default", end], true);
+    }
+  }
+}
+
+/** The views a view embeds or opens, by id: the places where params pass by id. */
+function paramEdges(view: Document, idx: SetIndex): { readonly target: ViewDocument; readonly path: Path }[] {
+  const out: { target: ViewDocument; path: Path }[] = [];
+  const add = (target: ViewDocument | undefined, path: Path): void => {
+    if (target) out.push({ target, path });
+  };
+  const any = (id: string): ViewDocument | undefined => idx.forms.get(id) ?? idx.tables.get(id) ?? idx.calendars.get(id) ?? idx.boards.get(id);
+  switch (view.kind) {
+    case "table":
+      if (view.addForm !== undefined) add(idx.forms.get(view.addForm), ["addForm"]);
+      if (view.editForm !== undefined) add(idx.forms.get(view.editForm), ["editForm"]);
+      if (view.rowAction) add(idx.tables.get(view.rowAction.open), ["rowAction", "open"]);
+      break;
+    case "calendar":
+    case "board":
+      if (view.editForm !== undefined) add(idx.forms.get(view.editForm), ["editForm"]);
+      if (view.rowAction) add(idx.tables.get(view.rowAction.open), ["rowAction", "open"]);
+      break;
+    case "dashboard":
+      view.tabs.forEach((tab, i) =>
+        tab.items.forEach((item, j) => add(item.widget === "view" ? any(item.view) : idx.tables.get(item.view), ["tabs", i, "items", j, "view"])),
+      );
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/**
+ * Params across a set (RFC 0013 item 1): every `{ param }` fits the field it is compared with, a quick
+ * filter default or anchor reads a param of the right type, and when one view embeds or opens another
+ * (a dashboard widget, `addForm`, `editForm`, `rowAction`) the values pass by id: the outer view declares
+ * every param the inner one requires, with the same type. A param nothing reads is a warning.
+ */
+function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs: readonly Document[], idx: SetIndex): void {
+  for (const view of docs) {
+    if (view.kind === "entity" || view.kind === "viewer") continue;
+    const list = view.params ?? [];
+    const declared = new Map<string, ParamDeclaration>(list.map((p) => [p.id, p]));
+    const used = new Set<string>();
+    list.forEach((p, i) => {
+      if (p.type === "reference" && !idx.entities.has(p.entity)) {
+        errors.push(refError(view.id, ["params", i, "entity"], `Param "${p.id}" names unknown entity "${p.entity}".`, "Name an entity that exists in the set.", [...idx.entities.keys()]));
+      }
+    });
+    if (view.kind === "dashboard") {
+      view.tabs.forEach((tab, i) =>
+        tab.items.forEach((item, j) => {
+          if (item.widget === "view" || item.filter === undefined) return;
+          const table = idx.tables.get(item.view);
+          const entity = table && idx.entities.get(table.entity);
+          if (entity) checkParamLeaves(errors, view, entity, declared, used, item.filter, ["tabs", i, "items", j, "filter"]);
+        }),
+      );
+    } else if (view.kind !== "form") {
+      const entity = idx.entities.get(view.entity);
+      if (entity) {
+        checkParamLeaves(errors, view, entity, declared, used, view.filter, ["filter"]);
+        if (view.kind === "table") {
+          view.filters?.forEach((f, i) => checkParamLeaves(errors, view, entity, declared, used, f.condition, ["filters", i, "condition"]));
+          view.quickFilters?.forEach((q, i) => checkQuickFilterParam(errors, view, entity, declared, used, q, ["quickFilters", i]));
+        }
+      }
+      if (view.kind === "calendar" && view.anchor) used.add(view.anchor.param);
+    }
+
+    for (const { target, path } of paramEdges(view, idx)) {
+      for (const inner of target.params ?? []) {
+        const outer = declared.get(inner.id);
+        if (!outer) {
+          if (inner.optional !== true && inner.default === undefined) {
+            errors.push({
+              path: jsonPointer(path),
+              code: "invalid-value",
+              message: `"${target.id}" needs param "${inner.id}", which "${view.id}" does not declare, so nothing can pass it.`,
+              hint: `Declare "${inner.id}" on "${view.id}" with the same type (${inner.type}), or give it a default or "optional": true on "${target.id}".`,
+              document: view.id,
+            });
+          }
+          continue;
+        }
+        used.add(inner.id);
+        if (outer.type !== inner.type || (outer.type === "reference" && inner.type === "reference" && outer.entity !== inner.entity)) {
+          errors.push({
+            path: jsonPointer(path),
+            code: "invalid-value",
+            message: `Param "${inner.id}" is ${describeParam(outer)} on "${view.id}" but ${describeParam(inner)} on "${target.id}", and values pass by id.`,
+            hint: "Declare the param with the same type on both views, or rename one of them.",
+            document: view.id,
+          });
+        }
+      }
+    }
+
+    list.forEach((p, i) => {
+      if (!used.has(p.id)) {
+        warnings.push({ path: jsonPointer(["params", i]), code: "empty", message: `Param "${p.id}" is declared but nothing reads it.`, hint: "Read it in a filter, a quick filter default or an anchor, pass it to a view that declares it, or remove it.", document: view.id });
+      }
+    });
+  }
+}
+
+function describeParam(p: ParamDeclaration): string {
+  return p.type === "reference" ? `a reference to "${p.entity}"` : `a ${p.type}`;
 }
 
 // ---- viewer references (RFC 0006) -------------------------------------------

@@ -1,0 +1,325 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "set",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "exercise",
+        "type": "reference",
+        "label": "Exercise",
+        "entity": "exercise"
+      },
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Date"
+      },
+      {
+        "id": "at",
+        "type": "datetime",
+        "label": "At"
+      },
+      {
+        "id": "weight",
+        "type": "number",
+        "label": "Weight"
+      },
+      {
+        "id": "warmup",
+        "type": "boolean",
+        "label": "Warm-up"
+      },
+      {
+        "id": "kind",
+        "type": "select",
+        "label": "Kind",
+        "options": {
+          "source": "static",
+          "values": [
+            "work",
+            "warmup"
+          ]
+        }
+      },
+      {
+        "id": "notes",
+        "type": "text",
+        "label": "Notes"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "exercise_sets",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      },
+      {
+        "id": "day",
+        "label": "Day",
+        "type": "date",
+        "default": {
+          "daysFromToday": 0
+        }
+      },
+      {
+        "id": "search",
+        "label": "Search",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "min_weight",
+        "label": "Minimum weight",
+        "type": "number",
+        "optional": true
+      },
+      {
+        "id": "kind",
+        "label": "Kind",
+        "type": "text",
+        "optional": true
+      }
+    ],
+    "columns": [
+      {
+        "field": "weight"
+      },
+      {
+        "field": "notes"
+      }
+    ],
+    "filter": {
+      "op": "and",
+      "conditions": [
+        {
+          "op": "eq",
+          "field": "exercise",
+          "value": {
+            "param": "exercise"
+          }
+        },
+        {
+          "op": "eq",
+          "field": "date",
+          "value": {
+            "param": "day"
+          }
+        },
+        {
+          "op": "contains",
+          "field": "notes",
+          "value": {
+            "param": "search"
+          }
+        }
+      ]
+    },
+    "filters": [
+      {
+        "id": "heavy",
+        "name": "Heavy",
+        "condition": {
+          "op": "gte",
+          "field": "weight",
+          "value": {
+            "param": "min_weight"
+          }
+        }
+      }
+    ],
+    "quickFilters": [
+      {
+        "field": "kind",
+        "default": {
+          "param": "kind"
+        }
+      },
+      {
+        "field": "date",
+        "default": {
+          "from": {
+            "param": "day"
+          }
+        }
+      }
+    ],
+    "addForm": "log_set"
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "log_set",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "weight"
+          },
+          {
+            "field": "notes"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "calendar",
+    "specVersion": 10,
+    "id": "set_calendar",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "dateField": "date",
+    "titleField": "notes",
+    "params": [
+      {
+        "id": "day",
+        "label": "Day",
+        "type": "date",
+        "default": {
+          "daysFromToday": 0
+        }
+      },
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise",
+        "optional": true
+      }
+    ],
+    "anchor": {
+      "param": "day"
+    },
+    "filter": {
+      "op": "eq",
+      "field": "exercise",
+      "value": {
+        "param": "exercise"
+      }
+    }
+  },
+  {
+    "kind": "board",
+    "specVersion": 10,
+    "id": "set_board",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "groupBy": [
+      {
+        "field": "kind"
+      }
+    ],
+    "titleField": "notes",
+    "params": [
+      {
+        "id": "warm",
+        "label": "Warm-up",
+        "type": "boolean",
+        "default": false
+      }
+    ],
+    "filter": {
+      "op": "eq",
+      "field": "warmup",
+      "value": {
+        "param": "warm"
+      }
+    }
+  },
+  {
+    "kind": "dashboard",
+    "specVersion": 10,
+    "id": "day_page",
+    "revision": 1,
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      },
+      {
+        "id": "day",
+        "label": "Day",
+        "type": "date",
+        "default": {
+          "daysFromToday": 0
+        }
+      }
+    ],
+    "tabs": [
+      {
+        "id": "main",
+        "title": "Day",
+        "items": [
+          {
+            "id": "sets",
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 4,
+            "widget": "view",
+            "view": "exercise_sets"
+          },
+          {
+            "id": "n",
+            "x": 6,
+            "y": 0,
+            "w": 3,
+            "h": 1,
+            "widget": "count",
+            "label": "Sets today",
+            "view": "exercise_sets",
+            "filter": {
+              "op": "eq",
+              "field": "exercise",
+              "value": {
+                "param": "exercise"
+              }
+            }
+          },
+          {
+            "id": "log",
+            "x": 0,
+            "y": 4,
+            "w": 6,
+            "h": 3,
+            "widget": "view",
+            "view": "log_set"
+          }
+        ]
+      }
+    ]
+  }
+]

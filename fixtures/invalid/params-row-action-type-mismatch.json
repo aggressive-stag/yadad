@@ -1,0 +1,123 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "set",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "exercise",
+        "type": "reference",
+        "label": "Exercise",
+        "entity": "exercise"
+      },
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Date"
+      },
+      {
+        "id": "at",
+        "type": "datetime",
+        "label": "At"
+      },
+      {
+        "id": "weight",
+        "type": "number",
+        "label": "Weight"
+      },
+      {
+        "id": "warmup",
+        "type": "boolean",
+        "label": "Warm-up"
+      },
+      {
+        "id": "slot",
+        "type": "time",
+        "label": "Slot"
+      },
+      {
+        "id": "notes",
+        "type": "text",
+        "label": "Notes"
+      }
+    ],
+    "actions": [
+      {
+        "id": "archive",
+        "label": "Archive"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "target",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "weight"
+      }
+    ],
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      }
+    ],
+    "filter": {
+      "op": "eq",
+      "field": "exercise",
+      "value": {
+        "param": "exercise"
+      }
+    }
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "sets",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "weight"
+      }
+    ],
+    "params": [
+      {
+        "id": "exercise",
+        "label": "E",
+        "type": "text"
+      }
+    ],
+    "rowAction": {
+      "open": "target",
+      "bind": [
+        {
+          "field": "exercise",
+          "to": "exercise"
+        }
+      ]
+    }
+  }
+]

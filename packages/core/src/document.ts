@@ -1,7 +1,7 @@
 // PRE-CONTRACT document shapes: entities with the five v0 field types and
 // form views. Table and dashboard views, and the frozen contract, come later.
 
-import type { Condition, ViewerCondition } from "./condition.js";
+import type { Condition, ParamRef, RelativeDate, RelativeInstant, ViewerCondition } from "./condition.js";
 
 /**
  * Engine document format version. Version 1 adds relative dates in conditions
@@ -269,6 +269,82 @@ export interface FormSection {
   readonly subRecords?: SubRecordSection;
 }
 
+
+// ---- params (RFC 0013 item 1) ---------------------------------------------
+
+/** The types of a view param. `time` and `tags` are left out until someone asks. */
+export const PARAM_TYPES = ["text", "number", "boolean", "date", "datetime", "reference"] as const;
+export type ParamType = (typeof PARAM_TYPES)[number];
+
+/** What a param holds while the app runs. A date is "YYYY-MM-DD", a datetime a stored instant, a reference a record id. */
+export type ParamValue = string | number | boolean;
+
+/**
+ * The one object a host passes to a renderer: param id to value. A view reads the ids it declares and ignores
+ * the rest, so a host can keep one object for the whole page. `undefined` and an empty text mean "not set".
+ */
+export type ParamValues = Readonly<Record<string, ParamValue | undefined>>;
+
+interface ParamBase {
+  /** Unique among the view's params. */
+  readonly id: string;
+  /** Names the param to a person: "Exercise: nothing chosen yet." 1 to PARAM_LABEL_MAX characters. */
+  readonly label: string;
+  /** May be unset; a comparison that reads it is then dropped. Refused together with `default`. */
+  readonly optional?: boolean;
+}
+
+export interface TextParam extends ParamBase {
+  readonly type: "text";
+  readonly default?: string;
+}
+
+export interface NumberParam extends ParamBase {
+  readonly type: "number";
+  readonly default?: number;
+}
+
+export interface BooleanParam extends ParamBase {
+  readonly type: "boolean";
+  readonly default?: boolean;
+}
+
+export interface DateParam extends ParamBase {
+  readonly type: "date";
+  /** A date, or a relative one worked out from the viewer's local date each time the param is read. */
+  readonly default?: string | RelativeDate;
+}
+
+export interface DatetimeParam extends ParamBase {
+  readonly type: "datetime";
+  /** A stored instant, or a relative one worked out each time the param is read. */
+  readonly default?: string | RelativeInstant;
+}
+
+export interface ReferenceParam extends ParamBase {
+  readonly type: "reference";
+  /** The id of the entity whose record the param names. */
+  readonly entity: string;
+  /** A record id. */
+  readonly default?: string;
+}
+
+/**
+ * A value a view needs that is chosen while the app runs (RFC 0013 item 1). Required unless it has a `default`
+ * (never missing) or is `optional` (may be unset). Read with `{ "param": "<id>" }` in a filter, a quick
+ * filter default or a calendar `anchor`.
+ */
+export type ParamDeclaration = TextParam | NumberParam | BooleanParam | DateParam | DatetimeParam | ReferenceParam;
+
+/** A view declares at most this many params. */
+export const PARAMS_MAX = 12;
+/** A param's label is 1 to this many characters. */
+export const PARAM_LABEL_MAX = 80;
+/** A text param's value is at most this many characters; a longer one is refused, never cut. */
+export const PARAM_TEXT_MAX = 500;
+/** A reference param's record id is at most this many characters. */
+export const PARAM_REFERENCE_MAX = 200;
+
 /** Layout only: references entity fields by id. */
 export interface FormView {
   readonly kind: "form";
@@ -278,6 +354,8 @@ export interface FormView {
   readonly revision: number;
   /** Key the host maps to a DataAdapter. Never a URL. */
   readonly dataSource: string;
+  /** Values chosen while the app runs (RFC 0013 item 1): at most PARAMS_MAX, each id once. The renderer reads these ids from its `params` prop. */
+  readonly params?: readonly ParamDeclaration[];
   readonly sections: readonly FormSection[];
   /**
    * The host renders the field set N times and the write path creates N
@@ -330,6 +408,8 @@ export interface TableView {
   readonly revision: number;
   /** Key the host maps to a DataAdapter. Never a URL. */
   readonly dataSource: string;
+  /** Values chosen while the app runs (RFC 0013 item 1): at most PARAMS_MAX, each id once. The renderer reads these ids from its `params` prop. */
+  readonly params?: readonly ParamDeclaration[];
   readonly columns: readonly TableColumn[];
   /** Initial sort; viewers can change it. First entry sorts first. */
   readonly sort?: readonly SortSpec[];
@@ -435,6 +515,8 @@ export interface CalendarView {
   readonly revision: number;
   /** Key the host maps to a DataAdapter. Never a URL. */
   readonly dataSource: string;
+  /** Values chosen while the app runs (RFC 0013 item 1): at most PARAMS_MAX, each id once. The renderer reads these ids from its `params` prop. */
+  readonly params?: readonly ParamDeclaration[];
   /** Id of a `date` field of the entity: the day an entry is placed on. */
   readonly dateField: string;
   /** Id of a text or select field shown as the entry's title. Defaults to the entity's first text field. */
@@ -464,6 +546,11 @@ export interface CalendarView {
   readonly weekStartsOn?: number;
   /** Where the phone list starts (RFC 0004 amendment). A rendering option, not a period; the laptop grid ignores it. Defaults to "period". */
   readonly listStart?: CalendarListStart;
+  /**
+   * RFC 0013 item 1: opens on the period holding the day a `date` param names, and moves there when the param
+   * changes. Previous and Next stay the viewer's and do not write the param. Unset, or absent, it opens on today.
+   */
+  readonly anchor?: ParamRef;
   /** Moving an entry changes `dateField`. Defaults to false. */
   readonly editable?: boolean;
   /** Moving is offered only while this holds for the viewer. Needs `editable: true`; can only narrow it (RFC 0006). */
@@ -500,6 +587,8 @@ export interface BoardView {
   readonly revision: number;
   /** Key the host maps to a DataAdapter. Never a URL. */
   readonly dataSource: string;
+  /** Values chosen while the app runs (RFC 0013 item 1): at most PARAMS_MAX, each id once. The renderer reads these ids from its `params` prop. */
+  readonly params?: readonly ParamDeclaration[];
   /** Fields the viewer may group by. 1 to BOARD_GROUP_BY_MAX entries, no duplicates; the first is the default. */
   readonly groupBy: readonly BoardGroupBy[];
   /** Id of a text or select field shown as the card's title. Defaults to the entity's first text field. */
@@ -539,8 +628,8 @@ export interface BoardView {
 
 /** The two ends of a from/to quick filter; either end may be left out. Numbers for a number field, dates ("YYYY-MM-DD") for a date field, stored instants for a datetime field. */
 export interface QuickFilterRange {
-  readonly from?: string | number;
-  readonly to?: string | number;
+  readonly from?: string | number | ParamRef;
+  readonly to?: string | number | ParamRef;
 }
 
 /**
@@ -548,7 +637,7 @@ export interface QuickFilterRange {
  * and time fields (a select's must be one of its options), a boolean for boolean fields, a string array
  * for tags, a record id (a non-empty string) for reference fields, `{ from?, to? }` for number, date and datetime fields.
  */
-export type QuickFilterDefault = string | boolean | readonly string[] | QuickFilterRange;
+export type QuickFilterDefault = string | boolean | readonly string[] | QuickFilterRange | ParamRef;
 
 export interface QuickFilter {
   readonly field: string;
@@ -689,6 +778,8 @@ export interface DashboardView {
   readonly id: string;
   readonly title?: string;
   readonly revision: number;
+  /** Values chosen while the app runs (RFC 0013 item 1): at most PARAMS_MAX, each id once. The renderer reads these ids from its `params` prop. */
+  readonly params?: readonly ParamDeclaration[];
   readonly tabs: readonly DashboardTab[];
 }
 

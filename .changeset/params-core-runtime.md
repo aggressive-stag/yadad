@@ -1,0 +1,6 @@
+---
+"@yadad/core": minor
+"@yadad/runtime": minor
+---
+
+Params (RFC 0013 item 1, contract and runtime half). Every view kind may declare `params` (`text`, `number`, `boolean`, `date`, `datetime`, `reference`; required, with a `default`, or `optional`); a filter, a saved filter or a widget filter may compare with `{ "param": "<id>" }`; a quick filter default and a new calendar `anchor` may read one. The validator checks declarations, types against fields, where an optional param may sit (top of a filter or directly inside `and`), that a `{ "param" }` is refused in every non-filter condition, and that params pass by id between a view and any view it embeds or opens. `describeContract` gains `params`. The runtime exports `resolveParams`, `applyParams`, `resolveFilter`, `applyParamsToQuickFilters`, `calendarAnchor`, `parseParams`, `formatParams`, `NO_PARAMS` and `MATCHES_NOTHING`. A `{ "param" }` that reaches a query unresolved makes that filter match nothing, never more, and `evaluateCondition` never matches it. Renderers do not read params yet (card 110b): until then a view whose filter reads one shows no rows. Additive: no `specVersion` bump, and documents without params validate and resolve as before.

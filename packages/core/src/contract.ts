@@ -3,9 +3,9 @@
 // constants, so the description and the validation cannot drift apart.
 
 import type { ConditionOp } from "./condition.js";
-import { CONDITION_OPS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, RELATIVE_DATE_OPS } from "./condition.js";
-import type { CalendarListStart, CalendarMode, Document, FieldType, MeasureOp, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, ViewerFactType, WidgetType } from "./document.js";
-import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_LIST_STARTS, CALENDAR_MODES, RECORD_ACTIONS_MAX, FIELD_TYPES, MEASURE_OPS, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, VIEWER_FACT_TYPES, WIDGET_TYPES } from "./document.js";
+import { CONDITION_OPS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, PARAM_OPS, RELATIVE_DATE_OPS } from "./condition.js";
+import type { CalendarListStart, CalendarMode, Document, FieldType, MeasureOp, ParamType, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, ViewerFactType, WidgetType } from "./document.js";
+import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_LIST_STARTS, CALENDAR_MODES, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, FIELD_TYPES, MEASURE_OPS, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, VIEWER_FACT_TYPES, WIDGET_TYPES } from "./document.js";
 
 /** Document kinds, discriminated on `kind`. */
 export const DOCUMENT_KINDS = ["entity", "form", "table", "calendar", "board", "dashboard", "viewer"] as const;
@@ -65,6 +65,9 @@ export const VIEWER_FACT_VALUES_MIN = 2;
 
 /** Conditions may nest at most this many levels (and/or/not). */
 export const MAX_CONDITION_DEPTH = 16;
+
+/** What every view's `params` key says (RFC 0013 item 1). */
+const PARAMS_DESCRIPTION = `Values chosen while the app runs (RFC 0013 item 1): an array of ${PARAMS_MAX} at most, each { id, label, type, optional?, default?, entity? }. type is ${PARAM_TYPES.join(", ")}; a reference names the entity whose record it holds in "entity", and nothing else takes "entity". A param is required unless it has a "default" (never missing; a date takes { "daysFromToday": N }, a datetime { "hoursFromNow": N }) or is "optional": true (may be unset); "default" and "optional" together are refused. Read it as { "param": "<id>" } in a comparison's "value" (eq, neq, gt, gte, lt, lte, contains) in a filter, a saved filter or a widget's filter; as a quick filter's "default" (or its "from" or "to"); or as a calendar's "anchor". An optional param may be read only at the top of a filter or directly inside "and" conditions from the top: there an unset one drops the comparison; inside "or" or "not" it is an error. Views pass params by id: a view that embeds or opens another (a dashboard widget, addForm, editForm, rowAction) must declare every param the other requires, with the same type. A missing required param means no query and a "<label>: nothing chosen yet." message; a value of the wrong type counts as missing. The host passes one object; a view reads the ids it declares and ignores the rest. Renderers do not read params yet (RFC 0013 card 110b): until they do, a filter that reads one matches nothing rather than widening, and a quick filter default that reads one starts empty.`;
 
 export interface PropertySpec {
   readonly key: string;
@@ -127,6 +130,8 @@ interface ConditionPlaceSpec {
   /** `record+viewer`: any condition. `viewer`: only viewerIn, and, or, not. `record`: no viewerIn (filters are sent to the server). */
   readonly accepts: "record+viewer" | "viewer" | "record";
   readonly description: string;
+  /** True where a comparison's value may be a `{ param }` (RFC 0013 item 1): the filters. */
+  readonly params?: true;
 }
 
 export interface ContractDescription {
@@ -190,6 +195,16 @@ export interface ContractDescription {
   };
   /** Every place a condition can appear and which kinds of leaf it accepts. */
   readonly conditionPlaces: readonly ConditionPlaceSpec[];
+  /** Params (RFC 0013 item 1): the declaration types and limits, and where a `{ param }` may be read. */
+  readonly params: {
+    readonly types: readonly ParamType[];
+    readonly max: number;
+    readonly labelMax: number;
+    readonly textMax: number;
+    readonly referenceMax: number;
+    readonly ops: readonly ConditionOp[];
+    readonly example: string;
+  };
   /** Registry keys a registry may leave out; the renderer reports a view that needs a missing one. */
   readonly optionalRegistryKeys: readonly { readonly key: string; readonly description: string }[];
   /** The ops of a `stat` widget's `measure`. */
@@ -230,6 +245,7 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "id", required: true, description: "The form's id." },
       { key: "entity", required: true, description: "The id of the entity this form edits." },
       { key: "revision", required: true, description: "Bumped whenever this document changes." },
+      { key: "params", required: false, description: PARAMS_DESCRIPTION },
       { key: "dataSource", required: true, description: "Key the host maps to a DataAdapter. Never a URL." },
       { key: "sections", required: true, description: 'An array of sections: { id, title?, items: [{ field, visibleWhen?, requiredWhen?, clearWhenHidden? }] } OR { id, title?, subRecords: { entity, via, titleField, doneField, orderField?, addLabel? } } — never both keys in one section. The items conditions may mix record leaves and viewerIn leaves; clearWhenHidden cannot be true while visibleWhen reads the viewer. A subRecords section (RFC 0009 item 3) hosts an inline checklist over another entity whose records carry a `via` reference back to this form\'s entity; each row is an ordinary record with its own can and version.' },
       { key: "repeat", required: false, description: 'The one legal value is "batch" (RFC 0009 item 4): the host renders the field set N times and the write path creates N records atomically.' },
@@ -244,6 +260,7 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "id", required: true, description: "The table's id." },
       { key: "entity", required: true, description: "The id of the entity whose records are shown." },
       { key: "revision", required: true, description: "Bumped whenever this document changes." },
+      { key: "params", required: false, description: PARAMS_DESCRIPTION },
       { key: "dataSource", required: true, description: "Key the host maps to a DataAdapter. Never a URL." },
       { key: "columns", required: true, description: "An array of { field, editable?, visibleWhen?, editableWhen?, compare?, sortable? }; at least one, each field once. compare (RFC 0007) shows what changed in a text field: { \"to\": \"previousRow\" | \"nextRow\" } diffs it against that neighbour in the table's own order, { \"field\": \"<other text field>\" } against another text field of the same record. The cell shows the column's value as the after; text fields only, never together with editable. sortable (RFC 0010) accepts only false and keeps this column's header from offering a sort; a declared sort naming the column is an error. visibleWhen and editableWhen are viewer conditions (viewerIn, and, or, not): the column is shown, or edited in place, only while they hold for the viewer. editableWhen needs editable: true and can only narrow it." },
       { key: "title", required: false, description: "Caption shown with the table." },
@@ -269,6 +286,7 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "id", required: true, description: "The calendar's id." },
       { key: "entity", required: true, description: "The id of the entity whose records are shown." },
       { key: "revision", required: true, description: "Bumped whenever this document changes." },
+      { key: "params", required: false, description: PARAMS_DESCRIPTION },
       { key: "dataSource", required: true, description: "Key the host maps to a DataAdapter. Never a URL." },
       { key: "dateField", required: true, description: "The id of a date field of the entity: the day an entry is placed on. Records with no date are not shown." },
       { key: "title", required: false, description: "Accessible name and heading. Defaults to the entity id." },
@@ -280,6 +298,7 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "filter", required: false, description: "A condition every entry must always match (relative dates allowed)." },
       { key: "sort", required: false, description: "Order of entries within a day: an array of { field, dir }. Defaults to the title field, ascending." },
       { key: "modes", required: false, description: `The periods the viewer can switch between, from ${CALENDAR_MODES.join(", ")}; non-empty, no duplicates, the first is the default. Defaults to [${CALENDAR_MODES_DEFAULT.map((m) => JSON.stringify(m)).join(", ")}]. An "<n>day" period is rolling: it starts at the anchor and covers n consecutive days, prev/next move by n, Today re-anchors (RFC 0004 amendment, 2026-10-31). "7day" is refused — it is confusable with "week", which aligns to weekStartsOn.` },
+      { key: "anchor", required: false, description: 'RFC 0013 item 1: { "param": "<id>" }, naming a date param this calendar declares. The calendar opens on the period holding that day and moves there when the param changes. Previous, Next and Today stay the viewer\'s and do not write the param. An unset optional param opens on today. Renderers read it from version 110b of the renderer on; until then the calendar opens on today.' },
       { key: "weekStartsOn", required: false, description: `First day of the week: a whole number from 0 (Sunday) to 6. Defaults to ${CALENDAR_WEEK_STARTS_ON_DEFAULT} (Monday).` },
       { key: "listStart", required: false, description: `Where the phone list starts: ${CALENDAR_LIST_STARTS.join(" or ")}. Defaults to ${JSON.stringify(CALENDAR_LIST_START_DEFAULT)}. "today" folds days strictly before today that are in the period into a collapsed "Earlier (N)" group (the list starts at today; past days with no entries are not listed); when today is outside the period it behaves as "period", and the laptop grid ignores it (RFC 0004 amendment, 2026-10-31). It is a rendering option, not a period — that is why it is not a mode.` },
       { key: "editable", required: false, description: "Whether moving an entry to another day changes its date field. Defaults to false." },
@@ -299,6 +318,7 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "id", required: true, description: "The board's id." },
       { key: "entity", required: true, description: "The id of the entity whose records are shown." },
       { key: "revision", required: true, description: "Bumped whenever this document changes." },
+      { key: "params", required: false, description: PARAMS_DESCRIPTION },
       { key: "dataSource", required: true, description: "Key the host maps to a DataAdapter. Never a URL." },
       { key: "groupBy", required: true, description: `An array of { field }: the fields the viewer may group by, 1 to ${BOARD_GROUP_BY_MAX} entries, each once, the first is the default. Each field must be a select, boolean or reference field (not a required boolean, which can only be true).` },
       { key: "columnsFrom", required: false, description: "With a reference groupBy: \"options\" builds columns from the target entity's records (through the adapter), so a group with no cards is still a drop target; \"records\" (the default) builds them from the loaded page (RFC 0008 item 10)." },
@@ -324,6 +344,7 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "specVersion", required: true, description: `The engine document format version. Currently ${SPEC_VERSION}; documents of older versions are upgraded with migrate().` },
       { key: "id", required: true, description: "The dashboard's id." },
       { key: "revision", required: true, description: "Bumped whenever this document changes." },
+      { key: "params", required: false, description: PARAMS_DESCRIPTION },
       { key: "tabs", required: true, description: "An array of { id, title, columns?, visibleWhen?, items: [...] }; at least one. Every grid item may also carry visibleWhen. visibleWhen is a viewer condition (viewerIn, and, or, not): a tab is listed, or a widget rendered, only while it holds for the viewer; a hidden widget leaves its cell empty. A grid item is { id, x, y, w, h, ... }: x and y count from 0, w and h from 1. w is the number of columns it spans. One row (h = 1) is a fixed height, 4rem unless the host sets --yadad-grid-row-height, so an item h rows high is as tall as h rows plus the gaps between them (--yadad-grid-gap, 1rem by default); below the stack width the renderer stacks the items in reading order and every row sizes to its content." },
       { key: "title", required: false, description: "Caption shown with the dashboard." },
     ],
@@ -527,9 +548,9 @@ const CONDITION_PLACE_SPECS: readonly ConditionPlaceSpec[] = [
   { path: "/rowAction/visibleWhen", kinds: ["table", "calendar", "board"], accepts: "viewer", description: "While false, rows, entries and cards do not open the target view." },
   { path: "/tabs/*/visibleWhen", kinds: ["dashboard"], accepts: "viewer", description: "The tab is not listed while this is false." },
   { path: "/tabs/*/items/*/visibleWhen", kinds: ["dashboard"], accepts: "viewer", description: "The widget is not rendered while this is false; its cell stays empty." },
-  { path: "/filter", kinds: ["table", "calendar", "board"], accepts: "record", description: "A filter is sent to the server as a query, so it cannot depend on the viewer." },
-  { path: "/filters/*/condition", kinds: ["table"], accepts: "record", description: "RFC 0009 item 5: a saved filter is a query shape, checked by the same rule as /filter — viewer leaves are banned." },
-  { path: "/tabs/*/items/*/filter", kinds: ["dashboard"], accepts: "record", description: "The filter of a count or stat widget; it cannot depend on the viewer." },
+  { path: "/filter", kinds: ["table", "calendar", "board"], accepts: "record", params: true, description: "A filter is sent to the server as a query, so it cannot depend on the viewer." },
+  { path: "/filters/*/condition", kinds: ["table"], accepts: "record", params: true, description: "RFC 0009 item 5: a saved filter is a query shape, checked by the same rule as /filter — viewer leaves are banned." },
+  { path: "/tabs/*/items/*/filter", kinds: ["dashboard"], accepts: "record", params: true, description: "The filter of a count or stat widget; it cannot depend on the viewer." },
 ];
 
 /**
@@ -569,7 +590,7 @@ export function describeContract(): ContractDescription {
     fieldTypes: FIELD_TYPES.map((type) => FIELD_SPECS[type]),
     conditions: {
       ops: CONDITION_OPS.map((op) => ({ op, shape: CONDITION_SHAPES[op], example: CONDITION_EXAMPLES[op] })),
-      maxValueType: "text, a number or true/false (contains: text only; eq, neq, gt, gte, lt, lte on a date field also take a relative date, and on a datetime field a relative instant)",
+      maxValueType: "text, a number or true/false (contains: text only; eq, neq, gt, gte, lt, lte on a date field also take a relative date, and on a datetime field a relative instant; in a filter, any of them may be { \"param\": \"<id>\" } instead)",
       maxDepth: MAX_CONDITION_DEPTH,
       relativeDate: {
         description:
@@ -616,6 +637,15 @@ export function describeContract(): ContractDescription {
     viewer: { factTypes: [...VIEWER_FACT_TYPES], factsMax: VIEWER_FACTS_MAX, factValuesMax: VIEWER_FACT_VALUES_MAX, factValuesMin: VIEWER_FACT_VALUES_MIN, documentsMax: 1 },
     actions: { recordActionsMax: RECORD_ACTIONS_MAX, max: ACTIONS_MAX, inputMax: ACTION_INPUT_MAX, inputFieldTypes: [...ACTION_INPUT_FIELD_TYPES], confirmTones: [...ACTION_CONFIRM_TONES] },
     conditionPlaces: CONDITION_PLACE_SPECS,
+    params: {
+      types: [...PARAM_TYPES],
+      max: PARAMS_MAX,
+      labelMax: PARAM_LABEL_MAX,
+      textMax: PARAM_TEXT_MAX,
+      referenceMax: PARAM_REFERENCE_MAX,
+      ops: [...PARAM_OPS],
+      example: '{ "op": "eq", "field": "date", "value": { "param": "day" } }',
+    },
     optionalRegistryKeys: [
       { key: "layout.Calendar", description: "Draws a calendar view (CalendarProps). Optional for now: without it a calendar view renders an error summary instead. It becomes required once the reference component set ships a calendar." },
       { key: "layout.Board", description: "Draws a board view (BoardProps). Optional for now: without it a board view renders an error summary instead. It becomes required once the reference component set ships a board." },

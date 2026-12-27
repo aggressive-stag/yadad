@@ -23,8 +23,18 @@ export interface RelativeInstant {
   readonly hoursFromNow: number;
 }
 
-/** What eq/neq/gt/gte/lt/lte compare a field with: a fixed value, a relative date (date fields only) or a relative instant (datetime fields only). */
-export type ComparisonValue = Scalar | RelativeDate | RelativeInstant;
+/**
+ * A value chosen while the app runs (RFC 0013 item 1): `{ "param": "<id>" }` names a param the view declares.
+ * The runtime replaces it with the param's value before any query, exactly as it does relative dates, so no
+ * adapter, server or `evaluateCondition` ever sees one. Only legal in a filter (a view's `filter`, a named
+ * filter, a widget's `filter`), a quick filter's `default` and a calendar's `anchor`.
+ */
+export interface ParamRef {
+  readonly param: string;
+}
+
+/** What eq/neq/gt/gte/lt/lte compare a field with: a fixed value, a relative date (date fields only), a relative instant (datetime fields only) or a param (a filter only). */
+export type ComparisonValue = Scalar | RelativeDate | RelativeInstant | ParamRef;
 
 /** Relative dates may reach at most this many days from today (about 100 years). */
 export const MAX_RELATIVE_DAYS = 36500;
@@ -41,7 +51,7 @@ export type Condition =
   /** The field equals one of the values. */
   | { readonly op: "in"; readonly field: string; readonly values: readonly Scalar[] }
   /** Case-insensitive substring match on a text value. */
-  | { readonly op: "contains"; readonly field: string; readonly value: string }
+  | { readonly op: "contains"; readonly field: string; readonly value: string | ParamRef }
   /** No value (missing, null or blank text), or any value. */
   | { readonly op: "empty" | "notEmpty"; readonly field: string }
   /** All (and) or any (or) of the conditions. An empty "and" is true; an empty "or" is false. */
@@ -74,6 +84,38 @@ export function isRelativeDate(value: unknown): value is RelativeDate {
 /** True for a `{ hoursFromNow }` value. Shape only; the validator checks the number. */
 export function isRelativeInstant(value: unknown): value is RelativeInstant {
   return typeof value === "object" && value !== null && !Array.isArray(value) && "hoursFromNow" in value;
+}
+
+/** True for a `{ param }` value. Shape only; the validator checks the id. */
+export function isParamRef(value: unknown): value is ParamRef {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && "param" in value;
+}
+
+/** The ops whose `value` may be a `{ param }`. */
+export const PARAM_OPS = ["eq", "neq", "gt", "gte", "lt", "lte", "contains"] as const;
+
+/**
+ * Every param id a condition reads, in order, repeats kept. A leaf that is not a comparison reads none.
+ */
+export function conditionParams(condition: Condition | undefined): string[] {
+  if (!condition) return [];
+  switch (condition.op) {
+    case "and":
+    case "or":
+      return condition.conditions.flatMap(conditionParams);
+    case "not":
+      return conditionParams(condition.condition);
+    case "eq":
+    case "neq":
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte":
+    case "contains":
+      return isParamRef(condition.value) ? [condition.value.param] : [];
+    default:
+      return [];
+  }
 }
 
 export const CONDITION_OPS: readonly ConditionOp[] = ["eq", "neq", "gt", "gte", "lt", "lte", "in", "contains", "empty", "notEmpty", "and", "or", "not", "viewerIn", "fieldEqFact"];

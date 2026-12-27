@@ -1,0 +1,159 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "set",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "exercise",
+        "type": "reference",
+        "label": "Exercise",
+        "entity": "exercise"
+      },
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Date"
+      },
+      {
+        "id": "at",
+        "type": "datetime",
+        "label": "At"
+      },
+      {
+        "id": "weight",
+        "type": "number",
+        "label": "Weight"
+      },
+      {
+        "id": "warmup",
+        "type": "boolean",
+        "label": "Warm-up"
+      },
+      {
+        "id": "slot",
+        "type": "time",
+        "label": "Slot"
+      },
+      {
+        "id": "notes",
+        "type": "text",
+        "label": "Notes"
+      }
+    ],
+    "actions": [
+      {
+        "id": "archive",
+        "label": "Archive"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "sets",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "weight"
+      }
+    ],
+    "params": [
+      {
+        "id": "p0",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p1",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p2",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p3",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p4",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p5",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p6",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p7",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p8",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p9",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p10",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p11",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      },
+      {
+        "id": "p12",
+        "label": "P",
+        "type": "text",
+        "optional": true
+      }
+    ]
+  }
+]
