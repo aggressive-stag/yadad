@@ -73,7 +73,7 @@ A second entity for checklists, used by the form below:
 }
 ```
 
-Actions: an entity has at most 12 `actions`. Each is `{ id, label }` with an optional `confirm` (asks first, in a dialog), optional `input` fields (the dialog collects 1 to 5 values) and an optional `visibleWhen`. A view offers some of them per row with `recordActions` (see [Table](#table)). The server runs them; see the records protocol.
+Actions: an entity has at most 12 `actions`. Each is `{ id, label }` with an optional `confirm` (asks first, in a dialog), optional `input` fields (the dialog collects 1 to 5 values) and an optional `visibleWhen`. An input field may have a `default`, what the dialog opens with: a fixed value the field accepts, `{ "daysFromToday": 0 }`, `{ "hoursFromNow": 0 }` or `{ "startOf": "week" }`, worked out when the dialog opens (not `{ "param" }`: an entity has no params). The person can change or empty it; a default left alone is sent like a typed value, and an emptied one is sent as `null`. A view offers some of them per row with `recordActions` (see [Table](#table)). The server runs them; see the records protocol.
 
 ## Viewer
 
@@ -239,6 +239,41 @@ It needs `orderField`, and that field must not be `readOnly` and must accept eve
 | The list is cut off at 500 rows | No Move buttons |
 
 The buttons are disabled while a move is out, and until the list has been read again. Nothing is shown as moved before the server says it is. Afterwards focus is on the pressed button, or on the other one when the row reached an end, and the new position is announced. The two buttons of a row are a group named "Move" and the row's title. There is no dragging.
+
+### Start from the last record
+
+`startFrom` copies fields from the last record into a **new** one, so that logging the same thing again is one press.
+
+```json
+{
+  "kind": "form", "specVersion": 10, "id": "new_step", "entity": "step", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "task", "label": "Task", "type": "reference", "entity": "task" }],
+  "initial": [{ "field": "task", "value": { "param": "task" } }],
+  "startFrom": { "view": "last_step", "fields": ["text"] },
+  "sections": [{ "id": "main", "items": [{ "field": "text" }] }]
+}
+```
+
+```json
+{
+  "kind": "table", "specVersion": 10, "id": "last_step", "entity": "step", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "task", "label": "Task", "type": "reference", "entity": "task" }],
+  "columns": [{ "field": "text" }],
+  "filter": { "op": "eq", "field": "task", "value": { "param": "task" } },
+  "sort": [{ "field": "order", "dir": "desc" }]
+}
+```
+
+- `view` is a table view over the same entity. The form reads its **first record** (one read of one record) under that view's `filter`, `params` and `sort`; quick filters and saved filters take no part. Values pass to it [by id](#params), so the form declares every param the view requires. Give the view a sort that puts the newest record first.
+- `fields` are writable fields the form shows. A value is copied only if the field would take it today: a choice that was removed, a number outside the limits, a reference to a record that is not there and an empty value are left out, as is a field the viewer can never see. A copied value in a field the record's rules hide is not sent.
+- `FormRenderer` needs the view, in its `documents` prop. A table's add form and a dashboard pass theirs on.
+- **A copied value is a starting value**, like [`initial`](#starting-values)'s: it leaves no draft, and left alone it is saved as it is. `initial` wins for a field both give a value.
+- **What the person typed always wins**, over a slow answer, a new param value, a restored draft and a reload. A late answer changes only fields the person has not changed and is not in.
+- No record, or a read that fails, copies nothing and shows no message: the form works as one without `startFrom`.
+- **After a save** the next record starts from the one just saved, at once, with no further read. Only when the saved record is not one the view is filtered to (another choice was made in a picker the view reads by param) does the form keep what it showed and read again.
+- The form reads again when the view's params change, and when `reloadKey` changes (a dashboard changes it for a write in another widget, not for the form's own save). A param on a field the form does not show makes it another form, as with `initial`.
+- A second press on Save within half a second, with nothing changed between, is ignored: the next record is already filled in. After a save focus is back on the button that was pressed, so the keyboard can save again.
+- **Creating only.** A form that edits a record reads nothing. A [batch composer](#form) starts every row from the same record, and after its save from the last row saved.
 
 ## Table
 

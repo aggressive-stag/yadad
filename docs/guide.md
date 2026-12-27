@@ -358,6 +358,8 @@ A task added on that page should belong to that list. The add form says so with 
 
 The form shows no list picker; the list is saved with the task. Name the form in the table's `addForm`. A title typed on one list's page is kept for that list and never lands in another. A field you do show may start from a value too (a status of "open", today's date); it is only a suggestion until the person changes it. See [starting values](reference.md#starting-values).
 
+Where the next record is usually like the last one (a log of sets, of visits, of readings), the form can also copy from it: `"startFrom": { "view": "last_entries", "fields": ["weight", "reps"] }` reads the first record of that table view, so saving the same again is one press. See [start from the last record](reference.md#start-from-the-last-record).
+
 ## Interlude: "since Monday", and words for an empty table
 
 A filter can follow the calendar. `{ "startOf": "week" }` is this Monday in the viewer's zone, on a `date` or `datetime` field, and it moves on by itself at midnight. `emptyText` says what an empty result means:

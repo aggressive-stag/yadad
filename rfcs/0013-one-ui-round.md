@@ -226,7 +226,7 @@ This also covers opening one known record: bind `id` to the reference param that
 - `initial[].value` is a constant, `{ "daysFromToday" }`, `{ "hoursFromNow" }`, `{ "startOf" }` (item 9) or `{ "param" }`, and must fit the field.
 - `initial` may name a field **the form does not show**. It is then saved with the record. That is how a set gets its exercise without a picker.
 - `startFrom.view` is a table view over the same entity. The form reads its first record, using the view's own filter, params and sort, and copies `fields`, all of which the form must show. No record means nothing is copied. A failed read leaves the fields empty and does not block the form.
-- Starting values the person leaves alone are saved like typed ones. After a save the form reads `startFrom` again, and keeps showing the old values until the answer arrives.
+- Starting values the person leaves alone are saved like typed ones. After a save the next record starts from the record just saved; see "Decided while building `startFrom`" below.
 - `initial` wins over `startFrom` for the same field. In a batch composer both apply to every new row.
 - An action's input field gets `default`: a constant or a relative value. Params are not allowed there, because actions belong to the entity and an entity has no params.
 
@@ -247,7 +247,7 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 
 **Size.** One card for `initial` and the unsaved-input rules, one for `startFrom` and the action default.
 
-**`initial` is implemented** (card 110g): `@yadad/core` 0.25.0, `@yadad/runtime` 0.28.0, `@yadad/renderer` 0.29.0, `@yadad/editor` 0.26.0, `@yadad/testing` 0.21.1. `startFrom` and the action default are not yet.
+**`initial` is implemented** (card 110g): `@yadad/core` 0.25.0, `@yadad/runtime` 0.28.0, `@yadad/renderer` 0.29.0, `@yadad/editor` 0.26.0, `@yadad/testing` 0.21.1.
 
 **Decided while building `initial`.** Where the text above is silent or wrong, this is what shipped:
 
@@ -261,6 +261,17 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 - *Two forms of one view* share a draft when their keys are equal, and the last to type wins. A form clears only a draft it wrote or restored itself.
 - *A save still out* when the value changes clears or reports the old value's input, not what is on screen. What is typed while a save is out stays.
 - *State grid.* The `fill` axis gains `started` for a form with `initial`; in `empty` the fields with a starting value are emptied. A state's `values` are what was typed.
+
+**Decided while building `startFrom`.**
+
+- *After a save* there is no second read. The write answers with the record, so the form starts from that: it cannot flash empty, a slow or failed read changes nothing, and a record another person saved in between does not replace what was just saved. Only when the saved record does not match the view's filter (another choice in a picker the view reads by param) does the form keep what it showed and read again.
+- *Reading again.* A new value of a param the view reads, and a new `reloadKey`, read again. A dashboard changes a form's `reloadKey` for writes in other widgets only.
+- *A late answer* changes only fields the person has not changed and is not in. A field typed in and emptied before the answer stays empty.
+- *A param change* drops what was copied for the old value at once, so it is never shown, or saved, under the new one.
+- *`initial` wins* where it has a value; with an unset optional param the copied value is used.
+- *Values.* Only what the field would take today: a removed choice, a number outside the limits or step, a reference that resolves to nothing and an empty value are not copied; nor is a field the viewer can never see. A copied value in a field the record's rules hide is not sent. The server's `can` on the record read is not consulted: it is about writing that record, not a new one.
+- *Double press.* With `startFrom` the next form is ready to save, so a second submit within 500 ms with nothing changed between is ignored, and focus returns to the pressed button after the write (a browser drops it while the button is disabled).
+- *Action defaults* take `startOf` too. A default left alone is sent; an emptied one is sent as `null`, as any emptied input is.
 
 ### 4. A form for one known record
 
