@@ -120,7 +120,7 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 ```
 
 - **Batch composer.** `"repeat": "batch"` shows the field set several times and creates all the records in one write that either saves them all or none. It only creates, so it cannot be an `editForm`.
-- **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record).
+- **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record). The add box is an input and a button; after an add the cursor returns to the emptied box and the new step is not opened for editing, so several steps can be typed with the keyboard alone.
 
 ```json
 {
@@ -142,7 +142,7 @@ Table keys:
 - `filter` is a condition every row must match. It cannot read the viewer.
 - `filters` are named saved filters: each is `{ id, name, condition }`, shown as chips. Which one is selected is the host's business.
 - `quickFilters` give the viewer controls over fields; each may carry a `default`, a `label` and a `placeholder`.
-- `addForm` names a form over the same entity; the table then offers an add button that opens it.
+- `addForm` names a form over the same entity; the table then offers an add button that opens it. The form gets the table's viewer and draft store, so its `visibleWhen` and `requiredWhen` follow the signed-in viewer. A field the entity requires but the form hides from this viewer blocks the save with a message naming the field.
 - `editForm` names a form over the same entity that is not a batch composer; each row then gets an Edit button that opens that record in the form, in place of the table. A save sends only the fields the viewer changed, with the loaded version as `baseVersion`, and a record changed elsewhere shows a conflict message in the form, with a "Load the latest version" button: it takes the newer record as the form's base, keeps what was typed, names a field both sides changed, and writes nothing until the person presses Save. Fields the form does not show are left as they are. It can be the same form as `addForm`, and sits beside `rowAction` and editable columns.
 - `editVisibleWhen` (optional, needs `editForm`) is a condition over the row's values and the viewer, written like a form item's `visibleWhen`: only rows it holds for get the Edit button, for example `{ "op": "not", "condition": { "op": "in", "field": "status", "values": ["closed"] } }`. It only narrows: a row with `can.update: false` has no button either way.
 - `rowAction` opens another table view from a row and fills its filter from the row (`bind`). It opens table views only.
