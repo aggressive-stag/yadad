@@ -1,5 +1,5 @@
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, RecordActionItem, RecordValues, ReferenceField, Registry, SubRecordSection } from "@yadad/core";
-import { adapterFailure, canEditField, sortRecords, submitEdit, submitForm } from "@yadad/runtime";
+import { adapterFailure, canEditField, sameFieldValue, sortRecords, submitEdit, submitForm } from "@yadad/runtime";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
@@ -271,7 +271,11 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     // The row's inputs are labelled by the column headers, the table's own pattern.
     const common: CommonInputProps = { inputId, invalid: titleErrors.length > 0, labelledBy: `${uid}-col-title`, ...(titleErrors.length > 0 ? { describedBy: errorId } : {}) };
     const title = titleField === undefined ? null : inEdit && titleField
-      ? renderInput(registry, titleField, sub.titleField in editing.values ? editing.values[sub.titleField] : row.values[sub.titleField], common, (v) => setEditing({ ...editing, values: { ...editing.values, [sub.titleField]: v ?? null }, errors: [] }), references)
+      ? renderInput(registry, titleField, sub.titleField in editing.values ? editing.values[sub.titleField] : editing.record.values[sub.titleField], common, (v) => {
+          // Put back to what the row held, the title is not typed input any more.
+          const values: RecordValues = sameFieldValue(titleField, v, editing.record.values[sub.titleField]) ? {} : { [sub.titleField]: v ?? null };
+          setEditing({ ...editing, values, errors: [] });
+        }, references)
       : editable
         ? <button type="button" data-yadad-sub-record-edit={row.id} onClick={() => { focusRow.current = row.id; setEditing({ record: row, values: {}, errors: [] }); }}>{titleOf(row)}</button>
         : <span>{titleOf(row)}</span>;

@@ -145,6 +145,7 @@ export interface FormRendererProps {
     readonly entity: EntityDocument;
     readonly formatting?: FieldFormatting;
     readonly initialRows?: number;
+    readonly now?: Date;
     // (undocumented)
     readonly onSaved?: (record: DataRecord) => void;
     readonly params?: ParamValues;

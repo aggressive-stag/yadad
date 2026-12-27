@@ -4,7 +4,8 @@ import { applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, 
 import type { CalendarLoad, DateRange, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { loadFailure } from "./load-state.js";
+import { LoadFailure, failureOf } from "./load-failure.js";
+import type { Failure } from "./load-failure.js";
 import { followsClock, useClock, useRollover } from "./relative.js";
 import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
@@ -84,7 +85,7 @@ const UNTITLED = "(untitled)";
 
 type Loaded = { readonly status: "loaded"; readonly read: unknown; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean };
 /** The state of one range load; `key` names the range it is for, so a stale one is never shown on another range. */
-type RangeState = ({ readonly status: "failed"; readonly message: string } | Loaded) & { readonly key: string; readonly for: ReadyParams };
+type RangeState = ({ readonly status: "failed"; readonly failure: Failure } | Loaded) & { readonly key: string; readonly for: ReadyParams };
 
 /** An open entry: the target table, with the clicked record's bindings applied, replacing the calendar. */
 interface Opened {
@@ -106,8 +107,8 @@ interface Opened {
  * The calendar stays mounted (hidden), so Back returns to the same period.
  */
 export function CalendarRenderer({ params, ...props }: CalendarRendererProps): ReactNode {
-  const { resolved, pass } = useParamScope(props.view, params, props.now);
-  return <ParamsGate resolved={resolved}>{(ready) => <CalendarLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+  const { resolved, pass, derived } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved} derived={derived}>{(ready) => <CalendarLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
 }
 
 /** The calendar and the table opened from it. */
@@ -333,7 +334,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     const since = writes.mark(); // writes answered while this read is out are put into what it brings
     loadCalendarRange(adapter, queried, range, { entity, now: clock(), ...(zone !== undefined ? { timeZone: zone } : {}) }).then(
       (load: CalendarLoad) => current && setState({ status: "loaded", key, for: ready, read: load, records: writes.apply(entity.id, since, load.records), total: load.total, truncated: load.truncated }),
-      (error: unknown) => current && setState({ status: "failed", key, for: ready, message: failureMessage(error) }),
+      (error: unknown) => current && setState({ status: "failed", key, for: ready, failure: failureOf(error) }),
     );
     return () => {
       current = false;
@@ -384,7 +385,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
   if (dateDef && dateDef.type !== "date") {
     setupErrors.push({ path: "/dateField", code: "invalid-value", message: `Field "${dateDef.id}" is a ${dateDef.type} field, not a date field.`, hint: "Use a date field as dateField." });
   }
-  const { Calendar, ErrorSummary, Button } = registry.layout;
+  const { Calendar, ErrorSummary } = registry.layout;
   if (!Calendar) {
     setupErrors.push({
       path: "/layout/Calendar",
@@ -652,8 +653,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     <div ref={viewRef} data-yadad-calendar-view={view.id} tabIndex={-1} {...(editing ? { hidden: true } : {})}>
       {here?.status === "failed" && (
         <div data-yadad-calendar-load-error="">
-          <ErrorSummary errors={[loadFailure(here.message)]} />
-          <Button label="Retry" type="button" variant="secondary" disabled={false} onPress={() => setReloads((n) => n + 1)} />
+          <LoadFailure registry={registry} failure={here.failure} always onRetry={() => setReloads((n) => n + 1)} />
         </div>
       )}
       {errors.length > 0 && <ErrorSummary errors={[...errors]} />}

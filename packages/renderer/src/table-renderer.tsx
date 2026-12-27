@@ -1,6 +1,6 @@
 import { MAX_ROW_ACTION_DEPTH, conditionFields, jsonPointer } from "@yadad/core";
 import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableView } from "@yadad/core";
-import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, setFieldValue, submitEdit, visibleColumns } from "@yadad/runtime";
+import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, setTypedValue, submitEdit, visibleColumns, withoutUnchanged } from "@yadad/runtime";
 import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -198,8 +198,8 @@ const LOADING: Rows = { status: "loading" };
  * their page, sort and quick filters.
  */
 export function TableRenderer({ params, ...props }: TableRendererProps): ReactNode {
-  const { resolved, pass } = useParamScope(props.view, params, props.now);
-  return <ParamsGate resolved={resolved}>{(ready) => <TableLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+  const { resolved, pass, derived } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved} derived={derived}>{(ready) => <TableLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
 }
 
 /** The table and the drill levels opened from it; `ready` is the top table's params. */
@@ -393,6 +393,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
                   entity={entity}
                   view={formView}
                   {...(params ? { params } : {})}
+                  {...(now ? { now } : {})}
                   registry={registry}
                   dataSources={dataSources}
                   {...(refEntities ? { entities: refEntities } : {})}
@@ -462,8 +463,8 @@ function TableLevel({ topReady, params, ...props }: Omit<TableBodyProps, "ready"
 }
 
 function OpenedLevel({ params, ...props }: Omit<TableBodyProps, "ready" | "params"> & { readonly params: ParamValues | undefined }): ReactNode {
-  const { resolved, pass } = useParamScope(props.view, params, props.now);
-  return <ParamsGate resolved={resolved}>{(ready) => <TableBody {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+  const { resolved, pass, derived } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved} derived={derived}>{(ready) => <TableBody {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
 }
 
 /** Both resolutions can report a problem; keep every one. */
@@ -861,7 +862,16 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       return;
     }
     const draft = store?.load(view.id, record.id);
-    const restoredDraft = draft ? restoreDraft(entity, draft, record.version) : null;
+    let restoredDraft = draft ? restoreDraft(entity, draft, record.version) : null;
+    if (draft && restoredDraft && draft.recordVersion === record.version) {
+      // A draft from an older version may hold a field that was put back to what the record holds.
+      const values = withoutUnchanged(entity, restoredDraft.values, record.values, formatting?.timeZone);
+      if (Object.keys(values).length !== Object.keys(restoredDraft.values).length) {
+        if (Object.keys(values).length === 0) store?.clear(view.id, record.id);
+        else store?.save(view.id, record.id, { ...draft, values });
+        restoredDraft = Object.keys(values).length === 0 ? null : { ...restoredDraft, values, invalidFields: restoredDraft.invalidFields.filter((e) => e.path.slice(1) in values) };
+      }
+    }
     setRestored(restoredDraft ?? undefined);
     setEditing({ record, at, state: restoredDraft ? { values: restoredDraft.values, errors: restoredDraft.invalidFields } : emptyFormState });
   };
@@ -927,11 +937,13 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     if (!editable || !editing || !isEditing(record) || !canEditField(record, field.id)) return renderDisplay(registry, field, record.values[field.id], references, formatting, diff);
     const state = editing.state;
     const errors = state.errors.filter((e) => e.path === jsonPointer([field.id]));
-    const value = field.id in state.values ? state.values[field.id] : record.values[field.id];
+    // What the edit holds, not the row as read since: the save goes against it, and putting a value back means this one.
+    const held = editing.record.values[field.id];
+    const value = field.id in state.values ? state.values[field.id] : held;
     const onChange = (v: FieldValue | undefined) =>
       setEditing((e) => {
         if (e) typed.current = true;
-        return e ? { ...e, state: setFieldValue(e.state, field.id, v === undefined ? null : v) } : e;
+        return e ? { ...e, state: setTypedValue(e.state, field, v, e.record.values[field.id], formatting?.timeZone) } : e;
       });
     return renderInput(
       registry,

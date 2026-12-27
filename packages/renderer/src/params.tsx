@@ -3,13 +3,22 @@
 
 import type { ParamValues } from "@yadad/core";
 import { NO_PARAMS, resolveParams } from "@yadad/runtime";
+import { isRelativeDate, isRelativeInstant } from "@yadad/core";
 import type { ParamsHolder, ReadyParams, ResolvedParams } from "@yadad/runtime";
-import { Activity, useEffect, useMemo, useRef } from "react";
+import { Activity, createContext, useContext, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { followsClock, useClock } from "./relative.js";
 import { useContentStable } from "./use-stable.js";
 
+/**
+ * The params whose value, as passed down here, is a relative default ("today") a view worked out, not one
+ * the host gave. It moves by itself at midnight, which must not change a form under the person typing.
+ */
+const FollowsClock = createContext<ReadonlySet<string>>(new Set());
+
 export interface ParamScope {
+  /** Ids (RFC 0013 item 3) whose value is a relative default, here or in a view around this one. */
+  readonly derived: ReadonlySet<string>;
   readonly resolved: ResolvedParams;
   /**
    * What the views this one embeds or opens are given: the host's object with this view's resolved values over
@@ -43,6 +52,9 @@ export function useParamScope(view: ParamsHolder & { readonly id: string }, para
     resolved = last.current.ready;
   }
   const pass = useContentStable(resolved.status === "ready" && resolved !== NO_PARAMS ? { ...given, ...Object.fromEntries(resolved.values) } : given);
+  const outer = useContext(FollowsClock);
+  const own = (declared ?? []).filter((p) => (given?.[p.id] === undefined || given[p.id] === "") && (isRelativeDate(p.default) || isRelativeInstant(p.default))).map((p) => p.id);
+  const derived = useContentStable<ReadonlySet<string>>(new Set([...outer, ...own]));
 
   const warned = useRef(new Set<string>());
   useEffect(() => {
@@ -54,7 +66,7 @@ export function useParamScope(view: ParamsHolder & { readonly id: string }, para
     }
   }, [resolved, view.id]);
 
-  return { resolved, pass };
+  return { resolved, pass, derived };
 }
 
 /** The "nothing chosen yet" state: the message the runtime worded from the params' labels. */
@@ -72,14 +84,14 @@ export function ParamsMissingNote({ message }: { readonly message: string }): Re
  * query runs, and an answer still on its way is dropped), and what the person typed into it is still there when
  * the value comes back. A view with no params is drawn as it always was.
  */
-export function ParamsGate({ resolved, children }: { readonly resolved: ResolvedParams; readonly children: (ready: ReadyParams) => ReactNode }): ReactNode {
+export function ParamsGate({ resolved, derived, children }: { readonly resolved: ResolvedParams; readonly derived: ReadonlySet<string>; readonly children: (ready: ReadyParams) => ReactNode }): ReactNode {
   const last = useRef<ReadyParams | undefined>(undefined);
   if (resolved.status === "ready") last.current = resolved;
   if (resolved === NO_PARAMS) return children(resolved);
   return (
-    <>
+    <FollowsClock.Provider value={derived}>
       {resolved.status === "missing" && <ParamsMissingNote message={resolved.message} />}
       {last.current !== undefined && <Activity mode={resolved.status === "ready" ? "visible" : "hidden"}>{children(last.current)}</Activity>}
-    </>
+    </FollowsClock.Provider>
   );
 }

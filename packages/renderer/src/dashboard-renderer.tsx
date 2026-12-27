@@ -147,8 +147,8 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number | undefined] {
  * dashboard reloads its tables, counts and stats.
  */
 export function DashboardRenderer({ params, ...props }: DashboardRendererProps): ReactNode {
-  const { resolved, pass } = useParamScope(props.dashboard, params, props.now);
-  return <ParamsGate resolved={resolved}>{(ready) => <DashboardBody {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+  const { resolved, pass, derived } = useParamScope(props.dashboard, params, props.now);
+  return <ParamsGate resolved={resolved} derived={derived}>{(ready) => <DashboardBody {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
 }
 
 function DashboardBody({ ready, params, dashboard: dashboardProp, documents: documentsProp, registry, dataSources: dataSourcesProp, stackBelow = DEFAULT_STACK_BELOW, drafts, viewer: viewerProp, formatting, now, initialTab, tab: tabProp, onTabChange, drills: drillsProp, onDrillChange, onOpen, onSaved, onChanged }: DashboardRendererProps & { readonly ready: ReadyParams }): ReactNode {
@@ -217,7 +217,7 @@ function DashboardBody({ ready, params, dashboard: dashboardProp, documents: doc
       ) : null;
     }
     if (view.kind === "form") {
-      return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
+      return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} {...(now ? { now } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
     }
     if (view.kind === "table") {
       return <TableRenderer {...(onOpen ? { onOpen } : {})} entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
@@ -275,8 +275,8 @@ function DashboardBody({ ready, params, dashboard: dashboardProp, documents: doc
 
 /** A count, stat or series reads its table's filter, whose params are the table's own. */
 function WidgetParams({ view, params, now, children }: { readonly view: TableView; readonly params: ParamValues | undefined; readonly now: Date | undefined; readonly children: (ready: ReadyParams) => ReactNode }): ReactNode {
-  const { resolved } = useParamScope(view, params, now);
-  return <ParamsGate resolved={resolved}>{children}</ParamsGate>;
+  const { resolved, derived } = useParamScope(view, params, now);
+  return <ParamsGate resolved={resolved} derived={derived}>{children}</ParamsGate>;
 }
 
 /** The table's filter and the widget's own (which reads the dashboard's params), as they are sent. */

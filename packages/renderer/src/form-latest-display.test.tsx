@@ -62,11 +62,13 @@ describe("the other side's value in the clash note", () => {
     // Before the label loads (or when it cannot), no raw id is shown.
     const db = createMemoryAdapter();
     const ann = await db.create("person", { name: "Ann Example" }, { entityRevision: 1 });
+    const bo = await db.create("person", { name: "Bo Example" }, { entityRevision: 1 });
     const a = await db.create("job", { title: "T", owner: ann.id }, { entityRevision: 1 });
     const gone = await db.update("job", a.id, { owner: "999" } as never, { entityRevision: 1, baseVersion: a.version });
     expect(gone.values["owner"]).toBe("999");
     render(<FormRenderer entity={entity} view={form} registry={mockRegistry} dataSources={new Map([["default", db]])} entities={new Map([["person", person]])} record={a} />);
-    fireEvent.change(screen.getByTestId("input-owner"), { target: { value: ann.id } });
+    await within(screen.getByTestId("input-owner")).findByRole("option", { name: "Bo Example" });
+    fireEvent.change(screen.getByTestId("input-owner"), { target: { value: bo.id } });
     fireEvent.change(screen.getByTestId("input-title"), { target: { value: "T2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByRole("alert");
@@ -81,10 +83,11 @@ describe("the other side's value in the clash note", () => {
   test("a select shows what its Display shows", async () => {
     expect(await clash("kind", () => "c", () => "b")).toContain("Kind (now b)");
   });
-  test("a boolean reads Yes, not true", async () => {
-    const note = await clash("done", () => false, () => true).catch((e: unknown) => String(e));
-    expect(note).toContain("Done (now Yes)");
-    expect(note).not.toContain("true");
+  test("a boolean reads No, not false", async () => {
+    // Ticked over an unset box while someone else set it to false.
+    const note = await clash("done", () => true, () => false);
+    expect(note).toContain("Done (now No)");
+    expect(note).not.toContain("false");
   });
   test("a date shows the date", async () => {
     expect(await clash("due", () => "2026-03-03", () => "2026-02-02")).toContain("Due (now 2026-02-02)");

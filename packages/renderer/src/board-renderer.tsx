@@ -4,7 +4,8 @@ import { BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupF
 import type { BoardColumnDef, BoardLoad, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { loadFailure } from "./load-state.js";
+import { LoadFailure, failureOf } from "./load-failure.js";
+import type { Failure } from "./load-failure.js";
 import { followsClock, useClock, useRollover } from "./relative.js";
 import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
@@ -89,7 +90,7 @@ export interface BoardRendererProps {
 /** `for`: the params the cards were read for. */
 type CardState = { readonly for: ReadyParams } & (
   | ({ readonly status: "loaded"; readonly read: unknown; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean } & Pick<BoardLoad, "records" | "total" | "truncated">)
-  | { readonly status: "failed"; readonly message: string }
+  | { readonly status: "failed"; readonly failure: Failure }
 );
 
 type TargetState =
@@ -119,8 +120,8 @@ interface Opened {
  * The board stays mounted (hidden), so Back returns to the same grouping.
  */
 export function BoardRenderer({ params, ...props }: BoardRendererProps): ReactNode {
-  const { resolved, pass } = useParamScope(props.view, params, props.now);
-  return <ParamsGate resolved={resolved}>{(ready) => <BoardLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+  const { resolved, pass, derived } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved} derived={derived}>{(ready) => <BoardLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
 }
 
 /** The board and the table opened from it. */
@@ -333,7 +334,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     const since = writes.mark(); // writes answered while this read is out are put into what it brings
     loadBoardCards(adapter, view, { entity, now: clock(), params: ready, ...(zone !== undefined ? { timeZone: zone } : {}) }).then(
       (load: BoardLoad) => current && setCards({ status: "loaded", for: ready, read: load, records: writes.apply(entity.id, since, load.records), total: load.total, truncated: load.truncated }),
-      (error: unknown) => current && setCards({ status: "failed", for: ready, message: failureMessage(error) }),
+      (error: unknown) => current && setCards({ status: "failed", for: ready, failure: failureOf(error) }),
     );
     return () => {
       current = false;
@@ -651,8 +652,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     return (
       <div data-yadad-board-view={view.id} tabIndex={-1}>
         <div data-yadad-board-load-error="">
-          <ErrorSummary errors={[loadFailure(cards.message)]} />
-          <Button label="Retry" type="button" variant="secondary" disabled={false} onPress={() => setReloads((n) => n + 1)} />
+          <LoadFailure registry={registry} failure={cards.failure} always onRetry={() => setReloads((n) => n + 1)} />
         </div>
       </div>
     );

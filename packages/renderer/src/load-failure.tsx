@@ -18,12 +18,12 @@ export const failureOf = (error: unknown): Failure => ({
  * A read that failed. When the server could not be reached (RFC 0013 item 13) it offers to read again:
  * the connection comes back without anything else changing, and reloading the page would lose typed text.
  */
-export function LoadFailure({ registry, failure, onRetry }: { readonly registry: Registry<ReactNode>; readonly failure: Failure; readonly onRetry: () => void }): ReactNode {
+export function LoadFailure({ registry, failure, onRetry, always }: { readonly registry: Registry<ReactNode>; readonly failure: Failure; readonly onRetry: () => void; readonly always?: boolean }): ReactNode {
   const { ErrorSummary, Button } = registry.layout;
-  if (!failure.network) return <ErrorSummary errors={[loadFailure(failure.message)]} />;
+  if (!failure.network && always !== true) return <ErrorSummary errors={[loadFailure(failure.message)]} />;
   return (
     <>
-      <ErrorSummary errors={[{ ...loadFailure(failure.message, "Retry when you are back online."), code: "network" }]} />
+      <ErrorSummary errors={[failure.network ? { ...loadFailure(failure.message, "Retry when you are back online."), code: "network" } : loadFailure(failure.message)]} />
       <Button label="Retry" type="button" variant="secondary" disabled={false} onPress={onRetry} />
     </>
   );
