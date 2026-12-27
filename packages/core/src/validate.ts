@@ -8,7 +8,7 @@
 import { CONDITION_OPS, MAX_PERIOD_OFFSETS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, PERIOD_UNITS, RELATIVE_DATE_OPS, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant } from "./condition.js";
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, PROTOCOL_LIMIT_MAX, TABLE_EMPTY_TEXT_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
-import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
+import { TABLE_GROUP_FIELD_TYPES, ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
 import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, InitialValue, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction, NumberField } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
 import { jsonPointer } from "./errors.js";
@@ -519,7 +519,7 @@ function checkEditFormKeys(errors: Errors, doc: JsonObject): void {
 }
 
 function validateTable(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen", "params", "emptyText"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen", "params", "emptyText", "groupBy"]);
   checkParams(errors, doc);
   checkEditFormKeys(errors, doc);
   checkSortableFlag(errors, doc, []);
@@ -588,6 +588,7 @@ function validateTable(errors: Errors, doc: JsonObject): void {
 
   checkSort(errors, doc, "a table's sort");
   checkSortAgainstSortable(errors, doc, columns);
+  checkTableGroupBy(errors, doc);
 
   const emptyText = doc["emptyText"];
   if (emptyText !== undefined) {
@@ -1433,6 +1434,37 @@ function checkNonEmptyString(errors: Errors, obj: JsonObject, path: Path, key: s
   }
 }
 
+const TABLE_GROUP_BY_HINT = 'Use { "field": "<field id>" }, with "orderBy": "<field id>" and "dir": "asc" | "desc" as needed.';
+
+/** A table's `groupBy` (RFC 0013 item 5) on its own: its shape, and what it cannot stand beside. Field types are checked in the set pass. */
+function checkTableGroupBy(errors: Errors, doc: JsonObject): void {
+  const groupBy = doc["groupBy"];
+  if (groupBy === undefined) return;
+  if (!isObject(groupBy)) {
+    errors.add(["groupBy"], "type", "A table's groupBy must be a JSON object.", TABLE_GROUP_BY_HINT);
+    return;
+  }
+  checkKeys(errors, groupBy, ["groupBy"], ["field"], ["orderBy", "dir"]);
+  checkId(errors, groupBy, ["groupBy"], "field");
+  checkId(errors, groupBy, ["groupBy"], "orderBy");
+  const dir = groupBy["dir"];
+  if (dir !== undefined && dir !== "asc" && dir !== "desc") {
+    errors.add(["groupBy", "dir"], "invalid-value", `Unknown group direction ${JSON.stringify(dir)}.`, 'Use "asc" or "desc".');
+  }
+  if (doc["sortable"] === false) {
+    errors.add(["groupBy"], "invalid-value", 'A table with "sortable": false cannot group: the server then has one order and cannot promise that groups are together.', 'Remove "groupBy", or remove "sortable": false.');
+    return;
+  }
+  const sort = doc["sort"];
+  if (!Array.isArray(sort)) return;
+  sort.forEach((key, i) => {
+    if (!isObject(key) || typeof key["field"] !== "string") return;
+    if (key["field"] === groupBy["field"] || key["field"] === groupBy["orderBy"]) {
+      errors.add(["sort", i, "field"], "invalid-value", `The sort names "${key["field"]}", which "groupBy" already sorts by.`, 'Remove this sort key; "groupBy.dir" sets the direction of the groups. "sort" orders the rows inside a group.');
+    }
+  });
+}
+
 /** `sortable` (RFC 0010 item 6) accepts only `false`; `true` is the default and so is refused. */
 function checkSortableFlag(errors: Errors, obj: JsonObject, path: Path): void {
   const v = obj["sortable"];
@@ -1938,6 +1970,7 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
     checkNotReference(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key");
     checkNotTags(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key");
   });
+  if (view.kind === "table") checkTableGroupFields(errors, view, entity, checkField);
   if (view.kind === "table" && view.addForm !== undefined) checkFormTarget(errors, view, entity, idx, "addForm");
   if (view.kind === "table" && view.editForm !== undefined) checkFormTarget(errors, view, entity, idx, "editForm");
   if (view.kind === "table") {
@@ -2689,6 +2722,27 @@ function checkReferenceFields(errors: DocumentError[], entity: EntityDocument, i
 }
 
 const isLabelField = (f: Field): boolean => f.type === "text" || f.type === "select";
+
+/** A table's `groupBy` against its entity (RFC 0013 item 5): a field a heading can show, and groups that can be sorted. */
+function checkTableGroupFields(errors: DocumentError[], view: TableView, entity: EntityDocument, checkField: (id: string, path: Path) => void): void {
+  const groupBy = view.groupBy;
+  if (groupBy === undefined) return;
+  checkField(groupBy.field, ["groupBy", "field"]);
+  const field = entity.fields.find((f) => f.id === groupBy.field);
+  const groupable: readonly string[] = TABLE_GROUP_FIELD_TYPES;
+  if (field !== undefined && !groupable.includes(field.type)) {
+    const allowed = entity.fields.filter((f) => groupable.includes(f.type)).map((f) => f.id);
+    errors.push({ path: jsonPointer(["groupBy", "field"]), code: "invalid-value", message: `A table cannot group by the ${field.type} field "${field.id}".`, hint: `Group by a ${TABLE_GROUP_FIELD_TYPES.join(", ")} field${allowed.length > 0 ? `: ${allowed.join(", ")}` : ""}.`, document: view.id, allowed });
+  }
+  const orderBy = groupBy.orderBy;
+  if (orderBy !== undefined) {
+    checkField(orderBy, ["groupBy", "orderBy"]);
+    checkNotReference(errors, view.id, entity, orderBy, ["groupBy", "orderBy"], "sort key");
+    checkNotTags(errors, view.id, entity, orderBy, ["groupBy", "orderBy"], "sort key");
+  } else if (field?.type === "reference") {
+    errors.push({ path: jsonPointer(["groupBy"]), code: "required", message: `Grouping by the reference field "${field.id}" needs an "orderBy".`, hint: 'A record id says nothing about order: name the field that orders the groups, e.g. "orderBy": "<a number or text field>".', document: view.id });
+  }
+}
 
 /** Reference fields cannot be sort keys (RFC 0011 item 3 lets them be quick filters). */
 function checkNotReference(errors: DocumentError[], document: string, entity: EntityDocument, fieldId: string, path: Path, what: string): void {

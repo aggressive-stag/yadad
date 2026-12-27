@@ -459,6 +459,25 @@ export interface SortSpec {
   readonly dir: "asc" | "desc";
 }
 
+/** The field types a table can put under headings (RFC 0013 item 5). */
+export const TABLE_GROUP_FIELD_TYPES = ["text", "select", "boolean", "date", "number", "reference"] as const;
+
+/**
+ * Rows under headings (RFC 0013 item 5). The rows stay one paged query, sorted by `orderBy`, then `field`,
+ * then the viewer's or the document's sort, and a heading is drawn where the value of `field` changes.
+ */
+export interface TableGroupBy {
+  /** The field whose value is the heading: a text, select, boolean, date, number or reference field. */
+  readonly field: string;
+  /**
+   * What the groups are sorted by; `field` itself when left out. Required for a reference. It should hold one
+   * value per group, else a group comes in several parts. Not a reference or tags field.
+   */
+  readonly orderBy?: string;
+  /** The direction of the groups. Defaults to ascending. */
+  readonly dir?: "asc" | "desc";
+}
+
 /** Records of one entity as rows; columns reference entity fields by id. */
 export interface TableView {
   readonly kind: "table";
@@ -473,6 +492,8 @@ export interface TableView {
   /** Values chosen while the app runs (RFC 0013 item 1): at most PARAMS_MAX, each id once. The renderer reads these ids from its `params` prop. */
   readonly params?: readonly ParamDeclaration[];
   readonly columns: readonly TableColumn[];
+  /** Rows under headings by one field's value (RFC 0013 item 5). Not with `sortable: false`, and `sort` must not name its `field` or `orderBy`. */
+  readonly groupBy?: TableGroupBy;
   /** Initial sort; viewers can change it. First entry sorts first. */
   readonly sort?: readonly SortSpec[];
   /** `false` makes every column unsortable, for a list the server only serves in one order (RFC 0010 item 6). Only `false` is accepted. A declared `sort` is then an error. */

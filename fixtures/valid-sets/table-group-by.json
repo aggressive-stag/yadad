@@ -1,0 +1,185 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "entry",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title",
+        "required": true
+      },
+      {
+        "id": "kind",
+        "type": "select",
+        "label": "Kind",
+        "options": {
+          "source": "static",
+          "values": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      {
+        "id": "day",
+        "type": "date",
+        "label": "Day"
+      },
+      {
+        "id": "points",
+        "type": "number",
+        "label": "Points"
+      },
+      {
+        "id": "done",
+        "type": "boolean",
+        "label": "Done"
+      },
+      {
+        "id": "topic",
+        "type": "reference",
+        "label": "Topic",
+        "entity": "topic",
+        "display": "name"
+      },
+      {
+        "id": "topic_order",
+        "type": "number",
+        "label": "Topic order"
+      },
+      {
+        "id": "done_at",
+        "type": "datetime",
+        "label": "Done at"
+      },
+      {
+        "id": "labels",
+        "type": "tags",
+        "label": "Labels"
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "topic",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "by_topic",
+    "entity": "entry",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "groupBy": {
+      "field": "topic",
+      "orderBy": "topic_order"
+    },
+    "sort": [
+      {
+        "field": "title",
+        "dir": "asc"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "by_day",
+    "entity": "entry",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "groupBy": {
+      "field": "day",
+      "dir": "desc"
+    }
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "by_kind",
+    "entity": "entry",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "groupBy": {
+      "field": "kind"
+    }
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "by_done",
+    "entity": "entry",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "groupBy": {
+      "field": "done"
+    }
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "by_points",
+    "entity": "entry",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "groupBy": {
+      "field": "points",
+      "dir": "asc"
+    }
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "by_title",
+    "entity": "entry",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "groupBy": {
+      "field": "title",
+      "orderBy": "title"
+    }
+  }
+]

@@ -267,6 +267,18 @@ export interface TableRow<N> {
   readonly actions?: readonly RecordActionItem[];
 }
 
+/** A run of rows under one heading (RFC 0013 item 5). It runs to the next group's `firstRow`, or to the last row. */
+export interface TableRowGroup<N> {
+  /** Unique in this table. */
+  readonly id: string;
+  /** The group's value, drawn as the same value is in a cell; "None" for no value. */
+  readonly heading: N;
+  /** Index into `rows` of the group's first row. */
+  readonly firstRow: number;
+  /** The row before this page has the same value, so the heading is shown as "(continued)". Only the first group can be. */
+  readonly continued: boolean;
+}
+
 export interface TableProps<N> {
   /** Accessible name for the table. */
   readonly caption: string;
@@ -274,6 +286,12 @@ export interface TableProps<N> {
   readonly rows: readonly TableRow<N>[];
   /** Called with a sortable column's id when the viewer asks to sort by it. */
   readonly onSort: (columnId: string) => void;
+  /**
+   * Set on a table that groups (RFC 0013 item 5), when it has rows: in order, covering every row. The component
+   * draws each group as its own `tbody`, headed by a `th scope="rowgroup"` with the heading and, when
+   * `continued`, "(continued)". A component that ignores it shows a flat table without the headings.
+   */
+  readonly groups?: readonly TableRowGroup<N>[];
   /** Shown instead of rows when there are none. */
   readonly empty: N;
   /** The header text of the actions column, shown only when some row has actions (RFC 0007). */

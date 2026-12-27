@@ -145,6 +145,14 @@ const expected: Record<string, Picked[]> = {
     { path: "/tabs/0/items/0/measure/field", code: "invalid-value", document: "board", allowed: ["qty"] },
     { path: "/tabs/0/items/1/measure/field", code: "unknown-reference", document: "board", allowed: ["name", "qty", "day", "mood"] },
   ],
+  "table-group-by-reference-without-order.json": [{ path: "/groupBy", code: "required", document: "grouped" }],
+  "table-group-by-datetime.json": [{ path: "/groupBy/field", code: "invalid-value", document: "grouped", allowed: ["title", "kind", "day", "points", "done", "topic", "topic_order"] }],
+  "table-group-by-tags.json": [{ path: "/groupBy/field", code: "invalid-value", document: "grouped", allowed: ["title", "kind", "day", "points", "done", "topic", "topic_order"] }],
+  "table-group-by-unknown-field.json": [{ path: "/groupBy/field", code: "unknown-reference", document: "grouped", allowed: ["title", "kind", "day", "points", "done", "topic", "topic_order", "done_at", "labels"] }, { path: "/groupBy/orderBy", code: "unknown-reference", document: "grouped", allowed: ["title", "kind", "day", "points", "done", "topic", "topic_order", "done_at", "labels"] }],
+  "table-group-by-order-by-reference.json": [{ path: "/groupBy/orderBy", code: "invalid-value", document: "grouped" }],
+  "table-group-by-sort-repeats.json": [{ path: "/sort/0/field", code: "invalid-value", document: "grouped" }],
+  "table-group-by-unsortable.json": [{ path: "/groupBy", code: "invalid-value", document: "grouped" }],
+  "table-group-by-shape.json": [{ path: "/groupBy/counts", code: "unknown-property", document: "grouped" }, { path: "/groupBy/dir", code: "invalid-value", document: "grouped" }],
   "start-of-on-text-field.json": [{ path: "/filter/value", code: "invalid-value", document: "thing_table" }],
   "start-of-bad-unit.json": [{ path: "/filter/value/startOf", code: "invalid-value", document: "thing_table", allowed: ["day", "week", "month", "year"] }, { path: "/filter/value/offset", code: "type", document: "thing_table" }],
   "start-of-in-list.json": [{ path: "/filter/values/0", code: "type", document: "thing_table" }],
@@ -589,6 +597,7 @@ const validSetDir = new URL("../../fixtures/valid-sets/", import.meta.url);
 /** The exact warnings (and no errors) each whole-set valid fixture must yield. */
 const expectedSetWarnings: Record<string, { path: string; code: string; document: string | undefined }[]> = {
   "movable-checklist.json": [],
+  "table-group-by.json": [],
   "off-palette-colour.json": [{ path: "/fields/0/options/values/1/color", code: "empty", document: "thing" }],
   "review.json": [],
   // A version-8 document with an off-palette colour stays valid; the colour only warns (card 48g).
