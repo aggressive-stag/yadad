@@ -321,6 +321,8 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 ### 6. Moving a checklist row
 
+**Implemented** in core 0.26.0, runtime, renderer, editor and testing (card 110m). The bullets below say what was built; "Decided while building" says where it goes beyond the first text.
+
 **Source.** The task app: move a step up or down.
 
 **Problem.** `orderField` sorts a checklist and nothing writes it. New rows are created without an order value, so they sort last only because empties do.
@@ -354,6 +356,16 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 - With `movable`, a new row is created with the highest order plus one.
 - **On a conflict nothing was written.** The list reloads and says so: "This list was changed elsewhere, so nothing was moved."
 - The buttons are not drawn for a row whose `can.fields` refuses the order field, or on a list cut off at 500 rows.
+
+**Decided while building.**
+
+- The field must not have a `max`, a `min` above 1 or a `step` that skips a whole number. "Appears twice" covers an id twice in `update`, or in `update` and `delete`; two deletes of one id are left as they were.
+- The moved row and the row it passes are always part of the write, the one whose value already fits with empty `values`, so a change or a delete of either is a conflict and not a half-true move. A passed row the viewer may not write is left out when its value does not change.
+- A server that does not know `update` can also answer `404` (no `_batch`) or `405`. The HTTP adapter reads a `404` that names no item as "cannot update", and protocol backends name the item (`/update/<index>/id`) for a record that is gone.
+- The list is read again after every move, saved or not: it brings what others did, and new versions where records share one. Nothing is shown as moved before the answer, and no second move starts before the read.
+- No answer at all is not a refusal: the message says the move may not have been saved.
+- A new row gets no position while some row has none, since "highest plus one" would put it above the empty ones.
+- A backend may take only some of create, delete and update in `_batch`, and refuses the others with a `403`.
 
 **State grid.** None new; the checks add a refused move. **Components.** None; the checklist uses the registry's buttons. **Host code.** None yet; without this the task app keeps its hand-written step list. **Size.** One card, about eight commits.
 
