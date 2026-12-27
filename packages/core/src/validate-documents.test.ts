@@ -629,6 +629,22 @@ describe("RFC 0009 — set-level refs (fieldEqFact, subRecords)", () => {
     expect(validateDocuments([tasks, step, lists, formOf([checklistSection()])]).ok).toBe(true);
   });
 
+  test("movable needs an order field that takes every whole number from 1 (RFC 0013 item 6)", () => {
+    const withPos = (pos: Record<string, unknown>) => ({ ...step, fields: step.fields.map((f) => (f.id === "pos" ? { ...f, ...pos } : f)) });
+    const errorsFor = (pos: Record<string, unknown>, sub: Record<string, unknown> = { orderField: "pos", movable: true }) => {
+      const result = validateDocuments([tasks, withPos(pos), lists, formOf([checklistSection(sub)])]);
+      return result.ok ? [] : result.errors.map((e) => e.path);
+    };
+    for (const fine of [{}, { min: 0 }, { min: 1, step: 1 }, { min: 0, step: 0.5 }, { step: 1 }, { required: true }]) expect(errorsFor(fine)).toEqual([]);
+    for (const bad of [{ readOnly: true }, { max: 100 }, { min: 2 }, { step: 2 }, { min: 0.5, step: 1 }, { step: 0.3 }]) {
+      expect(errorsFor(bad), JSON.stringify(bad)).toEqual(["/sections/0/subRecords/orderField"]);
+    }
+    expect(errorsFor({}, { movable: true })).toEqual(["/sections/0/subRecords/movable"]);
+    expect(errorsFor({}, { orderField: "pos", movable: "yes" })).toEqual(["/sections/0/subRecords/movable"]);
+    // Without movable the order field is only sorted by, as before.
+    for (const movable of [{ orderField: "pos" }, { orderField: "pos", movable: false }]) expect(errorsFor({ max: 100, readOnly: true }, movable)).toEqual([]);
+  });
+
   test("an unknown fact, an unknown field, a bad via, a bad titleField/doneField and an unknown sub-entity are all reported on the form", () => {
     expect(problems([tasks, step, lists, formOf([{ id: "main", items: [{ field: "title", visibleWhen: { op: "fieldEqFact", field: "title", fact: "ghost" } }] }])])).toEqual([
       { path: "/sections/0/items/0/visibleWhen/fact", code: "unknown-reference", document: "task_form", allowed: [] },

@@ -1,0 +1,76 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 9,
+    "id": "task",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title"
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 9,
+    "id": "step",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "task",
+        "type": "reference",
+        "label": "Task",
+        "entity": "task"
+      },
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Step"
+      },
+      {
+        "id": "done",
+        "type": "boolean",
+        "label": "Done"
+      },
+      {
+        "id": "position",
+        "type": "number",
+        "label": "Position",
+        "min": 1,
+        "step": 1,
+        "readOnly": true
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 9,
+    "id": "task_form",
+    "entity": "task",
+    "revision": 1,
+    "dataSource": "default",
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "title"
+          }
+        ]
+      },
+      {
+        "id": "steps",
+        "subRecords": {
+          "entity": "step",
+          "via": "task",
+          "titleField": "title",
+          "doneField": "done",
+          "orderField": "position",
+          "movable": true
+        }
+      }
+    ]
+  }
+]

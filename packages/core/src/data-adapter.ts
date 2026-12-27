@@ -109,17 +109,28 @@ export interface WriteMeta {
   readonly baseVersion?: string;
 }
 
-/** One atomic step: create many and delete many, all or nothing. */
+/** One atomic step: delete, update and create many, all or nothing. */
 export interface BatchOperations {
   /** New records, in order. */
   readonly create?: readonly RecordValues[];
   /** Existing records to remove, in order. `baseVersion` is optional per item. */
   readonly delete?: readonly { readonly id: string; readonly baseVersion?: string }[];
+  /**
+   * Existing records to change (RFC 0013 item 6). `values` is a partial patch, as for `update`; an empty one
+   * only checks the version. `baseVersion` is required, and every one is compared with the records as they
+   * were before the batch. An id appears once, and not also in `delete`.
+   */
+  readonly update?: readonly { readonly id: string; readonly values: RecordValues; readonly baseVersion: string }[];
 }
 
 export interface BatchResult {
   readonly created: readonly DataRecord[];
   readonly deleted: readonly string[];
+  /**
+   * The records after their update. A backend that does not know `update` leaves this out, so a caller that
+   * sent updates must find exactly their ids here before it takes the batch as done (`submitMove` does).
+   */
+  readonly updated?: readonly DataRecord[];
 }
 
 /** The category of a failed record operation, mirroring docs/records-protocol.md. `network` is the client's own: no server sends it. */
@@ -216,7 +227,7 @@ export interface DataAdapter {
    */
   update(entity: string, id: string, patch: RecordValues, meta: WriteMeta): Promise<DataRecord>;
   delete(entity: string, id: string, meta?: WriteMeta): Promise<void>;
-  /** Create and delete many in one atomic step; if any item fails, nothing is written. */
+  /** Delete, update and create many in one atomic step; if any item fails, nothing is written. */
   batch(entity: string, ops: BatchOperations, meta: WriteMeta): Promise<BatchResult>;
   /**
    * Runs a declared action on a record (RFC 0007). Optional until the next

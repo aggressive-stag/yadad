@@ -494,6 +494,9 @@ const expected: Record<string, Picked[]> = {
   "initial-unknown-field.json": [{ "path": "/initial/0/field", "code": "unknown-reference", "document": "new_task", "allowed": ["title", "list", "points", "status", "due", "at", "slot", "labels", "confirmed", "created"] }],
   "initial-unknown-key.json": [{ "path": "/initial/0/when", "code": "unknown-property", "document": "new_task" }],
   "initial-wrong-type.json": [{ "path": "/initial/0/value", "code": "invalid-value", "document": "new_task" }],
+  "movable-order-field-with-max.json": [{ "path": "/sections/1/subRecords/orderField", "code": "unknown-reference", "document": "task_form", "allowed": [] }],
+  "movable-read-only-order-field.json": [{ "path": "/sections/1/subRecords/orderField", "code": "unknown-reference", "document": "task_form", "allowed": [] }],
+  "movable-without-order-field.json": [{ "path": "/sections/1/subRecords/movable", "code": "required", "document": "task_form" }],
   "params-add-form-missing-param.json": [{ path: "/addForm", code: "invalid-value", document: "sets" }],
   "params-anchor-not-a-ref.json": [{ path: "/anchor", code: "type", document: "cal" }],
   "params-anchor-not-date.json": [{ path: "/anchor/param", code: "invalid-value", document: "cal" }],
@@ -546,6 +549,7 @@ const validSetDir = new URL("../../fixtures/valid-sets/", import.meta.url);
 
 /** The exact warnings (and no errors) each whole-set valid fixture must yield. */
 const expectedSetWarnings: Record<string, { path: string; code: string; document: string | undefined }[]> = {
+  "movable-checklist.json": [],
   "off-palette-colour.json": [{ path: "/fields/0/options/values/1/color", code: "empty", document: "thing" }],
   "review.json": [],
   // A version-8 document with an off-palette colour stays valid; the colour only warns (card 48g).

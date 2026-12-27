@@ -255,6 +255,11 @@ export interface SubRecordSection {
   readonly doneField: string;
   /** Id of a number field on `entity`: ascending order of the rows. Optional. */
   readonly orderField?: string;
+  /**
+   * Each row gets Move up and Move down (RFC 0013 item 6). Needs `orderField`, which must not be `readOnly`
+   * and must accept every whole number from 1. A move is one `batch` of updates.
+   */
+  readonly movable?: boolean;
   /** Label for the add-row control. Defaults to the renderer's "Add <entity title>". */
   readonly addLabel?: string;
 }

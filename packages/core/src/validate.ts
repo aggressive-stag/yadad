@@ -9,7 +9,7 @@ import { CONDITION_OPS, MAX_PERIOD_OFFSETS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOUR
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, PROTOCOL_LIMIT_MAX, TABLE_EMPTY_TEXT_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
 import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
-import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, InitialValue, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction } from "./document.js";
+import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, InitialValue, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction, NumberField } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
 import { jsonPointer } from "./errors.js";
 import type { DocumentError, ErrorCode } from "./errors.js";
@@ -2677,12 +2677,16 @@ function checkSubRecordSection(errors: Errors, value: unknown, path: Path): void
     errors.add(path, "type", '"subRecords" must be a JSON object.', 'Use { "entity", "via", "titleField", "doneField", "orderField?", "addLabel?" } (RFC 0009 item 3).');
     return;
   }
-  checkKeys(errors, value, path, ["entity", "via", "titleField", "doneField"], ["orderField", "addLabel"]);
+  checkKeys(errors, value, path, ["entity", "via", "titleField", "doneField"], ["orderField", "movable", "addLabel"]);
   checkId(errors, value, path, "entity");
   checkId(errors, value, path, "via");
   checkId(errors, value, path, "titleField");
   checkId(errors, value, path, "doneField");
   checkId(errors, value, path, "orderField");
+  checkBoolean(errors, value, path, "movable");
+  if (value["movable"] === true && value["orderField"] === undefined) {
+    errors.add([...path, "movable"], "required", '"movable" needs an "orderField".', "Name the number field that holds each row's position, or leave movable out.");
+  }
   checkBoundedLabel(errors, value, path, "addLabel");
 }
 
@@ -2881,8 +2885,18 @@ function checkSubRecordRefs(errors: DocumentError[], view: FormView, sub: NonNul
     const order = child.fields.find((f) => f.id === sub.orderField);
     if (!order || order.type !== "number") {
       errors.push(refError(view.id, [...base, "orderField"], `Field "${sub.orderField}" on "${child.id}" is not a number field.`, "Ordering needs a number field, or omit orderField.", child.fields.filter((f) => f.type === "number").map((f) => f.id)));
+    } else if (sub.movable === true && !takesPositions(order)) {
+      errors.push(refError(view.id, [...base, "orderField"], `Field "${sub.orderField}" on "${child.id}" cannot hold a row's position, so the rows cannot be moved.`, "A movable list writes 1, 2, 3 and on: the field must not be readOnly, have no max, a min of 1 or less, and no step that skips a whole number.", child.fields.filter((f) => f.type === "number" && takesPositions(f)).map((f) => f.id)));
     }
   }
+}
+
+/** Whether a number field accepts every whole number from 1, which a movable checklist writes into it. */
+function takesPositions(field: NumberField): boolean {
+  const { readOnly, min, max, step } = field;
+  const whole = (n: number): boolean => Math.abs(n - Math.round(n)) < 1e-9;
+  if (readOnly === true || max !== undefined || (min !== undefined && min > 1)) return false;
+  return step === undefined || (whole(1 / step) && whole((1 - (min ?? 0)) / step));
 }
 
 /** Calls `check` for every field a condition references, with its JSON Pointer. */
