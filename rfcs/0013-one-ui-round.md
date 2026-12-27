@@ -507,6 +507,8 @@ The suite needs answers the protocol document does not give. These are the propo
 
 **Engine.** None. **Host code.** One vendored file of about 38 kB in each of the three. **Size.** One components card.
 
+**Implemented** in `@yadad/components` 0.52.0: `@yadad/components/layout-probe` (`auditLayout`, `splitFindings`, `PROBE_PARTS`) and `dist/probe/layout-probe.script.js`. Settled while building it: what the probe cannot find is a `V0` finding (no rendered yadad part, unless `allowNoRoots`; a `scope`, a `require` selector or a seed's target that matches nothing), and `V0` cannot be accepted; an unused accept entry is listed in `unused` and is also a `V0` failure, so call `splitFindings` once over a whole run; an entry needs a narrowing field besides its widths, and an unknown field throws; the two text and overlap exemptions of the copies are narrower here (a word broken over two lines and two pinned bars on each other are still findings).
+
 ### 17. How far a stepper button moves
 
 **Source.** The workout log. Its number buttons move a weight by the exercise's own increment, or by 5 lb or 2.5 kg when it has none. Added on 2026-12-27, when the components' new steppers were read against it.
