@@ -59,6 +59,15 @@ describe("draft store", () => {
   });
 });
 
+describe("a draft that holds tags", () => {
+  test("loads again, so typed tags are not lost on a reload", () => {
+    const data = new Map<string, string>();
+    const store = createDraftStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) }, { scope: "u" });
+    store.save("f", undefined, { values: { labels: ["a", "b"], title: "x" }, entityRevision: 1, savedAt: 1 });
+    expect(store.load("f")?.values).toEqual({ labels: ["a", "b"], title: "x" });
+  });
+});
+
 describe("restoreDraft", () => {
   test("drops values of fields the entity no longer has and flags a new revision", () => {
     // invalidFields joined the shape (card 44c): values the schema now rejects

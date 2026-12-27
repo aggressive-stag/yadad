@@ -171,7 +171,7 @@ export function resetDraftWarning(): void {
 }
 
 function isFieldValue(value: unknown): value is FieldValue {
-  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean" || (Array.isArray(value) && value.every((v) => typeof v === "string"));
 }
 
 /** Accepts only the stored shape; anything else reads as "no draft". */
