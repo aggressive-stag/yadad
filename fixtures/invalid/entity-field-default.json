@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "run_log",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title",
+        "default": "x"
+      }
+    ]
+  }
+]

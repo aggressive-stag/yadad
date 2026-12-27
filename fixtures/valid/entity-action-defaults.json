@@ -1,0 +1,89 @@
+{
+  "kind": "entity",
+  "specVersion": 10,
+  "id": "run_log",
+  "revision": 1,
+  "fields": [
+    {
+      "id": "title",
+      "type": "text",
+      "label": "Title"
+    }
+  ],
+  "actions": [
+    {
+      "id": "log",
+      "label": "Log",
+      "input": [
+        {
+          "id": "day",
+          "type": "date",
+          "label": "Day",
+          "default": {
+            "daysFromToday": 0
+          }
+        },
+        {
+          "id": "at",
+          "type": "datetime",
+          "label": "At",
+          "default": {
+            "hoursFromNow": -1
+          }
+        },
+        {
+          "id": "week",
+          "type": "date",
+          "label": "Week",
+          "default": {
+            "startOf": "week"
+          }
+        },
+        {
+          "id": "count",
+          "type": "number",
+          "label": "Count",
+          "max": 5,
+          "default": 3
+        },
+        {
+          "id": "ok",
+          "type": "boolean",
+          "label": "Fine",
+          "default": false
+        }
+      ]
+    },
+    {
+      "id": "note",
+      "label": "Note",
+      "input": [
+        {
+          "id": "how",
+          "type": "select",
+          "label": "How",
+          "options": {
+            "source": "static",
+            "values": [
+              "a",
+              "b"
+            ]
+          },
+          "default": "a"
+        },
+        {
+          "id": "note",
+          "type": "text",
+          "label": "Note",
+          "default": "done"
+        },
+        {
+          "id": "when",
+          "type": "time",
+          "label": "When",
+          "default": "09:30"
+        }
+      ]
+    }
+  ]
+}

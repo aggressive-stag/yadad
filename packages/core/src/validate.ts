@@ -193,11 +193,27 @@ function validateActionInput(errors: Errors, input: unknown, path: Path): void {
     } else if (typeof type === "string" && !isFieldType(type)) {
       errors.add([...fieldPath, "type"], "unknown-field-type", `Unknown field type ${JSON.stringify(type)}.`, `Input field types: ${ACTION_INPUT_FIELD_TYPES.join(", ")}.`, ACTION_INPUT_FIELD_TYPES);
     } else {
-      validateField(errors, field, fieldPath);
+      const { default: given, ...rest } = field;
+      const before = errors.list.length;
+      validateField(errors, rest, fieldPath);
+      // The value is checked against a field that is itself sound.
+      if (given !== undefined && errors.list.length === before) checkActionDefault(errors, rest as unknown as Field, given, [...fieldPath, "default"]);
     }
     if (typeof field["id"] === "string") ids.push({ id: field["id"], path: [...fieldPath, "id"] });
   });
   reportDuplicates(errors, ids, "input field", "an action");
+}
+
+function checkActionDefault(errors: Errors, field: Field, value: unknown, path: Path): void {
+  const shape = 'Give a value the field accepts, { "daysFromToday": 0 }, { "hoursFromNow": 0 } or { "startOf": "week" }, or remove "default".';
+  if (value === null || (typeof value === "string" && value.trim() === "")) errors.add(path, "invalid-value", "An empty default does nothing: an input is empty already.", shape);
+  else if (isParamRef(value)) errors.add(path, "invalid-value", "An action default cannot read a param: actions belong to the entity, which has none.", shape);
+  else if (isRelativeDate(value)) checkRelativeDate(errors, value, path);
+  else if (isRelativeInstant(value)) checkRelativeInstant(errors, value, path);
+  else if (isPeriodStart(value)) checkPeriodStart(errors, value, path);
+  else if (!isScalar(value) || (typeof value === "number" && !Number.isFinite(value))) errors.add(path, "type", "This is not a default.", shape);
+  const problem = errors.list.some((e) => e.path === jsonPointer(path)) ? undefined : initialProblem(field, value as InitialValue, true);
+  if (problem !== undefined) errors.add(path, "invalid-value", `This input can never start with this value: ${problem}.`, shape);
 }
 
 function validateField(errors: Errors, field: JsonObject, path: Path): void {
@@ -288,9 +304,10 @@ const FIELD_KEYS: { readonly [K in FieldType]: { readonly required: readonly str
 };
 
 function validateForm(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat", "params", "initial"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat", "params", "initial", "startFrom"]);
   checkParams(errors, doc);
   checkInitial(errors, doc);
+  checkStartFrom(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
   checkId(errors, doc, [], "entity");
@@ -390,6 +407,32 @@ function checkInitial(errors: Errors, doc: JsonObject): void {
     else if (!isScalar(value) || (typeof value === "number" && !Number.isFinite(value))) errors.add(vpath, "type", "This is not a starting value.", INITIAL_SHAPE);
   });
   reportDuplicates(errors, fields, "starting value for field", "a form (each field once)");
+}
+
+const START_FROM_SHAPE = 'Use { "view": "<table view id>", "fields": ["<field id>"] }.';
+
+/** The shape of a form's `startFrom` (RFC 0013 item 3). The view and the fields are checked in the set pass. */
+function checkStartFrom(errors: Errors, doc: JsonObject): void {
+  const value = doc["startFrom"];
+  if (value === undefined) return;
+  if (!isObject(value)) {
+    errors.add(["startFrom"], "type", '"startFrom" must be a JSON object.', START_FROM_SHAPE);
+    return;
+  }
+  checkKeys(errors, value, ["startFrom"], ["view", "fields"], []);
+  checkId(errors, value, ["startFrom"], "view");
+  const fields: unknown = value["fields"];
+  if (fields === undefined) return;
+  if (!Array.isArray(fields) || fields.length === 0) {
+    errors.add(["startFrom", "fields"], "type", '"fields" must be a non-empty array of field ids.', START_FROM_SHAPE);
+    return;
+  }
+  const ids: { id: string; path: Path }[] = [];
+  fields.forEach((id: unknown, i) => {
+    if (typeof id !== "string" || id === "") errors.add(["startFrom", "fields", i], "type", "A field to copy is named by its id.", START_FROM_SHAPE);
+    else ids.push({ id, path: ["startFrom", "fields", i] });
+  });
+  reportDuplicates(errors, ids, "field to copy", "startFrom (each field once)");
 }
 
 /** The keys that open a record in a form (cards 99, 106, 107), the same on a table, a calendar and a board. */
@@ -1791,6 +1834,7 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
   };
   if (view.kind === "form") {
     checkInitialFields(errors, view, entity, checkField);
+    checkStartFromSet(errors, view, entity, idx);
     view.sections.forEach((section, i) => {
       const sub = section.subRecords;
       if (sub) {
@@ -1844,6 +1888,29 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
  * Each starting value against its field (RFC 0013 item 3): what can never be saved is refused here. A param's
  * type is checked with the other params; a relative date can fall outside a field's limits on some days only.
  */
+/** `startFrom` across a set: a table view over the form's entity, and only writable fields the form shows. */
+function checkStartFromSet(errors: DocumentError[], view: FormView, entity: EntityDocument, idx: SetIndex): void {
+  const from = view.startFrom;
+  if (from === undefined) return;
+  const table = idx.tables.get(from.view);
+  const tables = [...idx.tables.values()].filter((t) => t.entity === view.entity).map((t) => t.id);
+  if (table === undefined) {
+    errors.push(refError(view.id, ["startFrom", "view"], `"startFrom" names "${from.view}", which is not a table view in the set.`, "Name a table view over the form's entity.", tables));
+  } else if (table.entity !== view.entity) {
+    errors.push(refError(view.id, ["startFrom", "view"], `Table "${table.id}" is for entity "${table.entity}", but the form is for "${view.entity}".`, "Name a table view over the form's entity.", tables));
+  }
+  const shown = new Set(view.sections.flatMap((s) => (s.items ?? []).map((i) => i.field)));
+  from.fields.forEach((id, i) => {
+    const path = ["startFrom", "fields", i];
+    if (!entity.fields.some((f) => f.id === id)) {
+      errors.push(refError(view.id, path, `"${entity.id}" has no field "${id}".`, "Name a field of the form's entity.", entity.fields.map((f) => f.id)));
+      return;
+    }
+    checkNotReadOnly(errors, view.id, entity, id, path, "copied into a new record");
+    if (!shown.has(id)) errors.push({ path: jsonPointer(path), code: "invalid-value", message: `"${id}" is not on the form, so it cannot be copied.`, hint: "Add the field to a section, or remove it from startFrom.fields.", document: view.id });
+  });
+}
+
 function checkInitialFields(errors: DocumentError[], view: FormView, entity: EntityDocument, checkField: (fieldId: string, path: Path) => void): void {
   const shown = new Set(view.sections.flatMap((s) => (s.items ?? []).map((i) => i.field)));
   view.initial?.forEach((entry, i) => {
@@ -3132,6 +3199,12 @@ const anyView = (id: string, idx: SetIndex): ViewDocument | undefined =>
   idx.forms.get(id) ?? idx.tables.get(id) ?? idx.calendars.get(id) ?? idx.boards.get(id) ?? idx.dashboards.get(id);
 
 /** The views a view embeds or opens, by id: the places where params pass by id. */
+/** Whether the table a form copies from declares this param, so the form reads it only for new records. */
+function startFromReads(form: FormView, idx: SetIndex, param: string): boolean {
+  const table = form.startFrom === undefined ? undefined : idx.tables.get(form.startFrom.view);
+  return table?.params?.some((p) => p.id === param) === true;
+}
+
 function paramEdges(view: Document, idx: SetIndex): ParamEdge[] {
   const out: ParamEdge[] = [];
   const add = (target: ViewDocument | undefined, path: Path, bound?: ReadonlySet<string>): void => {
@@ -3145,6 +3218,9 @@ function paramEdges(view: Document, idx: SetIndex): ParamEdge[] {
     else add(idx.tables.get(action.open), ["rowAction", "open"]);
   };
   switch (view.kind) {
+    case "form":
+      if (view.startFrom !== undefined) add(idx.tables.get(view.startFrom.view), ["startFrom", "view"]);
+      break;
     case "table":
       if (view.addForm !== undefined) add(idx.forms.get(view.addForm), ["addForm"]);
       if (view.editForm !== undefined) add(idx.forms.get(view.editForm), ["editForm"]);
@@ -3227,7 +3303,7 @@ function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs
         if (bound?.has(inner.id)) continue; // the row fills it; checkRowActionParams checks its type
         const outer = declared.get(inner.id);
         // Starting values are for new records, so an edit form needs nothing only they read.
-        const startingOnly = path[0] === "editForm" && target.kind === "form" && (target.initial ?? []).some((e) => isParamRef(e.value) && e.value.param === inner.id);
+        const startingOnly = path[0] === "editForm" && target.kind === "form" && ((target.initial ?? []).some((e) => isParamRef(e.value) && e.value.param === inner.id) || startFromReads(target, idx, inner.id));
         const required = !startingOnly && inner.optional !== true && inner.default === undefined;
         const orBind = bound ? `bind a field to it ({ "field": "<field>", "param": "${inner.id}" }), ` : "";
         if (!outer) {

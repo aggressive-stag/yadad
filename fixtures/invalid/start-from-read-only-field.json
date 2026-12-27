@@ -1,0 +1,130 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "set",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "exercise",
+        "type": "reference",
+        "label": "Exercise",
+        "entity": "exercise"
+      },
+      {
+        "id": "day",
+        "type": "date",
+        "label": "Day"
+      },
+      {
+        "id": "weight",
+        "type": "number",
+        "label": "Weight",
+        "min": 0
+      },
+      {
+        "id": "reps",
+        "type": "number",
+        "label": "Reps",
+        "step": 1
+      },
+      {
+        "id": "best",
+        "type": "number",
+        "label": "Best",
+        "readOnly": true
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "last_sets",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      }
+    ],
+    "filter": {
+      "op": "eq",
+      "field": "exercise",
+      "value": {
+        "param": "exercise"
+      }
+    },
+    "sort": [
+      {
+        "field": "day",
+        "dir": "desc"
+      }
+    ],
+    "columns": [
+      {
+        "field": "weight"
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "log_set",
+    "entity": "set",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      }
+    ],
+    "initial": [
+      {
+        "field": "exercise",
+        "value": {
+          "param": "exercise"
+        }
+      }
+    ],
+    "startFrom": {
+      "view": "last_sets",
+      "fields": [
+        "best"
+      ]
+    },
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "weight"
+          },
+          {
+            "field": "reps"
+          }
+        ]
+      }
+    ]
+  }
+]

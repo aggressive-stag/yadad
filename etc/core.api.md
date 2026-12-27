@@ -29,7 +29,12 @@ export interface ActionConfirm {
 export type ActionConfirmTone = (typeof ACTION_CONFIRM_TONES)[number];
 
 // @public
-export type ActionInputField = TextField | NumberField | BooleanField | SelectField | DateField | DatetimeField | TimeField;
+export type ActionInputDefault = string | number | boolean | RelativeDate | RelativeInstant | PeriodStart;
+
+// @public
+export type ActionInputField = (TextField | NumberField | BooleanField | SelectField | DateField | DatetimeField | TimeField) & {
+    readonly default?: ActionInputDefault;
+};
 
 // @public (undocumented)
 export type ActionInputFieldType = (typeof ACTION_INPUT_FIELD_TYPES)[number];
@@ -955,6 +960,12 @@ export interface FormSection {
 }
 
 // @public
+export interface FormStartFrom {
+    readonly fields: readonly string[];
+    readonly view: string;
+}
+
+// @public (undocumented)
 export interface FormView {
     readonly dataSource: string;
     // (undocumented)
@@ -972,6 +983,7 @@ export interface FormView {
     readonly sections: readonly FormSection[];
     // (undocumented)
     readonly specVersion: SpecVersion;
+    readonly startFrom?: FormStartFrom;
 }
 
 // @public

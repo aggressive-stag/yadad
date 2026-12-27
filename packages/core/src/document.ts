@@ -184,7 +184,13 @@ export const ACTION_CONFIRM_TONES = ["neutral", "danger"] as const;
 export type ActionConfirmTone = (typeof ACTION_CONFIRM_TONES)[number];
 
 /** A field definition of an action's input: the same properties as the entity field of that type. */
-export type ActionInputField = TextField | NumberField | BooleanField | SelectField | DateField | DatetimeField | TimeField;
+export type ActionInputField = (TextField | NumberField | BooleanField | SelectField | DateField | DatetimeField | TimeField) & {
+  /** What the input holds when the dialog opens (RFC 0013 item 3). It must fit the field. */
+  readonly default?: ActionInputDefault;
+};
+
+/** A fixed value, or one worked out when the dialog opens. No `{ param }`: actions belong to the entity, which has none. */
+export type ActionInputDefault = string | number | boolean | RelativeDate | RelativeInstant | PeriodStart;
 
 /** What the dialog says before an action runs. */
 export interface ActionConfirm {
@@ -366,6 +372,14 @@ export interface FormInitial {
 }
 
 /** Layout only: references entity fields by id. */
+/** Where a new record copies values from (RFC 0013 item 3). */
+export interface FormStartFrom {
+  /** Id of a table view over the form's entity. Its first record, under its own filter, params and sort, is read. */
+  readonly view: string;
+  /** Ids of writable fields the form shows: what is copied. */
+  readonly fields: readonly string[];
+}
+
 export interface FormView {
   readonly kind: "form";
   readonly specVersion: SpecVersion;
@@ -382,6 +396,11 @@ export interface FormView {
    * A field the form does not show is saved with the record all the same.
    */
   readonly initial?: readonly FormInitial[];
+  /**
+   * Copies `fields` from the first record of a table view into a new record (RFC 0013 item 3). Creating only.
+   * `initial` wins for a field that both give a value.
+   */
+  readonly startFrom?: FormStartFrom;
   /**
    * The host renders the field set N times and the write path creates N
    * records atomically via `batch create` (RFC 0009 item 4). The one legal value.
