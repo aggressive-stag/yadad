@@ -132,6 +132,17 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
     throw new HttpError(409, [{ path, code: "conflict", message: `This ${what} was changed since you loaded it.`, hint: "Reload it and try again." }], { current: row ? toRecord(row) : null });
   };
 
+  /** A partial update of a row whose baseVersion is current. An empty patch changes nothing, the version included. */
+  function change(entity: EntityDocument, row: Row, patch: Values, revision: number, prefix: string): Row {
+    if (Object.keys(patch).length === 0) return row;
+    const merged: Values = { ...(JSON.parse(row.vals) as Values), ...patch };
+    for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
+    // A readOnly value is the server's own: what is stored is not the client's to answer for, only what it sent.
+    const theirs = Object.fromEntries(Object.entries(merged).filter(([k]) => k in patch || entity.fields.find((f) => f.id === k)?.readOnly !== true));
+    validate(entity, theirs, prefix);
+    return db.prepare("UPDATE records SET vals = ?, revision = ?, version = version + 1 WHERE rid = ? RETURNING *").get(JSON.stringify(merged), revision, row.rid) as Row;
+  }
+
   function list(entity: EntityDocument, q: URLSearchParams) {
     const int = (name: string, dflt: number, max: number): number => {
       const raw = q.get(name);
@@ -168,16 +179,24 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
     return { items: rows.map(toRecord), total };
   }
 
-  /** `_batch`: deletes, then creates, all or nothing. The error path points into the request body. */
-  function batch(entity: EntityDocument, body: Record<string, unknown>, revision: number): { created: object[]; deleted: string[] } {
-    const items = (key: "create" | "delete"): Record<string, unknown>[] => {
+  /** `_batch`: deletes, then updates, then creates, all or nothing. The error path points into the request body. */
+  function batch(entity: EntityDocument, body: Record<string, unknown>, revision: number): { created: object[]; deleted: string[]; updated: object[] } {
+    const items = (key: "create" | "delete" | "update"): Record<string, unknown>[] => {
       const v = body[key];
       if (v === undefined) return [];
       if (!Array.isArray(v) || v.some((x) => typeof x !== "object" || x === null || Array.isArray(x))) return fail(400, `/${key}`, "type", `${key} must be a list of objects.`, `Send { ${key}: [ ... ] }.`);
       return v as Record<string, unknown>[];
     };
     const deletes = items("delete");
+    const updates = items("update");
     const creates = items("create");
+    // An id is named once by the updates, and not by a delete as well.
+    const named = new Set(deletes.map((d) => d["id"]));
+    for (const [i, u] of updates.entries()) {
+      if (named.has(u["id"])) fail(400, `/update/${i}/id`, "invalid-value", "This record appears twice in the batch.", "Name each record once.");
+      named.add(u["id"]);
+    }
+    const updated: object[] = [];
     const deleted: string[] = [];
     const created: object[] = [];
     db.exec("BEGIN");
@@ -191,6 +210,17 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
         db.prepare("DELETE FROM records WHERE rid = ?").run(row!.rid);
         deleted.push(String(row!.rid));
       }
+      // Each id appears once, so every baseVersion is compared with the row as it was before the batch.
+      for (const [i, u] of updates.entries()) {
+        const row = typeof u["id"] === "string" ? getRow(entity.id, u["id"]) : undefined;
+        if (!row) fail(404, `/update/${i}/id`, "not-found", `No such ${entity.id}.`, "Reload the list.");
+        const base = u["baseVersion"];
+        if (typeof base !== "string") fail(400, `/update/${i}/baseVersion`, "required", "baseVersion is required on an update.", "Send the version you loaded.");
+        if (base !== String(row!.version)) conflict(row, entity.id, `/update/${i}/baseVersion`);
+        const patch = u["values"];
+        if (typeof patch !== "object" || patch === null || Array.isArray(patch)) fail(400, `/update/${i}/values`, "type", "values must be an object.", "Send { values: { ... } }.");
+        updated.push(toRecord(change(entity, row!, patch as Values, revision, `/update/${i}/values`)));
+      }
       for (const [i, c] of creates.entries()) {
         const raw = c["values"];
         if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail(400, `/create/${i}/values`, "type", "values must be an object.", "Send { values: { ... } }.");
@@ -203,7 +233,7 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
       db.exec("ROLLBACK");
       throw e;
     }
-    return { created, deleted };
+    return { created, deleted, updated };
   }
 
   function handle(method: string, url: URL, body: Record<string, unknown>): { status: number; body?: unknown } {
@@ -238,16 +268,8 @@ export function createRecordsApp(db: DatabaseSync, entities: Map<string, EntityD
       const base = body["baseVersion"];
       if (typeof base !== "string") return fail(400, "/baseVersion", "required", "baseVersion is required on an update.", "Send the version you loaded.");
       if (base !== String(row.version)) return conflict(row, entity.id); // stale wins over invalid values
-      const patch = body["values"] as Values;
-      if (typeof patch === "object" && patch !== null && Object.keys(patch).length === 0) return { status: 200, body: toRecord(row) };
-      const merged: Values = { ...(JSON.parse(row.vals) as Values), ...patch };
-      for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
       values(); // shape check
-      // A readOnly value is the server's own: what is stored is not the client's to answer for, only what it sent.
-      const theirs = Object.fromEntries(Object.entries(merged).filter(([k]) => k in patch || entity.fields.find((f) => f.id === k)?.readOnly !== true));
-      validate(entity, theirs, "/values");
-      const r = db.prepare("UPDATE records SET vals = ?, revision = ?, version = version + 1 WHERE rid = ? RETURNING *").get(JSON.stringify(merged), revision, row.rid) as Row;
-      return { status: 200, body: toRecord(r) };
+      return { status: 200, body: toRecord(change(entity, row, body["values"] as Values, revision, "/values")) };
     }
     if (method === "DELETE") {
       if (!row) return fail(404, "", "not-found", `No such ${entity.id}.`, "Reload the list.");

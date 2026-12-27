@@ -96,6 +96,25 @@ describe("records server", () => {
     for (const m of made) await call("DELETE", `/task/${m.id}`);
   });
 
+  test("_batch updates several records at once, against the versions from before it, or none", async () => {
+    const a = await create("task", { title: "Move a", status: "To do" });
+    const b = await create("task", { title: "Move b", status: "To do" });
+    const item = (r: Rec, values: object, baseVersion = r.version) => ({ id: r.id, values, baseVersion });
+    const stale = await call("POST", "/task/_batch", { entityRevision: 1, update: [item(a, { title: "Moved a" }), item(b, { title: "Moved b" }, "zz")] });
+    assert.deepEqual([stale.status, stale.json.errors[0]!.path, stale.json.current.id], [409, "/update/1/baseVersion", b.id]);
+    const invalid = await call("POST", "/task/_batch", { entityRevision: 1, update: [item(a, { title: "Moved a" }), item(b, { status: "Sleeping" })] });
+    assert.deepEqual([invalid.status, invalid.json.errors[0]!.path], [400, "/update/1/values/status"]);
+    const twice = await call("POST", "/task/_batch", { entityRevision: 1, update: [item(a, {}), item(a, {})] });
+    assert.deepEqual([twice.status, twice.json.errors[0]!.path], [400, "/update/1/id"]);
+    assert.equal((await call("GET", `/task/${a.id}`)).json.values["title"], "Move a");
+    const ok = await call("POST", "/task/_batch", { entityRevision: 1, update: [item(a, { title: "Moved a" }), item(b, {})] });
+    const updated = (ok.json as unknown as { updated: Rec[] }).updated;
+    assert.equal(ok.status, 200);
+    assert.deepEqual(updated.map((r) => r.values["title"]), ["Moved a", "Move b"]);
+    assert.notEqual(updated[0]!.version, a.version);
+    assert.equal(updated[1]!.version, b.version);
+  });
+
   test("_batch deletes then creates, all or nothing, with the path of the failing item", async () => {
     const keep = await create("task", { title: "Batch keep", status: "To do" });
     const gone = await create("task", { title: "Batch gone", status: "To do" });

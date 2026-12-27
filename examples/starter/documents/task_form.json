@@ -9,6 +9,6 @@
       { "field": "notes", "requiredWhen": { "op": "eq", "field": "status", "value": "Blocked" } }
     ] },
     { "id": "checklist", "title": "Checklist",
-      "subRecords": { "entity": "subtask", "via": "task", "titleField": "title", "doneField": "done", "orderField": "position", "addLabel": "Add step" } }
+      "subRecords": { "entity": "subtask", "via": "task", "titleField": "title", "doneField": "done", "orderField": "position", "movable": true, "addLabel": "Add step" } }
   ]
 }
