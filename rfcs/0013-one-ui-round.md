@@ -1,0 +1,562 @@
+# RFC 0013: The one-UI round
+
+- Status: Draft
+- Touches: `core` (view `params`, a `{ "param" }` and a `{ "startOf" }` comparison value, `rowAction` targets and `label`, `FormView.initial`/`startFrom`/`record`, `ActionInputField.default`, `TableView.groupBy`/`emptyText`, `SubRecordSection.movable`, `NumberField.format`/`unitFrom`, `BatchOperations.update`, a `network` adapter error code; the validators, `describeContract`), `runtime` (resolving params, formatting and parsing numbers, batch updates, the state grid), `renderer` (one `params` prop, one `onOpen` callback, dashboard save events, form behaviour), `testing` (state checks, a protocol conformance suite), `editor` (the matching editors), `docs/records-protocol.md`, and the components repo (table headings, a text mode for number inputs, a layout probe).
+- No `specVersion` bump. Every contract key here is optional and additive (D52), so each item ships alone.
+
+## Summary
+
+Two consumers, a workout log and a task app, are each replacing a hand-written UI with one built only from yadad documents, keeping everything the old UI does. Each walked its whole UI and listed what yadad cannot express. This RFC takes those gaps, plus the open proposals that bear on them, and recommends a verdict on each. Every claim that yadad cannot do something was checked against `main` at `0be0937` on 2026-12-26; the ones that turned out wrong are listed near the end.
+
+Most of the gaps come from one missing idea: **a value chosen while the app runs** (a day, an exercise, a list, a search text) that several documents follow. Items 1 to 4 are that idea and its three uses:
+
+1. A view declares typed **params**. Its filters, starting values and calendar position read them. The host passes one object.
+2. A row opens **any view**, by handing the host a view id and that view's params.
+3. A new record **starts from** constants, params, or the latest record of a view.
+4. A form edits **the record a param names**.
+
+The rest are smaller and independent: grouped rows (5), moving checklist rows (6), number formats (7), units (8), calendar-tied dates (9), empty text (10), dashboard events (11), focus after an add (12), network errors (13), a protocol conformance suite (14), protocol wording (15) and the layout probe (16).
+
+Nothing here moves authority: the server stays the only one, documents decide what the screen offers, and `can` and conditions only narrow it (RFC 0006). There are no string expressions, no templates, no free-form props and no component names in documents.
+
+### 1. Params: a value chosen while the app runs
+
+**Source.** Both apps and a third consumer, a review UI.
+
+- The workout log has a chosen day and a chosen exercise. The day's sets, the exercise's charts, its records table, its history and the form that logs a set must all follow them. Seventeen of its inventory rows wait on this.
+- The task app has a page per list and a search box in the page header that filters whichever view is open.
+- The review UI opens tables already filtered from a link.
+
+All three get there today by copying a document in host code and writing the value into the copy. The review UI has about 138 lines for it, and the task app plans about 20 more for its list page.
+
+**Problem.** A condition can compare a field with a constant or a relative date, and nothing else. A cloned document does work: `count`, `stat` and `series` read their table's `filter`, so a cloned set narrows charts too. But a clone is invisible to the validator, the editor and the state grid. A table built to show one exercise looks, on paper, like a table of every exercise.
+
+**Options.**
+
+- (a) **Declared params.** A view lists the values it needs. The host passes them by id.
+- (b) **Separate renderer props**: `filterValues` for tables, `initialValues` for forms, `anchor` for calendars, and a map of all three per dashboard item.
+- (c) **Viewer facts.** Add facts such as `day` to the viewer document.
+- (d) Keep cloning, and document the pattern.
+
+| | (a) params | (b) props | (c) facts |
+| --- | --- | --- | --- |
+| Contract keys | one list, one value shape | none | none new, but facts change meaning |
+| Renderer props | one, the same on all five renderers | at least three, plus per-item maps on dashboards | none |
+| Several documents follow one value | same id, checked | the host repeats the value for each | yes |
+| The validator sees that a view needs a value | yes | no | yes |
+| A forgotten value | "Exercise: nothing chosen yet.", no query | silently shows every record | silently uses the default |
+| Open values (a date, a record id, typed text) | yes | yes | no: facts are closed lists of 2 to 8 values so that the grid can list them (D27), and filters refuse them |
+
+**Recommendation.** (a). (b) is less contract, and for one table it would be enough. It loses on the row that matters most: with props, a missing value *widens* what is shown, and nothing can detect it. (c) is the wrong tool: a fact says who is viewing, is a closed list, and is deliberately refused in filters.
+
+RFC 0010 decision 4 said no host-controlled `filterValues` "for now". The new evidence is that three consumers now clone documents for this, and that most of the uses are not quick filters. This item still adds no `filterValues`.
+
+**The contract.**
+
+```json
+{
+  "kind": "table", "specVersion": 10, "id": "exercise_sets", "entity": "set", "revision": 1, "dataSource": "default",
+  "params": [
+    { "id": "exercise", "label": "Exercise", "type": "reference", "entity": "exercise" },
+    { "id": "day", "label": "Day", "type": "date", "default": { "daysFromToday": 0 } },
+    { "id": "search", "label": "Search", "type": "text", "optional": true }
+  ],
+  "columns": [{ "field": "weight" }, { "field": "reps" }],
+  "filter": { "op": "and", "conditions": [
+    { "op": "eq", "field": "exercise", "value": { "param": "exercise" } },
+    { "op": "eq", "field": "date", "value": { "param": "day" } },
+    { "op": "contains", "field": "notes", "value": { "param": "search" } }
+  ] }
+}
+```
+
+- `params` is allowed on all five view kinds. Each has an `id`, a `label` and a `type`: `text`, `number`, `boolean`, `date`, `datetime` or `reference` (with `entity`). A `text` param may also be compared with a select field. `time` and `tags` are left out until someone asks.
+- A param is in one of three states. **Required** is the default. **With a `default`**, it is never missing. **`"optional": true`** means it may be unset. `default` and `optional` together are refused.
+- `{ "param": "<id>" }` is a comparison value beside `{ "daysFromToday" }`. It works in `eq neq gt gte lt lte contains`, in a view's `filter`, in named `filters` and in a widget's `filter`. The runtime replaces it before any query, exactly as it does relative dates, so **no adapter or server ever sees one**.
+- A quick filter's `default` may be `{ "param" }`, or have one in `from` or `to`. The param sets where the filter starts, and the viewer can still change or clear it. This is what a link to a filtered table needs.
+- A calendar may say `"anchor": { "param": "day" }`. It opens on the period holding that day and moves there when the param changes. Previous and Next stay the viewer's and do not write the param.
+
+**The host side.** One prop, the same on every renderer:
+
+```ts
+readonly params?: Readonly<Record<string, string | number | boolean | undefined>>;
+```
+
+A view reads the ids it declares and ignores the rest, so a host can keep one object for the whole page and pass it everywhere. There is no `onParamsChange`, because in this round nothing inside a renderer changes a param. A param control on a dashboard would add it (see "Not in this round").
+
+**Where they are declared.** On each view, not in one document for the whole set. Whether a param is required differs by view, a view stays readable and previewable alone, and the validator already works per view. The cost is that `day` is declared several times. The set check covers the places where declarations meet: when one view embeds or opens another (a dashboard widget, `addForm`, `editForm`, `startFrom`, `rowAction`), **values pass by id**. The outer view must declare every param the inner one requires, with the same type.
+
+**A missing value.**
+
+- *Required and missing:* the view sends no query and shows "Exercise: nothing chosen yet." (the param's `label`). A dashboard shows it once, not per tile.
+- *Optional and unset:* the comparison is dropped. So that dropping only ever has one meaning, an optional param is legal only at the top of a filter or directly inside `and` conditions from the top. Inside `or` or `not` it is an error, because there "drop it" could mean everything or nothing.
+- *Wrong type* (a mangled link): treated as missing, with a console warning. It never reaches a filter.
+- An empty text counts as unset.
+
+**When a value changes.** Tables go back to page 1 and drop their cursor stack, as they do for a quick filter. The viewer's sort and other quick filters stay. A form with unsaved input is covered in item 3.
+
+**The URL.** The host owns it, as it does for `drill` and `tab`. The runtime exports `parseParams(view, text)`, which turns a map of strings into typed values and lists the ones it refused, and `formatParams(values)` for the way back. Where they sit in the address is up to the host.
+
+**Checked statically.** An undeclared param; a type that does not match the field (a reference must have the same target); a param nothing reads (a warning, like an unused viewer fact); an optional param inside `or` or `not`; a required param an outer view does not supply. **Not checkable:** whether the host really passes a value. That is why missing is a visible state.
+
+**State grid.** One axis, `params`, however many a view declares: all given; optional ones unset; a required one missing. One axis keeps the pairwise grid inside its 24 states. `checkViewStates` passes sample values that match its seeded records.
+
+**Editor.** A params panel on each view. The condition builder offers the params of the matching type beside a fixed value.
+
+**Components.** None.
+
+**Host code.** Review UI: about 138 lines. Task app: about 20 (the list page), and it gets its header search back. Workout log: the document-cloning half of its day navigator; the buttons themselves stay in the shell.
+
+**Size.** Two cards: core and runtime, then renderer, testing and editor.
+
+### 2. A row opens any view
+
+**Source.** The workout log: pressing an exercise opens its logging screen for the current day; pressing a calendar entry opens that day. The task app: pressing a list opens its page. Separately, the review UI has 33 lines of CSS that hide the generated "Open … — …" button text and paint its own word, and the workout log reported the same text reading badly.
+
+**Problem.** `rowAction.open` accepts table views only. Hosts listen to `onDrillChange` and reroute it.
+
+**Options.**
+
+- (a) `rowAction` may open any view by filling that view's **params**. The renderer reports the target and the host shows it.
+- (b) The renderer shows forms, dashboards and calendars in place, as it does tables today.
+- (c) `rowAction.route`, a string the host understands.
+- (d) A general `onRowPress(record)` callback.
+
+**Recommendation.** (a). (b) turns the table renderer into a router with a stack of unlike things. (c) puts a name in the document that nothing can check. (d) hides from the document what a press does. In (a) the target is a view id, which the validator can look up, along with every param it needs.
+
+**The contract.**
+
+```json
+"rowAction": { "open": "track", "label": "Log sets", "bind": [{ "field": "exercise", "param": "exercise" }] }
+```
+
+- A binding is `{ field, to }` as today, or `{ field, param }`. One action uses one kind.
+- **`to`**: unchanged. The target is a table, and it opens in place with Back.
+- **`param`**: the target may be any view, and the host shows it. The renderer calls `onOpen?: (target: { view: string; params: ParamValues }) => void`, a new prop on the table, calendar, board and dashboard renderers. `params` holds the bound values plus any param the two views share by id, so `day` carries over without being bound.
+- The pseudo-field `"id"` binds to a reference param on the row's own entity.
+- `mode` is refused with `param` bindings, and these opens do not count towards the drill-chain limit.
+- With no `onOpen`, rows are plain and the console says why. A button that does nothing is worse than none.
+- A row whose bound field is empty has no button if the target param is required.
+- `label` is fixed text, 1 to 40 characters, for both kinds. The accessible name still names the record: `Log sets — Squat`. Without `label` the text is what it is today. Record values inside the label are refused, as they were for `confirm.message`.
+
+This also covers opening one known record: bind `id` to the reference param that a form's `record` reads (item 4).
+
+**Running an action from a row press** is declined. The workout log had it (tap anywhere on a set to tick it) and its own inventory gave it up. A row that writes when touched is easy to trigger by accident, and one-press `recordActions` and `doneField` already cover it with a visible control.
+
+**State grid.** None new. The checks pass an `onOpen` and assert that it receives every param the target requires.
+
+**Components.** None; the row button exists.
+
+**Host code.** Review UI: 33 lines of CSS. Both apps: the `onDrillChange` rerouting they would otherwise write.
+
+**Size.** One card, after item 1.
+
+### 3. What a new record starts with
+
+**Source.** The workout log: the form starts from the last set's weight and reps, and keeps them after a save, so the next set is one press. The task app: a task added on a list's page belongs to that list. The workout log also has an action whose date input should start at today.
+
+**Problem.** A create form always starts empty and returns to empty after a save. An action's inputs do too.
+
+**Options.**
+
+- (a) `initial` on the form: fields and their starting values, which may be constants, relative dates or params.
+- (b) An `initialValues` prop on `FormRenderer`. It does not reach a form inside a table's `addForm` or a dashboard.
+- (c) `default` on the entity's field. The same field needs different values on different screens, and it would raise the question of whether servers must apply it.
+- For keeping values after a save: (d) `"afterSave": "keep"`; or (e) `startFrom`, which copies fields from the first record of a table view.
+
+**Recommendation.** (a) and (e). `startFrom` closes both halves of the workout log's need with one key. The form starts from the last set, and after a save *the record just saved is the last set*, so the values stay. (d) would keep them after a save but leave the first set of the day, and the seeding code in the host.
+
+**The contract.**
+
+```json
+{
+  "kind": "form", "specVersion": 10, "id": "log_set", "entity": "set", "revision": 1, "dataSource": "default",
+  "params": [
+    { "id": "exercise", "label": "Exercise", "type": "reference", "entity": "exercise" },
+    { "id": "day", "label": "Day", "type": "date", "default": { "daysFromToday": 0 } }
+  ],
+  "initial": [
+    { "field": "exercise", "value": { "param": "exercise" } },
+    { "field": "date", "value": { "param": "day" } }
+  ],
+  "startFrom": { "view": "last_sets", "fields": ["weight", "reps"] },
+  "sections": [{ "id": "main", "items": [{ "field": "weight" }, { "field": "reps" }] }]
+}
+```
+
+- Both apply to **creating only**. A form editing a record ignores them.
+- `initial[].value` is a constant, `{ "daysFromToday" }`, `{ "hoursFromNow" }`, `{ "startOf" }` (item 9) or `{ "param" }`, and must fit the field.
+- `initial` may name a field **the form does not show**. It is then saved with the record. That is how a set gets its exercise without a picker.
+- `startFrom.view` is a table view over the same entity. The form reads its first record, using the view's own filter, params and sort, and copies `fields`, all of which the form must show. No record means nothing is copied. A failed read leaves the fields empty and does not block the form.
+- Starting values the person leaves alone are saved like typed ones. After a save the form reads `startFrom` again, and keeps showing the old values until the answer arrives.
+- `initial` wins over `startFrom` for the same field. In a batch composer both apply to every new row.
+- An action's input field gets `default`: a constant or a relative value. Params are not allowed there, because actions belong to the entity and an entity has no params.
+
+**A param that changes while the form has unsaved input.** Two rules, depending on whether the person can see the field:
+
+1. **The field is on the form.** Its starting value is a suggestion. It follows the param, or a late `startFrom` answer, until the person changes the field. After that nothing overwrites it.
+2. **The field is not on the form.** Its value is part of *what the form is about*. If it changed underneath, a weight typed for one exercise would be saved for another. So a change makes it a different form, as handing `FormRenderer` a different `record` does today. The unsaved input is set aside under its old values and returns when the person goes back. With a draft store it goes there. Without one the form keeps it in memory while mounted. Nothing typed is dropped silently, and nothing is saved to the wrong place.
+
+Only a new value from the host counts as a change. A relative value is worked out when the form opens and after each save, so a form left open over midnight does not change under the person typing.
+
+For rule 2 the draft key gains the hidden starting values. A form without hidden starting values keeps today's key, so existing drafts still load.
+
+**State grid.** The `fill` axis gains "started": the form as it opens with its starting values.
+
+**Components.** None.
+
+**Host code.** Workout log: about 30 of the 50 lines in its seeding and copy row. The rest is a button on an empty day, where there is no record for an action to run on; that stays in the host. Task app: the list picker the form would otherwise need. No lines, but one fewer choice for each task added.
+
+**Size.** One card for `initial` and the unsaved-input rules, one for `startFrom` and the action default.
+
+### 4. A form for one known record
+
+**Source.** The workout log: a settings form (one record per person), and one exercise's details on a tab. Any detail page has the same need.
+
+**Problem.** `FormRenderer` edits only a record the host has already loaded, and a dashboard cannot pass one at all. The workout log writes about 25 lines to load a record, handle failure and reload it.
+
+**Options.** (a) `FormView.record: { "param": "<id>" }`, naming a reference param. (b) A `recordId` prop on `FormRenderer`: smaller, but it does not work inside a dashboard. (c) A table with one row and `editForm`: works today, and is a table where there should be a form.
+
+**Recommendation.** (a). It is item 1 used once more.
+
+```json
+"params": [{ "id": "exercise", "label": "Exercise", "type": "reference", "entity": "exercise" }],
+"record": { "param": "exercise" }
+```
+
+- The param must be a reference to the form's own entity. The form loads it with `findOne`, which every adapter has.
+- Required and missing: "Exercise: nothing chosen yet." Optional and unset: the form creates, so one form can serve "new" and "edit".
+- Not found: "This record no longer exists.", with no form.
+- Refused with `"repeat": "batch"`. A `record` prop from the host still wins.
+- For settings, the server serves one record under an id the host knows, and the param's `default` can carry that id.
+
+**State grid.** The `params` axis covers given and missing. `checkViewStates` gains a "record not found" source state.
+
+**Components.** None. **Host code.** Workout log: about 25 lines. **Size.** One small card, after item 1.
+
+### 5. Rows under headings
+
+**Source.** The workout log: a day's sets under each exercise, and an exercise's history under each day. The task app does not need it.
+
+**Problem.** A table is flat. A board groups, but puts groups side by side, and only by select, boolean or reference fields.
+
+**Options.** (a) `groupBy` on a table: rows stay one paged query, sorted so that groups are together, with a heading where the value changes. (b) Load every row and group on the client: headings could show counts, but paging is gone. (c) A list of small tables, one per group: a query per group.
+
+**Recommendation.** (a).
+
+```json
+"groupBy": { "field": "exercise", "orderBy": "exercise_order", "dir": "asc" }
+```
+
+- `field` may be a text, select, boolean, date, number or reference field. Its value is the heading, drawn by the field's own display.
+- `orderBy` (default: `field` itself) is what the groups are sorted by, and `dir` is its direction. The query's sort is `orderBy`, then `field`, then the viewer's or the document's sort. So **column headers sort within groups**.
+- A reference cannot be a sort key, so grouping by one needs an `orderBy`. `field` is then left out of the sort.
+- Refused with `sortable: false`, because the server then has one order and cannot promise that groups are together.
+- Empty values form the last group, headed "None".
+
+**What a heading means across pages.** A heading says "the rows below have this value". It does not say "this is the whole group". When a group runs over a page break, the next page opens with the same heading marked "(continued)". To know that, an offset page reads one extra row before it, which `compare` columns already do, and a cursor page remembers the last value of the page it came from.
+
+For the same reason **headings carry no counts or totals**: a page cannot know them. A server field or a `stat` can.
+
+Headings are drawn from the rows as they arrive. If a server returns groups split apart, the heading appears twice. That is ugly but never false.
+
+**State grid.** A `groups` axis: one group; several; a page that starts with a continued group.
+
+**Components.** Yes. `TableProps` gains `groups?: readonly { id, heading, firstRow, continued }[]`. The table draws one `tbody` per group with a `th scope="rowgroup"`. A components version that ignores the prop shows a flat table **without** the headings, so an app needs the matching components release before it uses the key.
+
+**Host code.** None exists yet; without this the workout log would build both screens by hand. **Size.** One engine card, one components card.
+
+### 6. Moving a checklist row
+
+**Source.** The task app: move a step up or down.
+
+**Problem.** `orderField` sorts a checklist and nothing writes it. New rows are created without an order value, so they sort last only because empties do.
+
+**Options for the write.**
+
+- (a) **Two updates**, swapping the two values. If the second fails, two rows share a value and the order is undefined. It is worse where records share a version, which the protocol allows: the first write makes the second one stale *every time*.
+- (b) **One update**, to a value between the neighbours. One write cannot half-fail, but it needs fractions. The task app stores a whole number, and repeated moves into one gap run out of precision.
+- (c) **`update` in the batch request**, all or nothing like the rest of `_batch`.
+- (d) A server action per move. It works, but each server invents its own.
+
+**Recommendation.** (c). It is the only one with no half-way state, and it is a general hole: `_batch` can create and delete but not update.
+
+**The contract.** `"movable": true` on `subRecords`. It needs `orderField`, which must not be `readOnly` and must accept whole numbers from 1. In the protocol:
+
+```jsonc
+{ "entityRevision": 3, "update": [ { "id": "s1", "values": { "order": 2 }, "baseVersion": "7" },
+                                   { "id": "s2", "values": { "order": 1 }, "baseVersion": "4" } ] }
+// 200 { "created": [], "deleted": [], "updated": [Record, Record] }
+```
+
+- `baseVersion` is required on each update. Every `baseVersion` is compared with the records **as they were before the batch**, so records that share a version do not conflict with each other.
+- The order is deletes, updates, creates. An id that appears twice is a `400`. Error paths are `/update/1/baseVersion` and `/update/1/values/order`.
+- An older server may ignore `update` and answer `200`. So the client requires `updated` to list exactly the ids it sent, and otherwise reports that the server cannot reorder.
+- `DataAdapter.batch` gains optional `update` and `updated`. The built-in adapters implement them.
+
+**On screen.** Each row has Move up and Move down. There is no dragging in this round.
+
+- If the rows have distinct order values, the move exchanges the two. If some are empty or equal, the rows are numbered from 1 and only the changed ones are sent.
+- Focus stays on the button pressed, or goes to the other one at either end. The new position is announced.
+- With `movable`, a new row is created with the highest order plus one.
+- **On a conflict nothing was written.** The list reloads and says so: "This list was changed elsewhere, so nothing was moved."
+- The buttons are not drawn for a row whose `can.fields` refuses the order field, or on a list cut off at 500 rows.
+
+**State grid.** None new; the checks add a refused move. **Components.** None; the checklist uses the registry's buttons. **Host code.** None yet; without this the task app keeps its hand-written step list. **Size.** One card, about eight commits.
+
+### 7. How a number is written
+
+**Source.** The workout log: times as `22:15`, weights as `150.0`, distances as `2.40`. Its server sends extra text fields for display, which cannot be edited.
+
+**Options.** (a) `format` on the number field, formatted and parsed by yadad. (b) A `duration` field type: a new type in every switch, for what is still a number. (c) Server text fields: display only.
+
+**Recommendation.** (a).
+
+```json
+{ "id": "duration_s", "type": "number", "label": "Time", "min": 0, "step": 1, "format": { "duration": "seconds" } }
+{ "id": "weight", "type": "number", "label": "Weight", "step": 0.5, "format": { "decimals": 1 } }
+```
+
+- `format` has exactly one key. `decimals` is 0 to 6. `duration` names the **stored** unit, and `"seconds"` is the only value for now.
+- The stored value and the wire do not change: a number, checked by the same `min`, `max` and `step`.
+- It applies wherever the field is drawn: cells, forms, quick filters, action inputs, and stats and series using `min`, `max`, `sum` or `avg` of the field. Not to counts or products.
+
+**`decimals` is display only.** It never rounds what is stored. An input shows the full stored value, so opening and saving a form cannot change a number.
+
+**`duration`, exactly.** Displayed as `mm:ss`, or `h:mm:ss` from an hour up: `00:05`, `22:15`, `1:02:05`. The parser accepts, after trimming spaces:
+
+| Typed | Meaning |
+| --- | --- |
+| `m:ss`, one or more digits before the colon | minutes and seconds; `90:00` is 5400 |
+| `h:mm:ss`, one or more digits before the first colon | hours, minutes, seconds |
+| nothing | empty |
+| anything else | an error: "Write minutes and seconds, like 1:30." |
+
+- After a colon there are exactly two digits, 00 to 59. `1:5` is refused, because it could be 1:05 or 1:50.
+- **A bare `90` is refused.** Some people mean seconds and some mean minutes, and a silent guess stores a wrong number. The workout log reads it as seconds today, so this is a small loss for its users in exchange for never being wrong.
+- Everything the display prints for a valid value is accepted back and gives the same number. To make that hold, `duration` needs `min` of 0 or more and a whole-number `step`.
+- An average is shown to the nearest second. A stored value that breaks the rules, such as 90.5, is shown as the plain number, not rounded.
+
+**Refused text.** A number input today reports only a number or nothing. For a duration the renderer passes the component `text` and `onText`, does the parsing itself, and keeps refused text on screen with the error under the field. Save is blocked until it is fixed. It must never be read as "empty", which would clear the value.
+
+**Checked statically.** `duration` with `unit` or `unitFrom`, without a `min` of 0 or more, or without a whole-number `step` is refused.
+
+**State grid.** The field axis gains a value at or over an hour for durations, and one with more decimals than shown. **Components.** Yes: when given `onText`, the number input is a plain text box, since `type="number"` cannot hold a colon, and the display shows `text`. An older components version shows the stored number, which is correct but unformatted. **Host code.** Workout log: three server text fields, and its parser and formatters for these fields. **Size.** One engine card, one components card.
+
+### 8. A unit that depends on the viewer or the record
+
+**Source.** The workout log: kilograms or pounds, kilometres or miles, by person, with an override per exercise. It has been on the feedback list since before this round.
+
+**Options.** (a) `unitFrom` on the number field. (b) Two columns, each hidden for half the viewers: works today, doubles every document, and cannot label a stat. (c) yadad converts units: declined, that is the server's job.
+
+**Recommendation.** (a).
+
+```json
+{ "id": "weight", "type": "number", "label": "Weight", "unitFrom": { "field": "unit" } }
+{ "id": "volume", "type": "number", "label": "Volume", "unitFrom": { "fact": "weight_unit" } }
+```
+
+- Exactly one of `field` (a text or select field on the same entity) and `fact` (a select viewer fact). The text shown is the option's label, or the value.
+- It is **a label only**. The server has already sent the number in that unit.
+- `unit` may stand beside it as the fallback when the source is empty.
+- A stat or series using `field` shows the unit if every record it read agrees, and otherwise shows none: a sum of mixed units has no unit.
+- Stats and series show a field's plain `unit` too, which they do not do today.
+
+**State grid.** Facts already have an axis. **Components.** None: the renderer passes the resolved text as the field's `unit`. **Host code.** Workout log: the doubled columns. **Size.** One card. It touches the same code as item 7, so it follows it.
+
+### 9. Dates tied to the calendar
+
+**Source.** The task app: "done since Monday". It computes Monday midnight in the host, refreshes it every minute and writes it into a cloned dashboard: about 60 lines.
+
+**Options.** (a) `{ "startOf": "week" }`, a third relative value. (b) A param the host computes (item 1): it would work, but every app would repeat the time-zone arithmetic. (c) Names such as `"thisWeek"`: one name per case.
+
+**Recommendation.** (a).
+
+```json
+{ "op": "gte", "field": "completed_at", "value": { "startOf": "week" } }
+{ "op": "gte", "field": "date", "value": { "startOf": "month", "offset": -1 } }
+```
+
+- `startOf` is `day`, `week`, `month` or `year`. `offset` is a whole number of those units; 0 is the current one.
+- On a `date` field it is a day. On a `datetime` field it is the first instant of that day in the viewer's zone. The runtime resolves it, so servers never see it.
+- Weeks start on Monday, as `series` buckets already do.
+- **Rollover.** All relative values are resolved again at the viewer's next midnight and when a hidden page is shown again. The view reloads only if a value changed. This helps `daysFromToday` as well.
+
+**State grid.** None new; filter probes learn the value. **Components.** None. **Host code.** Task app: about 60 lines. **Size.** Half a card, with item 10.
+
+### 10. What an empty table says
+
+**Source.** Both apps: "Workout log empty", "All clear". The renderer always says "No records yet."
+
+**Options.** (a) `emptyText` on the table view. (b) A way to replace all of the renderer's words. That is a translation feature, a larger question with its own open proposal.
+
+**Recommendation.** (a): `"emptyText": "Nothing logged on this day."`, fixed text of 1 to 200 characters. It replaces "No records yet." only. "No records match the filters." stays, because it tells the viewer what to do.
+
+**State grid.** None new; the empty state exists. **Components.** None. **Host code.** None. **Size.** Half a card.
+
+### 11. A dashboard that says something was saved
+
+**Source.** The workout log: saving a set starts a rest timer, and the form sits in a dashboard.
+
+**Problem.** Tables, calendars and boards have `onChanged` and forms have `onSaved`. A dashboard uses both internally and passes neither on.
+
+**Recommendation.** Two props in the shape of `onDrillChange(itemId, …)`. There was no serious second option.
+
+```ts
+readonly onSaved?: (itemId: string, record: DataRecord) => void;   // an embedded form saved
+readonly onChanged?: (itemId: string) => void;                     // any embedded view wrote something
+```
+
+A form's save calls both, `onSaved` first. A reload calls neither. **Contract, state grid, components.** None. **Host code.** It lets the workout log use one dashboard instead of a form beside one. **Size.** One or two commits.
+
+### 12. Typing several checklist rows in a row
+
+**Source.** The task app: type a step, press Enter, type the next.
+
+**This reopens a settled point.** RFC 0009 item 3 decided that "added steps land focused": the new row opens for editing with the cursor in it. The new evidence is the first real use of the checklist for entry. Each further step needs the open row closed and the add box found again, while the text just typed rarely needs a change.
+
+**Options.** (a) After an add, the cursor returns to the emptied add box, and the row is not opened. (b) A document key to choose. (c) Leave it.
+
+**Recommendation.** (a). The addition is still announced. A key would make every author decide something with one good answer. This changes behaviour without changing the contract, so the changeset must name it.
+
+**Size.** One commit and its focus test.
+
+### 13. When the server cannot be reached
+
+**Source.** The workout log on a phone with no signal shows the browser's own "Failed to fetch". It wraps `fetch` to fix that, in about 10 lines.
+
+**Problem.** `createHttpAdapter` does not catch a rejected `fetch`.
+
+**Recommendation.** The adapter throws an `AdapterError` with a new code, `network`, and the message "Can't reach the server. Check your connection and try again." A cancelled request is left alone. The code is the client's; no server sends it. A host that switches over every `AdapterErrorCode` gets a compile error for the new case, which the changeset should say. Typed values already stay after a failed save. **Host code.** About 10 lines. **Size.** One or two commits.
+
+### 14. A conformance suite for records-protocol backends
+
+**Source.** The protocol has two independent Python backends. Each found its own protocol bugs through its UI. The contract kit in `@yadad/testing` checks a `DataAdapter` in process and never a server. A prototype run against both found seven deviations, one of them destructive: an action with an unknown input ran anyway and deleted a record.
+
+**Options.** (a) A subpath, `@yadad/testing/protocol`. (b) A package with its own command: more to release, and neither consumer needs it. (c) A script in each app: two copies that drift.
+
+**Recommendation.** (a).
+
+- `runConformance(options)` returns `{ name, ok, detail }[]`. `describeConformance(options)` wraps it for Vitest, one test per check.
+- It takes a base URL, a credential header and an entity document. It checks paging, every condition operator, sorting, versions, the error body, `_batch`, and the actions the document declares.
+- The expected answer to a filter or sort comes from the runtime's own `evaluateCondition`, so the suite and the memory adapter cannot disagree.
+- It runs as a fresh account, creates its own records and removes them. A backend needs no reset hook, which a production server should not have.
+- A `parent` fixture covers entities that need another record, and a `today` option covers servers that limit dates.
+- A backend lists its known deviations with reasons. **A listed deviation that starts passing fails the run**, so the list cannot go stale.
+
+The prototype did not cover cursor paging, `datetime` and `tags` filters, or `can` and `403`. The suite must, or must say which it skipped.
+
+**Contract.** None. **Size.** One card, with item 15.
+
+### 15. Protocol wording
+
+The suite needs answers the protocol document does not give. These are the proposed ones. Each is testable.
+
+| Question | Answer |
+| --- | --- |
+| The path of a stale batch delete | `/delete/<index>/baseVersion`, with the 0-based index in the request. It matches `/baseVersion` on a single write, and both backends already do it. The document's `/delete/1` is corrected. |
+| Does `contains` ignore case? | Yes on text, comparing lower-cased text. Accents count. On `tags` it matches a whole element exactly, including case. |
+| Does `neq` match an empty value? | Yes. `neq` is "not `eq`", so an empty field is not equal to anything given. Ordering operators and `contains` never match an empty value. `not` is plain negation, so `not (gt 5)` does match one. A SQL backend has to handle `NULL` for this. |
+| May a server accept less than the entity's `required`? | It may **fill in** a missing required value, and the response must show it. It may not store the record with that field empty. So a create without it is either a `201` whose record has the value, or a `400` at `/values/<field>`. |
+| May a version repeat? | Only when the record is back to the same content. Two different contents never share one, so a content hash is allowed. "Must change on every write that changes the record" is reworded to say this. |
+| What does a server without cursors do with `cursor`? | `400`. Ignoring it would serve page one for ever. |
+| `limit` above 500 | `400`, as already written. Reducing it silently is a deviation. |
+| `entityRevision` in a response | A whole number. A server should return what the write carried, but no client reads it, so the suite checks only its type. |
+
+**Contract.** Documentation only. The runtime already behaves as the `contains` and `neq` rows say.
+
+### 16. A published layout probe
+
+**Source.** Three apps each compiled the components repo's layout check by hand into their own repo, because the package does not ship it. The three copies have since been edited in different ways.
+
+**Options.** (a) Export it from `@yadad/components`. (b) From `@yadad/testing`: jsdom has no layout, and the probe names component parts, which engine packages must not do. (c) Leave the copies.
+
+**Recommendation.** (a): `@yadad/components/layout-probe`, the same code as a plain script, and `splitFindings` for accepted findings, where an entry needs a reason and an unused entry fails. A page or part the probe cannot find becomes a finding of its own; today it passes silently. The apps' four local edits are merged first.
+
+**Engine.** None. **Host code.** One vendored file of about 38 kB in each of the three. **Size.** One components card.
+
+## Fix without a contract change
+
+Found while checking the claims. Each is a bug or a wrong sentence, and none waits for a decision.
+
+1. A table's `addForm` does not receive `viewer` or `drafts`. It falls back to the viewer document's defaults, so it can show a field the viewer should not see.
+2. After a conflict in an edit form there is no way to take the newer version from the form itself. The conflict already carries the current record. Offer "Load the latest version": it replaces the record under the form and keeps what was typed.
+3. `FormRenderer` drops input typed in the last 400 ms when it is handed another record, because the pending draft write is cancelled, not flushed. Item 3 depends on this.
+4. A dashboard passes `now` to calendars and boards but not to tables, counts, stats or series.
+5. A series names its measure with the field's id, not its label ("Maximum est_1rm").
+6. `pageSize` may be up to 1,000 but the protocol caps `limit` at 500, so a larger page over HTTP is a `400` from a correct server. Warn in the validator above 500.
+7. The comment on `fieldEqFact` in `condition.ts` says it is legal in a filter. The validator refuses it there.
+8. `docs/reference.md` does not say that a table's Add button is offered at the top level only, that tables have no delete of their own, how a conflict is shown, or that a checklist always has an add box.
+
+## Claims that turned out wrong
+
+- *"Cloning a document narrows tables but not charts and stats."* It narrows all of them. `count`, `stat` and `series` combine their table's `filter` with their own.
+- *"Quick filters are read once."* A mounted table starts them again when the document's `quickFilters` or `sort` change. What is missing is a value from the host.
+- *"A checklist cannot hide Remove."* It is hidden when the server sends `can.fields` as false for the title field. Only the add box is unconditional.
+- *"Both backends answer `/delete/0` where the document says `/delete/1`."* The document's example is about the second item, so the index agrees. The difference is the `/baseVersion` at the end.
+
+## Not in this round
+
+| Asked for | Why not |
+| --- | --- |
+| More than eight category colours | Settled in RFC 0010 item 12: the palette is where contrast is checked. One consumer asks, and its server can map to the nearest. |
+| A checklist that can only be ticked | One consumer, and it does not block: it uses a table with an action. |
+| Pressing a row to run an action | Item 2 says why. |
+| Param controls on a dashboard | The one case, a time range, is covered by tabs today. Item 1 leaves room: a control would add `onParamsChange`. |
+| Params in titles | It needs templates, which documents do not have. The host that sets the param can write the heading. |
+| Add on a table opened by a drill | Item 2 opens a proper page with an Add button. Showing Add on existing drilled tables would change documents that work today. |
+| An `app` document for navigation and routes | Items 1 and 2 remove the parts that repeated. What is left is a short, documented shell pattern. Look again once two apps have written one. |
+| Search across fields, union lists | Settled in RFC 0009. A server field and a read-only entity do them, and item 1 lets a header box drive the first. |
+| Saving an old record that breaks a newer rule | The save stays blocked with a message naming the field. Letting it through would have the client send what the protocol says a server must refuse. |
+| Replacing all of the renderer's words; a display name for an entity | Separate open proposals. Items 2 and 10 cover the two cases this round needs. |
+| Dragging to reorder; reordering tables and boards | Nobody has asked. Item 6's batch update is what they would use. |
+| The validate command, the starter, the guide | No gap in either inventory. |
+| Best weight by reps, sharing a workout as text, undo after delete | The first two are server fields. Neither old UI has the third. |
+
+## Decisions
+
+The owner delegated this round on 2026-12-26 ("handle these things on your own"). These are the recommended verdicts, and the owner can overturn any of them.
+
+| Item | Verdict |
+| --- | --- |
+| 1. Params | Accept (a): declared per view, no `onParamsChange` yet |
+| 2. A row opens any view | Accept (a), with `label`; running an action from a row press is declined |
+| 3. Starting values | Accept (a) and (e): `initial`, `startFrom`, action input `default` |
+| 4. A form for one known record | Accept (a) |
+| 5. Rows under headings | Accept (a), without counts in headings |
+| 6. Moving a checklist row | Accept (c): buttons, and `update` in `_batch` |
+| 7. Number formats | Accept (a); a bare number is not a duration |
+| 8. `unitFrom` | Accept (a), as a label only |
+| 9. `startOf` | Accept (a), weeks from Monday |
+| 10. `emptyText` | Accept (a), on tables |
+| 11. Dashboard events | Accept |
+| 12. Focus after an add | Accept (a); this changes RFC 0009 item 3 |
+| 13. Network errors | Accept |
+| 14. Conformance suite | Accept (a) |
+| 15. Protocol wording | Accept as in the table |
+| 16. Layout probe | Accept (a), built in the components repo |
+
+## Build order
+
+Each card is at most about eight commits and releases alone, with fixtures, a `describeContract` entry, its docs section and a changeset.
+
+| Card | Items | Packages | After | Unblocks |
+| --- | --- | --- | --- | --- |
+| 110a | 1: contract, resolving, `parseParams` | core, runtime | none | 110b |
+| 110b | 1: renderers, state grid, editor | runtime, renderer, testing, editor | 110a | Task app: list pages, search. Workout log: charts |
+| 110c | 11, 12, fixes 1 to 5 | renderer | none | Workout log: rest timer. Task app: typing steps |
+| 110d | 14, 15 | testing, docs | none | Both: protocol checks in CI |
+| 110e | 2 | core, runtime, renderer, testing, editor | 110b | Workout log: day view, add exercise, calendar |
+| 110f | 9, 10, 13, fixes 6 to 8 | core, runtime, renderer, editor | 110b | Task app: completed page |
+| 110g | 3: `initial`, unsaved input | core, runtime, renderer, editor | 110b, 110c | Task app: adding to a list |
+| 110h | 3: `startFrom`, action `default` | core, runtime, renderer, editor | 110g | Workout log: logging a set |
+| 110i | 4 | core, renderer, testing, editor | 110b | Workout log: settings, exercise details |
+| 110j | 5 | core, runtime, renderer, editor | 110b | Workout log: day view, history (with C1) |
+| 110k | 7 | core, runtime, renderer, editor | none | Workout log: set rows, logging (with C2) |
+| 110l | 8 | core, runtime, renderer, editor | 110k | Workout log: charts, settings |
+| 110m | 6, and its suite checks | core, runtime, renderer, testing, editor | 110d | Task app: task panel |
+| C1 | 5: table headings | components | 110j | |
+| C2 | 7: number text mode | components | 110k | |
+| C3 | 16 | components | none | Both: layout checks |
+
+**What can run at the same time.** 110a, 110c and 110d share no package, so they can start together, and so can C3. 110b shares `renderer` with 110c and `testing` with 110d, so it waits for both to land. From 110e to 110m every card touches `core` and `renderer`, so they run one at a time. "After" lists only real dependencies, so that part of the order can change: 110f is small and frees a whole screen, which is why it is early.
