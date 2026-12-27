@@ -68,7 +68,9 @@ export class Http {
       }
       return { status: res.status, json, text };
     } catch (e) {
-      throw new Error(this.scrub(`${method} ${path}: ${e instanceof Error ? e.message : String(e)}`));
+      const why = e instanceof Error ? `${e.message}${e.cause === undefined ? "" : ` (${String(e.cause)})`}` : String(e);
+      // eslint-disable-next-line preserve-caught-error -- the original error is not attached: it may hold the request, and so the credential
+      throw new Error(this.scrub(`${method} ${path}: ${why}`));
     }
   }
 }

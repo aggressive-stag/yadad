@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conformanceChecks, failedChecks, formatConformance, runConformance, type ConformanceOptions, type ConformanceResult } from "./protocol.js";
+import { runConformance, type ConformanceOptions, type ConformanceResult } from "./protocol.js";
 import { startFake, type Fake, type FakeOptions } from "./protocol/fake-server.fixture.js";
 import { item, owner } from "./protocol/fixture-entities.fixture.js";
 

@@ -91,8 +91,8 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
   // ---- filters
   const checkCond = (e: EntityDocument, c: Condition, path: string): void => {
     const op = (c as { op: string }).op;
-    if (["and", "or"].includes(op)) (c as { conditions: Condition[] }).conditions.forEach((x, i) => checkCond(e, x, `${path}/conditions/${i}`));
-    else if (op === "not") checkCond(e, (c as { condition: Condition }).condition, `${path}/condition`);
+    if (["and", "or"].includes(op)) (c as unknown as { conditions: Condition[] }).conditions.forEach((x, i) => checkCond(e, x, `${path}/conditions/${i}`));
+    else if (op === "not") checkCond(e, (c as unknown as { condition: Condition }).condition, `${path}/condition`);
     else {
       if (!["eq", "neq", "gt", "gte", "lt", "lte", "in", "contains", "empty", "notEmpty"].includes(op) && !(has("viewerin-accepted") && op === "viewerIn") && !has("unknown-op-200")) problem(400, `${path}/op`, "invalid-value", `No operator ${op}.`);
       const field = (c as { field?: string }).field;
@@ -101,10 +101,10 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
   };
   const test = (e: EntityDocument, c: Condition, v: Values): boolean => {
     const op = (c as { op: string }).op;
-    if (op === "and") return has("and-as-or") ? (c as { conditions: Condition[] }).conditions.some((x) => test(e, x, v)) : (c as { conditions: Condition[] }).conditions.every((x) => test(e, x, v));
-    if (op === "or") return has("or-as-and") ? (c as { conditions: Condition[] }).conditions.every((x) => test(e, x, v)) : (c as { conditions: Condition[] }).conditions.some((x) => test(e, x, v));
+    if (op === "and") return has("and-as-or") ? (c as unknown as { conditions: Condition[] }).conditions.some((x) => test(e, x, v)) : (c as unknown as { conditions: Condition[] }).conditions.every((x) => test(e, x, v));
+    if (op === "or") return has("or-as-and") ? (c as unknown as { conditions: Condition[] }).conditions.every((x) => test(e, x, v)) : (c as unknown as { conditions: Condition[] }).conditions.some((x) => test(e, x, v));
     if (op === "not") {
-      const inner = (c as { condition: Condition }).condition;
+      const inner = (c as unknown as { condition: Condition }).condition;
       if (has("not-ignored")) return test(e, inner, v);
       if (has("nested-not-dropped") && ((inner as { op: string }).op === "and" || (inner as { op: string }).op === "or")) return test(e, inner, v);
       if (has("not-skips-empty")) {

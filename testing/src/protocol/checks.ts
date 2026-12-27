@@ -2,7 +2,7 @@
 // entity or the options say it cannot run; the run itself only needs the names and the `run` functions.
 // Card 110m adds `update` to `_batch`: its checks go in `batchChecks`, next to the ones for create and delete.
 import type { Condition, FieldValue, SortSpec } from "@yadad/core";
-import { Ctx, assert, describe, fail, isEmptyValue, isObject, sameValue, skip, type Rec, type ResolvedConfig } from "./context.js";
+import { assert, describe, fail, isEmptyValue, isObject, sameValue, skip, type Rec, type Ctx, type ResolvedConfig } from "./context.js";
 import { PLAIN_TEXT, ROLE_NEEDS, analyze, expectedIds, orderProblem, tieGroups, type Analysis, type Role, type RoleInfo, type Values, type Seeded } from "./seed.js";
 
 export interface Check {
@@ -13,7 +13,6 @@ export interface Check {
 }
 
 const never = async (): Promise<void> => undefined;
-const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
 const brief = (ids: Iterable<string>): string => [...ids].slice(0, 6).join(", ");
 
 function needRole(an: Analysis, role: Role): string | undefined {
