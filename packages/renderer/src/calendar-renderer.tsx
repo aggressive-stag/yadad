@@ -1,10 +1,11 @@
 import { AdapterError, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, RecordValidationError, conditionFields, optionLabel, optionValue } from "@yadad/core";
 import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
+import { applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
 import type { CalendarLoad, DateRange, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { loadFailure } from "./load-state.js";
+import { followsClock, useClock, useRollover } from "./relative.js";
 import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
@@ -251,6 +252,12 @@ interface CalendarBodyProps {
 
 const rangeKey = (range: DateRange): string => `${range.first}/${range.last}`;
 
+const noAnswer = (error: unknown): boolean => error instanceof AdapterError && error.code === "network";
+
+/** What is announced when a change did not come back: only an answer may say it failed. */
+const changeFailed = (verb: "update" | "move", title: string, error: unknown): string =>
+  noAnswer(error) ? `No answer about ${title}. ${failureMessage(error)} ${UNANSWERED_WRITE_HINT}` : `Could not ${verb} ${title}: ${failureMessage(error)}`;
+
 function failureMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -258,6 +265,7 @@ function failureMessage(error: unknown): string {
 /** A failed update as the core error list: a 400's issues as they are, anything else one message. */
 function moveErrors(error: unknown): DocumentError[] {
   if (error instanceof RecordValidationError) return [...error.issues];
+  if (noAnswer(error)) return [{ path: "", code: "network", message: failureMessage(error), hint: UNANSWERED_WRITE_HINT }];
   const code = error instanceof AdapterError ? (error.code === "validation" ? "invalid-value" : error.code) : "invalid-value";
   return [{ path: "", code, message: failureMessage(error), hint: "The entry is back on its day. Try again." }];
 }
@@ -292,6 +300,10 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     const { filter: _filter, ...rest } = view;
     return filter === undefined ? rest : { ...rest, filter };
   }, [view, ready]);
+  // RFC 0013 item 9: read again when midnight or a shown page changes what a relative value means.
+  const zone = formatting?.timeZone;
+  const tick = useClock(followsClock(view, entity), zone, now);
+  const epoch = useRollover(() => JSON.stringify(resolveRelativeDates(queried.filter, now, { entity, timeZone: zone }) ?? null), queried, tick);
   const [state, setState] = useState<RangeState | undefined>(undefined);
   const [reloads, setReloads] = useState(0);
   /** Card 107: the record open in the edit form, and the focus hold that returns the viewer to its place. */
@@ -319,7 +331,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     if (!adapter) return;
     let current = true;
     const since = writes.mark(); // writes answered while this read is out are put into what it brings
-    loadCalendarRange(adapter, queried, range, { entity, now: clock() }).then(
+    loadCalendarRange(adapter, queried, range, { entity, now: clock(), ...(zone !== undefined ? { timeZone: zone } : {}) }).then(
       (load: CalendarLoad) => current && setState({ status: "loaded", key, for: ready, read: load, records: writes.apply(entity.id, since, load.records), total: load.total, truncated: load.truncated }),
       (error: unknown) => current && setState({ status: "failed", key, for: ready, message: failureMessage(error) }),
     );
@@ -327,7 +339,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
       current = false;
     };
     // `clock` reads `now`, which is a stable input in practice; the range key stands for `range`.
-  }, [adapter, entity, queried, ready, key, reloadKey, reloads]);
+  }, [adapter, entity, queried, ready, key, zone, epoch, reloadKey, reloads]);
 
   // Only a load for the range on screen counts; anything else is "still loading" and shows no entries.
   const here = state && state.key === key && state.for === ready ? state : undefined;
@@ -405,7 +417,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
   };
   /** The Edit control of a entry: an item in its record actions, which the component draws like any other. */
   const editItems = (record: DataRecord): readonly RecordActionItem[] =>
-    editForm !== undefined && editFormOffered(view, record, viewer)
+    editForm !== undefined && editFormOffered(view, record, viewer, formatting?.timeZone)
       ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: writes.busy(entity.id, record.id), onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
       : [];
 
@@ -464,7 +476,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
           flight.failed();
           settle();
           setErrors(moveErrors(error));
-          announce(`Could not update ${title}: ${failureMessage(error)}`);
+          announce(changeFailed("update", title, error));
           setReloads((n) => n + 1);
         },
       );
@@ -590,7 +602,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
         flight.failed();
         settle();
         setErrors(moveErrors(error));
-        announce(`Could not move ${title}: ${failureMessage(error)}`);
+        announce(changeFailed("move", title, error));
         setReloads((n) => n + 1); // show the server's state
       },
     );

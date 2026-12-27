@@ -7,6 +7,8 @@ import { renderInput } from "./fields.js";
 import type { CommonInputProps } from "./fields.js";
 import { useReferences } from "./references.js";
 import { applyWrite, rebaseHeld, useRecordWrites } from "./record-writes.js";
+import { LoadFailure, failureOf } from "./load-failure.js";
+import type { Failure } from "./load-failure.js";
 
 /**
  * A declared sub-record section (RFC 0009 item 3): the form hosts an inline
@@ -56,7 +58,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   const [more, setMore] = useState(false);
   const [reloads, setReloads] = useState(0);
   const [status, setStatus] = useState<"loading" | "loaded" | "failed">("loading");
-  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [failure, setFailure] = useState<Failure | undefined>(undefined);
   const [draft, setDraft] = useState<RecordValues>({});
   const [draftErrors, setDraftErrors] = useState<readonly DocumentError[]>([]);
   const [editing, setEditing] = useState<EditingRow | null>(null);
@@ -116,7 +118,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       })
       .catch((error: unknown) => {
         if (!live) return;
-        setFailure(error instanceof Error ? error.message : String(error));
+        setFailure(failureOf(error));
         setStatus("failed");
       });
     return () => {
@@ -144,7 +146,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   });
 
   const refuse = useCallback((errors: readonly DocumentError[]): void => {
-    announce(errors.map((e) => (e.code === "conflict" ? `${e.message} ${e.hint ?? ""}`.trim() : e.message)).join(" ") || "The write was refused.");
+    announce(errors.map((e) => (e.code === "conflict" || e.code === "network" ? `${e.message} ${e.hint ?? ""}`.trim() : e.message)).join(" ") || "The write was refused.");
     // The row on screen is out of date: load what the server has, so the next try can succeed.
     if (errors.some((e) => e.code === "forbidden" || e.code === "conflict" || e.code === "not-found")) setReloads((n) => n + 1);
   }, [announce]);
@@ -202,7 +204,8 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     try {
       latest = await adapter.findOne(child.id, held.id);
     } catch (error) {
-      refuse(adapterFailure(error));
+      // A read: nothing was written, so it does not get a write's "may have been saved".
+      refuse(failureOf(error).network ? [{ path: "", code: "invalid-value", message: failureOf(error).message, hint: "Try again." }] : adapterFailure(error));
       return;
     } finally {
       setBusy(false);
@@ -294,7 +297,9 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   return (
     <div data-yadad-sub-records={sub.entity}>
       {announcement !== undefined && <p role="status" data-yadad-sub-records-status="">{announcement.text}</p>}
-      {status === "failed" && <ErrorSummary errors={[{ path: "", code: "type", message: failure ?? "The rows could not be loaded.", hint: "Retry." }]} />}
+      {status === "failed" && (failure?.network === true
+        ? <LoadFailure registry={registry} failure={failure} onRetry={() => setReloads((n) => n + 1)} />
+        : <ErrorSummary errors={[{ path: "", code: "type", message: failure?.message ?? "The rows could not be loaded.", hint: "Retry." }]} />)}
       {draftErrors.length > 0 && <ErrorSummary errors={draftErrors} />}
       <Table
         caption={`${child.id} rows`}

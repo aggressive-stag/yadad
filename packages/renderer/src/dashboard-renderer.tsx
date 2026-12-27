@@ -16,10 +16,12 @@ import type {
   TableView,
 } from "@yadad/core";
 import { conditionFields, jsonPointer } from "@yadad/core";
-import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, visibleItems, visibleTabs } from "@yadad/runtime";
+import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, resolveRelativeDates, visibleItems, visibleTabs } from "@yadad/runtime";
 import type { AggregateResult, ReadyParams, SeriesResult, SeriesSpec } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { loadFailure } from "./load-state.js";
+import { LoadFailure, failureOf } from "./load-failure.js";
+import type { Failure } from "./load-failure.js";
+import { followsClock, useClock, useRollover } from "./relative.js";
 import type { ReactNode, RefObject } from "react";
 import type { DocumentSet } from "./document-set.js";
 import type { FieldFormatting } from "./fields.js";
@@ -285,6 +287,15 @@ function useFigureFilter(tableFilter: Condition | undefined, widgetFilter: Condi
   }, [tableFilter, widgetFilter, tableReady, ready]);
 }
 
+/** What a figure's `{ startOf }` resolves with, and when the clock has changed what its filter asks for (RFC 0013 item 9). */
+function useFigureClock(view: TableView, widget: object, entity: EntityDocument, filter: Condition | undefined, formatting: FieldFormatting | undefined, now: Date | undefined): { readonly epoch: number; readonly context: { readonly entity: EntityDocument; readonly timeZone?: string } } {
+  const timeZone = formatting?.timeZone;
+  const context = { entity, ...(timeZone !== undefined ? { timeZone } : {}) };
+  const tick = useClock(followsClock(view, widget), timeZone, now);
+  const epoch = useRollover(() => JSON.stringify(resolveRelativeDates(filter, now, context) ?? null), filter, tick);
+  return { epoch, context };
+}
+
 /** Grouped digits and at most two decimals, in the viewer's locale. */
 const numberText = (n: number, formatting: FieldFormatting | undefined): string => new Intl.NumberFormat(formatting?.locale, { maximumFractionDigits: 2 }).format(n);
 const NO_VALUE = "\u2014";
@@ -326,28 +337,29 @@ function CountLoader({
   // Stable across renders while the document is unchanged.
   const measureKey = JSON.stringify(measure);
   const nowMs = now?.getTime();
+  const { epoch, context } = useFigureClock(view, widget, entity, filter, formatting, now);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!adapter) return;
     let current = true;
     // aggregate() turns relative dates into fixed ones, so the adapter (and any server) never sees them.
-    aggregate(adapter, entity.id, JSON.parse(measureKey) as Measure, { ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
+    aggregate(adapter, entity.id, JSON.parse(measureKey) as Measure, { ...context, ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
         if (current) setAnswer({ for: filter, result: next });
       })
       .catch((error: unknown) => {
-        if (current) setAnswer({ for: filter, failure: error instanceof Error ? error.message : String(error) });
+        if (current) setAnswer({ for: filter, failure: failureOf(error) });
       });
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, filter, measureKey, nowMs, reloadKey]);
+  }, [adapter, entity.id, filter, measureKey, nowMs, epoch, context.timeZone, reloadKey, attempt]);
   const { result, failure } = answer.for === filter ? answer : NO_ANSWER;
 
   const Count = registry.widgets.count;
   if (failure !== undefined) {
-    const { ErrorSummary } = registry.layout;
-    return <ErrorSummary errors={[loadFailure(failure)]} />;
+    return <LoadFailure registry={registry} failure={failure} onRetry={() => { setAnswer({}); setAttempt((n) => n + 1); }} />;
   }
   if (widget.widget === "count") {
     // A counting server answers `total` in one read; a counting-free one walked pages up to the cap, and the cap with more pending shows "5000+" (RFC 0007).
@@ -373,7 +385,7 @@ const COUNT: Measure = { op: "count" };
 interface Answer<T> {
   readonly for?: Condition | undefined;
   readonly result?: T | undefined;
-  readonly failure?: string | undefined;
+  readonly failure?: Failure | undefined;
 }
 const NO_ANSWER: Answer<never> = {};
 
@@ -460,20 +472,23 @@ function SeriesLoader({
     [JSON.stringify(widget.groupBy), JSON.stringify(widget.measure), JSON.stringify(widget.sort ?? null), widget.limit ?? null, groupField?.type],
   );
 
+  const { epoch, context } = useFigureClock(view, widget, entity, filter, formatting, now);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     if (!adapter) return;
     let current = true;
-    aggregateSeries(adapter, entity.id, spec, { ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
+    aggregateSeries(adapter, entity.id, spec, { ...context, ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
         if (current) setAnswer({ for: filter, result: next });
       })
       .catch((error: unknown) => {
-        if (current) setAnswer({ for: filter, failure: error instanceof Error ? error.message : String(error) });
+        if (current) setAnswer({ for: filter, failure: failureOf(error) });
       });
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, spec, filter, nowMs, reloadKey]);
+  }, [adapter, entity.id, spec, filter, nowMs, epoch, context.timeZone, reloadKey, attempt]);
   const { result, failure } = answer.for === filter ? answer : NO_ANSWER;
 
   // Reference groups label through the same hook the tables use, so the 39b
@@ -487,7 +502,7 @@ function SeriesLoader({
 
   const { ErrorSummary } = registry.layout;
   if (failure !== undefined) {
-    return <ErrorSummary errors={[loadFailure(failure)]} />;
+    return <LoadFailure registry={registry} failure={failure} onRetry={() => { setAnswer({}); setAttempt((n) => n + 1); }} />;
   }
   const Series = registry.widgets.series;
   if (!Series) {

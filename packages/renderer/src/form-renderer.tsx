@@ -14,6 +14,7 @@ import { SubRecordChecklist } from "./sub-records.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
 import { ParamsGate, useParamScope } from "./params.js";
+import { followsClock, useClock } from "./relative.js";
 
 /** The most rows the batch composer holds; `initialRows` is clamped to it and "+ another" stops there. */
 export const BATCH_ROW_CAP = 50;
@@ -122,6 +123,8 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   const record = useContentStable(recordProp);
   const formId = useId();
   const { viewer, error: viewerError } = useViewerSetup(viewerProp, view, documents);
+  // RFC 0013 item 9: a rule that follows the day is looked at again at midnight and when the page is shown.
+  useClock(followsClock(view), formatting?.timeZone, undefined);
   const store = drafts?.store;
   const [initial] = useState(() => {
     const draft = store?.load(view.id, record?.id);
@@ -180,7 +183,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     const recordVersion = base?.version;
     const write = (): void => {
       // Store what the form would save, so hidden clearWhenHidden values are not kept.
-      const values = base ? state.values : applyFormRules(entity, view, state.values, viewer).values;
+      const values = base ? state.values : applyFormRules(entity, view, state.values, viewer, formatting?.timeZone).values;
       if (Object.keys(values).length === 0) store.clear(view.id, recordId);
       else store.save(view.id, recordId, { values, entityRevision: entity.revision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}) });
     };
@@ -233,7 +236,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   const { FieldFrame, Section, Button, ErrorSummary } = registry.layout;
   if (setupErrors.length > 0) return <ErrorSummary errors={setupErrors} />;
 
-  const rules = evaluateFormRules(view, current, viewer);
+  const rules = evaluateFormRules(view, current, viewer, formatting?.timeZone);
   // Errors for fields not on screen (hidden or not in this view) go in the summary.
   const shown = new Set(view.sections.flatMap((s) => sectionItems(s).map((i) => i.field)).filter((id) => !rules.hidden.has(id)));
   const formErrors = state.errors
@@ -245,14 +248,14 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     setSaving(true);
     let result;
     if (base) {
-      const edit = formEditPatch(entity, view, base, state.values, viewer);
+      const edit = formEditPatch(entity, view, base, state.values, viewer, formatting?.timeZone);
       const flight = writes.start(entity.id, base);
       result = await submitEdit(edit.entity, base, edit.patch, adapter);
       // Other views of this data source take the saved record at once (card 110o).
       if (result.ok) flight.answered(result.record);
       else flight.failed();
     } else {
-      const effective = applyFormRules(entity, view, state.values, viewer);
+      const effective = applyFormRules(entity, view, state.values, viewer, formatting?.timeZone);
       result = await submitForm(effective.entity, effective.values, adapter);
     }
     setSaving(false);
@@ -340,7 +343,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   /** One field of one row: the row supplies values, errors and the write-back. */
   const renderItem = (item: FormItem, rowIndex: number): ReactNode => {
     const rowValues = isBatch ? rows[rowIndex]?.values ?? {} : current;
-    const rowRules = isBatch ? evaluateFormRules(view, rowValues, viewer) : rules;
+    const rowRules = isBatch ? evaluateFormRules(view, rowValues, viewer, formatting?.timeZone) : rules;
     const field = entity.fields.find((f) => f.id === item.field);
     if (!field || rowRules.hidden.has(field.id)) return null; // unknown fields are reported by checkViewSetup
     const inputId = isBatch ? `${formId}-row${rowIndex}-${field.id}` : `${formId}-${field.id}`;

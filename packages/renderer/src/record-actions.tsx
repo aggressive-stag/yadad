@@ -1,6 +1,6 @@
-import { ForbiddenError, RecordConflictError, RecordNotFoundError, RecordValidationError, UnauthorizedError, jsonPointer } from "@yadad/core";
+import { AdapterError, ForbiddenError, RecordConflictError, RecordNotFoundError, RecordValidationError, UnauthorizedError, jsonPointer } from "@yadad/core";
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, RecordAction, RecordActionItem, RecordValues, Registry, ResolvedViewer } from "@yadad/core";
-import { actionNeedsDialog, availableActions, serverValidationIssues, validateActionInput } from "@yadad/runtime";
+import { UNANSWERED_WRITE_HINT, actionNeedsDialog, availableActions, serverValidationIssues, validateActionInput } from "@yadad/runtime";
 import type { ActionsView } from "@yadad/runtime";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -487,7 +487,7 @@ export function useRecordActions(options: {
       for (const place of shown.current.values()) if (place.group === group) index += 1;
       shown.current.set(record.id, { group, index });
     }
-    return availableActions(entity, view, record, viewer).map((action) => ({
+    return availableActions(entity, view, record, viewer, formatting?.timeZone).map((action) => ({
       id: action.id,
       label: action.label,
       tone: action.confirm?.tone ?? "neutral",
@@ -516,7 +516,7 @@ export function useRecordActions(options: {
   });
   const subjectReferences = useReferences(adapter, entities, [], [...subjectWants, ...changedWants]);
   // The record the dialog now holds may no longer offer the action (it was done, or taken back).
-  const gone = open?.changed !== undefined && !availableActions(entity, view, open.record, viewer).some((a) => a.id === open.action.id);
+  const gone = open?.changed !== undefined && !availableActions(entity, view, open.record, viewer, formatting?.timeZone).some((a) => a.id === open.action.id);
   const fieldErrors = (field: Field): readonly DocumentError[] => (open?.errors ?? []).filter((e) => e.path === jsonPointer(["input", field.id]));
   const summaryErrors = (open?.errors ?? []).filter((e) => !open!.action.input?.some((f) => e.path === jsonPointer(["input", f.id])));
   const rendered: ReactNode =
@@ -620,5 +620,6 @@ function actionFailure(error: unknown): readonly DocumentError[] {
   if (error instanceof RecordConflictError) return [{ path: "", code: "conflict", message: error.message, hint: "Nothing was changed. Check the record, then try again." }];
   if (error instanceof RecordNotFoundError) return [{ path: "", code: "not-found", message: error.message, hint: "It may have been deleted." }];
   if (error instanceof UnauthorizedError) return [{ path: "", code: "unauthorized", message: error.message, hint: "Sign in and try again." }];
+  if (error instanceof AdapterError && error.code === "network") return [{ path: "", code: "network", message: error.message, hint: UNANSWERED_WRITE_HINT }];
   return [{ path: "", code: "invalid-value", message: error instanceof Error ? error.message : String(error), hint: "Try again." }];
 }

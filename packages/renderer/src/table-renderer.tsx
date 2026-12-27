@@ -5,7 +5,9 @@ import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, Rest
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { FormRenderer } from "./form-renderer.js";
-import { loadFailure } from "./load-state.js";
+import { LoadFailure, failureOf } from "./load-failure.js";
+import type { Failure } from "./load-failure.js";
+import { followsClock, useClock, useRollover } from "./relative.js";
 import type { DocumentSet } from "./document-set.js";
 import { checkViewSetup } from "./setup.js";
 import { instantRangeBounds, localToInstant, LOCAL_DATETIME_PATTERN, REFERENCE_OPTION_LIMIT } from "@yadad/runtime";
@@ -166,18 +168,22 @@ interface Editing {
   readonly record: DataRecord;
   readonly state: FormState;
   /** The params the edit was last seen listed under. */
-  readonly at: ReadyParams;
+  readonly at: Asked;
   /** The save was refused because the record changed: offer to load it. */
   readonly conflict?: boolean | undefined;
   /** The fields that came back different, once the latest record was loaded: all of them, the typed ones replaced by a save. */
   readonly changed?: readonly string[] | undefined;
 }
 
-/** `for`: the params the rows were read for. Rows of other params are never shown. */
+/** What rows were read for: the params' values and how often the clock has changed a value. Either makes them someone else's rows. */
+interface Asked {
+  readonly ready: ReadyParams;
+}
+
 type Rows =
   | { readonly status: "loading" }
-  | { readonly status: "loaded"; readonly for: ReadyParams; readonly read: unknown; readonly items: readonly DataRecord[]; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice }
-  | { readonly status: "failed"; readonly for: ReadyParams; readonly message: string };
+  | { readonly status: "loaded"; readonly filter: Condition | undefined; readonly for: Asked; readonly read: unknown; readonly items: readonly DataRecord[]; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice }
+  | { readonly status: "failed"; readonly for: Asked; readonly failure: Failure };
 
 const LOADING: Rows = { status: "loading" };
 
@@ -478,8 +484,6 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const pagingRef = useRef(paging);
   pagingRef.current = paging;
   const [loaded, setRows] = useState<Rows>(LOADING);
-  // Rows read for other params are not this view's rows: until the new ones are here it is loading.
-  const rows = loaded.status !== "loading" && loaded.for !== ready ? LOADING : loaded;
   // One extra row beyond the page edge per `to` compare column (RFC 0007), loaded beside the page and never displayed.
   const [edges, setEdges] = useState<Readonly<Record<string, CompareEdge | undefined>>>({});
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
@@ -576,8 +580,6 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
 
   const adapter = dataSources.get(view.dataSource);
   const pageSize = view.pageSize ?? DEFAULT_PAGE_SIZE;
-  // Record actions (RFC 0007): buttons the component draws from TableRow.actions.
-  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), data: rows.status === "loaded" ? rows.read : undefined, shownFields: shownColumns.map((c) => c.field) });
   const zone = viewerZone(formatting);
   const nowMs = now?.getTime(); // a host may build a new Date on every render; the time is what counts
   // RFC 0009 item 5: the lit named filter joins the base before the quick filters do —
@@ -597,6 +599,24 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const narrowedByParam = view.params?.some((p) => p.optional === true && ready.values.has(p.id)) === true;
   // The view's own fixed filter is not the viewer's doing: only a quick filter with a value, a lit saved filter or a drill makes "match the filters" true.
   const viewerFiltered = narrowedByParam || savedCondition !== undefined || lockedFields.length > 0 || combineFilters(startView, entity, quick, undefined, zone) !== undefined;
+  // RFC 0013 item 9: at the viewer's midnight, or when the page is shown again, the filter is resolved anew. Only a
+  // changed value counts, and then the table treats it as a new question, like a changed param.
+  const tick = useClock(followsClock(view, entity, baseFilter), zone, now);
+  const epoch = useRollover(() => JSON.stringify(resolveRelativeDates(filter, now, { entity, timeZone: zone }) ?? null), filter, tick);
+  const at = useMemo((): Asked => ({ ready }), [ready, epoch]);
+  const [seenEpoch, setSeenEpoch] = useState(epoch);
+  if (seenEpoch !== epoch) {
+    setSeenEpoch(epoch);
+    // A cursor belongs to the old query.
+    if (paging.mode === "cursor") {
+      setPage(0);
+      setPaging((p) => ({ sig: "", cursors: [undefined], mode: p.mode }));
+    }
+  }
+  // Rows read for other params, or before the clock changed a value, are not this view's rows.
+  const rows = loaded.status !== "loading" && loaded.for !== at ? LOADING : loaded;
+  // Record actions (RFC 0007): buttons the component draws from TableRow.actions.
+  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), data: rows.status === "loaded" ? rows.read : undefined, shownFields: shownColumns.map((c) => c.field) });
   // The query signature: sort, filter and page size. A change is a new question — the cursor stack is cleared (RFC 0007).
   const sig = JSON.stringify([sort, filter, pageSize]);
 
@@ -618,7 +638,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     let current = true;
     const since = writes.mark(); // writes answered while this read is out are put into what it brings
     // Relative dates become fixed ones here, on every load, so adapters never see them and "today" stays today.
-    const fixed = filter ? resolveRelativeDates(filter, nowMs !== undefined ? new Date(nowMs) : undefined) : undefined;
+    const fixed = filter ? resolveRelativeDates(filter, nowMs !== undefined ? new Date(nowMs) : undefined, { entity, timeZone: zone }) : undefined;
     // RFC 0007: the first request has no cursor and offset 0; a visited page goes by its saved cursor.
     const visited = pagingRef.current;
     const cursor = page > 0 && visited.sig === sig ? visited.cursors[page] : undefined;
@@ -639,7 +659,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
           setPage(result.total === undefined ? page - 1 : Math.min(page - 1, Math.max(0, Math.ceil(result.total / pageSize) - 1)));
           return;
         }
-        setRows({ status: "loaded", for: ready, read: result, items: writes.apply(entity.id, since, result.items), ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
+        setRows({ status: "loaded", for: at, filter, read: result, items: writes.apply(entity.id, since, result.items), ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
         // The response decides: total keeps offset paging; next with no total switches to cursors (RFC 0007).
         setPaging((prev) => {
           const base = prev.sig === sig ? prev : { sig, cursors: [undefined] as (string | undefined)[], mode: "offset" as "offset" | "cursor" };
@@ -655,12 +675,12 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
           ...(nextCol !== undefined ? { [nextCol.field]: nextEdgeRow !== undefined ? { items: [nextEdgeRow] } : undefined } : {}),
         });
       },
-      (error: unknown) => current && setRows({ status: "failed", for: ready, message: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => current && setRows({ status: "failed", for: at, failure: failureOf(error) }),
     );
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, sort, page, pageSize, filter, ready, nowMs, reloadKey, reloadSignal, reloads, shownColumns]);
+  }, [adapter, entity.id, sort, page, pageSize, filter, at, nowMs, zone, reloadKey, reloadSignal, reloads, shownColumns]);
 
   // Labels for the references on the loaded page; picker options only while a row is being edited.
   const referenceColumns = shownColumns.flatMap((c) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === c.field));
@@ -843,7 +863,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     const draft = store?.load(view.id, record.id);
     const restoredDraft = draft ? restoreDraft(entity, draft, record.version) : null;
     setRestored(restoredDraft ?? undefined);
-    setEditing({ record, at: ready, state: restoredDraft ? { values: restoredDraft.values, errors: restoredDraft.invalidFields } : emptyFormState });
+    setEditing({ record, at, state: restoredDraft ? { values: restoredDraft.values, errors: restoredDraft.invalidFields } : emptyFormState });
   };
 
   const forget = (recordId: string): void =>
@@ -856,7 +876,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     forget(kept.record.id);
     typed.current = false;
     setRestored(undefined);
-    setEditing({ ...kept, at: ready });
+    setEditing({ ...kept, at });
   }
 
   // After a param change (RFC 0013 item 1) an open edit stays if its record is still listed. If not, it is
@@ -864,9 +884,9 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   useEffect(() => {
     if (rows.status !== "loaded" || saving) return;
     if (editing !== undefined) {
-      if (editing.at === ready) return;
+      if (editing.at === at) return;
       if (rows.items.some((r) => r.id === editing.record.id)) {
-        setEditing({ ...editing, at: ready });
+        setEditing({ ...editing, at });
         return;
       }
       if (Object.keys(editing.state.values).length > 0) {
@@ -883,7 +903,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     if (back === undefined) return;
     focusedEdit.current = back.id; // it comes back by itself: focus stays where the person is
     takeBack(setAside.get(back.id)!);
-  }, [rows, ready, editing, saving, setAside]);
+  }, [rows, at, editing, saving, setAside]);
 
   const cancelEdit = (): void => {
     typed.current = false;
@@ -979,7 +999,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     ) : (
       <>
         {columns.some((c) => c.editable && canEditField(record, c.field.id)) && <Button label="Edit" type="button" variant="secondary" disabled={saving} onPress={() => openEdit(record)} />}
-        {editForm !== undefined && editFormOffered(view, record, viewer) && (
+        {editForm !== undefined && editFormOffered(view, record, viewer, formatting?.timeZone) && (
           <span data-yadad-row-edit={record.id}>
             <Button label={recordName(record) ? `Edit ${recordName(record)}` : `Edit ${entity.id}`} type="button" variant="secondary" disabled={saving || writes.busy(entity.id, record.id)} onPress={() => openForm(record)} />
           </span>
@@ -1020,6 +1040,14 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const total = rows.status === "loaded" ? rows.total ?? 0 : 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const editErrors = editing?.state.errors ?? [];
+
+  // RFC 0013 item 10: the document's words only when the table really has nothing for its own filter, which
+  // rows still answering an earlier filter (one the viewer just cleared) can not say.
+  const emptyOfItsOwn = (): string => {
+    if (view.emptyText === undefined || rows.status !== "loaded") return "No records yet.";
+    if (rows.filter !== filter) return "Loading…";
+    return (rows.total ?? 0) > 0 || rows.next != null ? "No records yet." : view.emptyText;
+  };
 
   /** A reference quick filter (RFC 0011 item 3): the select input over the target's records; choosing one filters on its id. */
   const renderReferenceFilter = (field: ReferenceField, label: string, state: ReferenceFilterChoicesState): ReactNode => {
@@ -1121,7 +1149,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         return (
           <div key={record.id} role="status" data-yadad-set-aside={record.id}>
             <p>
-              {state.errors.length > 0 ? `Saving ${name} did not work: ${state.errors[0]!.message} ` : ""}
+              {state.errors.length === 0 ? "" : state.errors[0]!.code === "network" ? `${name} may or may not have been saved: ${state.errors[0]!.message} ` : `Saving ${name} did not work: ${state.errors[0]!.message} `}
               Unsaved changes to {name} are kept. They come back when it is listed again.
             </p>
             <Button
@@ -1178,7 +1206,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         </Section>
       )}
       {rows.status === "failed" && (
-        <ErrorSummary errors={[loadFailure(rows.message)]} />
+        <LoadFailure registry={registry} failure={rows.failure} onRetry={() => { setRows(LOADING); setReloads((n) => n + 1); }} />
       )}
       {rows.status === "loaded" && rows.notice !== undefined && (
         <Section id={`${tableId}-notice`}>
@@ -1190,7 +1218,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         columns={headers}
         rows={tableRows}
         onSort={onSort}
-        empty={rows.status === "loading" ? "Loading…" : rows.status === "failed" ? "No records to show." : viewerFiltered ? "No records match the filters." : "No records yet."}
+        empty={rows.status === "loading" ? "Loading…" : rows.status === "failed" ? "No records to show." : viewerFiltered ? "No records match the filters." : emptyOfItsOwn()}
         {...(rowActions.some((a) => a.length > 0) ? { actionsLabel: "Actions" } : {})}
       />
       {recordActions.failures !== undefined && <ErrorSummary errors={recordActions.failures} />}

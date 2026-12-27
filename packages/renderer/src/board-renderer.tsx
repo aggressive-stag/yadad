@@ -1,10 +1,11 @@
 import { AdapterError, RecordValidationError, conditionFields } from "@yadad/core";
 import type { FormView, RecordActionItem, BoardCard, BoardColumn, BoardView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, FieldValue, ReferenceField, ReferenceOption, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, rowActionVisible, viewEditable } from "@yadad/runtime";
+import { BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, resolveFilter, rowActionVisible, viewEditable } from "@yadad/runtime";
 import type { BoardColumnDef, BoardLoad, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { loadFailure } from "./load-state.js";
+import { followsClock, useClock, useRollover } from "./relative.js";
 import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
@@ -263,6 +264,12 @@ interface BoardBodyProps {
   readonly onChanged?: () => void;
 }
 
+const noAnswer = (error: unknown): boolean => error instanceof AdapterError && error.code === "network";
+
+/** What is announced when a change did not come back: only an answer may say it failed. */
+const changeFailed = (verb: "update" | "move", title: string, error: unknown): string =>
+  noAnswer(error) ? `No answer about ${title}. ${failureMessage(error)} ${UNANSWERED_WRITE_HINT}` : `Could not ${verb} ${title}: ${failureMessage(error)}`;
+
 function failureMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -270,6 +277,7 @@ function failureMessage(error: unknown): string {
 /** A failed update as the core error list: a 400's issues as they are, anything else one message. */
 function moveErrors(error: unknown): DocumentError[] {
   if (error instanceof RecordValidationError) return [...error.issues];
+  if (noAnswer(error)) return [{ path: "", code: "network", message: failureMessage(error), hint: UNANSWERED_WRITE_HINT }];
   const code = error instanceof AdapterError ? (error.code === "validation" ? "invalid-value" : error.code) : "invalid-value";
   return [{ path: "", code, message: failureMessage(error), hint: "The card is back in its column. Try again." }];
 }
@@ -305,6 +313,11 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
   const adapter = dataSources.get(view.dataSource);
   const editable = viewEditable(view, viewer);
 
+  // RFC 0013 item 9: read again when midnight or a shown page changes what a relative value means.
+  const zone = formatting?.timeZone;
+  const tick = useClock(followsClock(view, entity), zone, now);
+  const epoch = useRollover(() => JSON.stringify(resolveFilter(view.filter, ready, now, { entity, timeZone: zone }) ?? null), view, tick);
+
   // Every write through this data source puts its answer on screen at once; the re-read follows (card 110o).
   const writes = useRecordWrites(adapter, (write) => {
     if (write.entity !== entity.id) return;
@@ -318,7 +331,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     let current = true;
     setCards(undefined);
     const since = writes.mark(); // writes answered while this read is out are put into what it brings
-    loadBoardCards(adapter, view, { entity, now: clock(), params: ready }).then(
+    loadBoardCards(adapter, view, { entity, now: clock(), params: ready, ...(zone !== undefined ? { timeZone: zone } : {}) }).then(
       (load: BoardLoad) => current && setCards({ status: "loaded", for: ready, read: load, records: writes.apply(entity.id, since, load.records), total: load.total, truncated: load.truncated }),
       (error: unknown) => current && setCards({ status: "failed", for: ready, message: failureMessage(error) }),
     );
@@ -326,7 +339,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
       current = false;
     };
     // `clock` reads `now`, which is a stable input in practice.
-  }, [adapter, entity, view, ready, reloadKey, reloads]);
+  }, [adapter, entity, view, ready, zone, epoch, reloadKey, reloads]);
 
   const isReference = groupField.type === "reference";
   const targetEntity = isReference ? entities?.get(groupField.entity) : undefined;
@@ -462,7 +475,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
   };
   /** The Edit control of a card: an item in its record actions, which the component draws like any other. */
   const editItems = (record: DataRecord): readonly RecordActionItem[] =>
-    editForm !== undefined && editFormOffered(view, record, viewer)
+    editForm !== undefined && editFormOffered(view, record, viewer, formatting?.timeZone)
       ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: writes.busy(entity.id, record.id), onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
       : [];
 
@@ -501,7 +514,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
           flight.failed();
           settle();
           setErrors(moveErrors(error));
-          announce(`Could not update ${title}: ${failureMessage(error)}`);
+          announce(changeFailed("update", title, error));
           setReloads((n) => n + 1);
         },
       );
@@ -619,7 +632,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
         flight.failed();
         settle();
         setErrors(moveErrors(error));
-        announce(`Could not move ${title}: ${failureMessage(error)}`);
+        announce(changeFailed("move", title, error));
         setReloads((n) => n + 1); // show the server's state
       },
     );

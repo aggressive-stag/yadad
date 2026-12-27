@@ -6,6 +6,7 @@ import { NO_PARAMS, resolveParams } from "@yadad/runtime";
 import type { ParamsHolder, ReadyParams, ResolvedParams } from "@yadad/runtime";
 import { Activity, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
+import { followsClock, useClock } from "./relative.js";
 import { useContentStable } from "./use-stable.js";
 
 export interface ParamScope {
@@ -22,7 +23,8 @@ const readyKey = (ready: ReadyParams): string => JSON.stringify([[...ready.value
 /**
  * Resolves `view`'s params. A ready result stays the **same object** while its values are the same, whatever the
  * host rebuilt, so effects and memos may depend on it. A relative default ("today") is worked out when the view
- * opens and when a given value or `now` changes, never on an unrelated render.
+ * opens, when a given value or `now` changes, at midnight and when the page is shown again, never on an
+ * unrelated render.
  */
 export function useParamScope(view: ParamsHolder & { readonly id: string }, params: ParamValues | undefined, now?: Date): ParamScope {
   const declared = view.params;
@@ -30,7 +32,9 @@ export function useParamScope(view: ParamsHolder & { readonly id: string }, para
   // Only the declared ids: a host may keep one object for the whole page.
   const raw = useContentStable((declared ?? []).map((p) => (given !== undefined && Object.hasOwn(given, p.id) ? given[p.id] : undefined)));
   const nowMs = now?.getTime();
-  const fresh = useMemo(() => resolveParams(view, given, nowMs === undefined ? undefined : new Date(nowMs)), [declared, raw, nowMs]);
+  // A relative default ("today") is worked out again at midnight and when the page is shown again (item 9).
+  const tick = useClock(followsClock(declared), undefined, now);
+  const fresh = useMemo(() => resolveParams(view, given, nowMs === undefined ? undefined : new Date(nowMs)), [declared, raw, nowMs, tick]);
   const last = useRef<{ readonly key: string; readonly ready: ReadyParams } | undefined>(undefined);
   let resolved = fresh;
   if (fresh.status === "ready" && fresh !== NO_PARAMS) {
