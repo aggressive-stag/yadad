@@ -119,6 +119,8 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
   const [restored, setRestored] = useState<RestoredDraft | null>(initial);
   const [state, setState] = useState<FormState>(initial ? { values: initial.values, errors: initial.invalidFields } : emptyFormState);
   const [saving, setSaving] = useState(false);
+  // After "Load the latest version": which typed fields the other change touched too, to say so beside the form.
+  const [loadedLatest, setLoadedLatest] = useState<{ readonly clashes: readonly { readonly label: string; readonly theirs: string }[] } | null>(null);
   // Only input typed in this session is written back, so restoring alone never touches the stored draft.
   const typed = useRef(false);
   if (record !== seenRecord) {
@@ -129,6 +131,7 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
     const draft = record?.id === seenRecord?.id ? undefined : store?.load(view.id, record?.id);
     const next = draft ? restoreDraft(entity, draft, record?.version) : null;
     setRestored(next);
+    setLoadedLatest(null);
     setState(next ? { values: next.values, errors: next.invalidFields } : emptyFormState);
   }
   // What the form shows: the record's values under what the viewer changed (a create form has no record).
@@ -235,10 +238,45 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
       setRestored(null);
       setState(emptyFormState);
       if (base) setBase(result.record);
+      setLoadedLatest(null);
       onSaved?.(result.record);
     } else {
       setState((s) => ({ ...s, errors: result.errors }));
     }
+  }
+
+  /**
+   * After a conflict (RFC 0013 fix 2): read the newer record and make it the form's base, so the next save
+   * goes under its version. What was typed stays exactly as typed. Nothing is written here; a field both
+   * sides changed is named, with the other value, so the person sees what a save would replace.
+   */
+  async function loadLatest(): Promise<void> {
+    if (!adapter || !base || saving) return;
+    setSaving(true);
+    let latest: DataRecord | null;
+    try {
+      latest = await adapter.findOne(entity.id, base.id);
+    } catch (error) {
+      setSaving(false);
+      setState((s) => ({ ...s, errors: [{ path: "", code: "invalid-value", message: error instanceof Error ? error.message : "Could not load the latest version.", hint: "Try again." }] }));
+      return;
+    }
+    setSaving(false);
+    if (latest === null) {
+      setState((s) => ({ ...s, errors: [{ path: "", code: "not-found", message: "This record no longer exists.", hint: "Reload to refresh the list." }] }));
+      return;
+    }
+    const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const clashes = Object.keys(state.values)
+      .filter((id) => !same(base.values[id], latest.values[id]) && !same(state.values[id], latest.values[id]))
+      .map((id) => {
+        const field = entity.fields.find((f) => f.id === id);
+        const theirs = latest.values[id];
+        return { label: field?.label ?? id, theirs: theirs === undefined || theirs === null || theirs === "" ? "(empty)" : typeof theirs === "object" ? JSON.stringify(theirs) : String(theirs) };
+      });
+    setBase(latest);
+    setState((s) => ({ values: s.values, errors: [] }));
+    setLoadedLatest({ clashes });
   }
 
   /** One atomic flush of the composer (RFC 0009 item 4): N validated rows, one `batch create`. */
@@ -361,7 +399,20 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
           <span data-yadad-batch-count={view.id} role="status">{rows.length} {rows.length === 1 ? "row" : "rows"}</span>
         </div>
       )}
+      {loadedLatest !== null && (
+        <div role="status" data-yadad-form-loaded-latest={view.id}>
+          <p>Loaded the latest version. What you typed is kept.</p>
+          {loadedLatest.clashes.length > 0 && (
+            <p>
+              Also changed by someone else: {loadedLatest.clashes.map((c) => `${c.label} (now ${c.theirs})`).join(", ")}. Saving replaces {loadedLatest.clashes.length === 1 ? "it" : "them"} with what you typed.
+            </p>
+          )}
+        </div>
+      )}
       {formErrors.length > 0 && <ErrorSummary errors={formErrors} />}
+      {base && state.errors.some((e) => e.code === "conflict") && (
+        <Button label="Load the latest version" type="button" variant="secondary" disabled={saving} onPress={() => void loadLatest()} />
+      )}
       {formLevelBatchErrors.length > 0 && <ErrorSummary errors={formLevelBatchErrors} />}
       <Button label={isBatch ? "Add" : "Save"} type="submit" variant="primary" disabled={saving} />
     </form>

@@ -151,6 +151,81 @@ describe("FormRenderer with a record", () => {
     expect((await db.findOne("task", a.id))?.values).toMatchObject({ title: "Mine", status: "done" });
   });
 
+  describe("Load the latest version after a conflict (RFC 0013 fix 2)", () => {
+    const conflict = async (db: DataAdapter, a: DataRecord, theirs: Record<string, unknown>, extra: Partial<Parameters<typeof FormRenderer>[0]> = {}) => {
+      const latest = await db.update("task", a.id, theirs as never, { entityRevision: 2, baseVersion: a.version });
+      const view = mountForm(db, a, extra);
+      return { latest, view };
+    };
+    const save = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      return screen.findByRole("alert");
+    };
+    const titleInput = () => screen.getByTestId("input-title") as HTMLInputElement;
+
+    test("takes the newer record, keeps what was typed, and a save then goes under the newer version", async () => {
+      const { db, a } = await seed();
+      const { adapter, update } = spied(db);
+      const { latest } = await conflict(adapter, a, { reason: "changed" });
+      fireEvent.change(titleInput(), { target: { value: "Mine" } });
+      await save();
+      fireEvent.click(screen.getByRole("button", { name: "Load the latest version" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(titleInput().value).toBe("Mine"); // typed input is kept
+      expect((screen.getByTestId("input-reason") as HTMLInputElement).value).toBe("changed"); // the newer value is shown
+      expect(screen.getByText(/Loaded the latest version/)).toBeTruthy();
+      update.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+      expect(update).toHaveBeenCalledWith("task", a.id, { title: "Mine" }, { entityRevision: 2, baseVersion: latest.version });
+      expect((await db.findOne("task", a.id))?.values).toMatchObject({ title: "Mine", reason: "changed" });
+    });
+
+    test("a second conflict straight after offers it again and loses nothing", async () => {
+      const { db, a } = await seed();
+      await conflict(db, a, { reason: "changed" });
+      fireEvent.change(titleInput(), { target: { value: "Mine" } });
+      await save();
+      fireEvent.click(screen.getByRole("button", { name: "Load the latest version" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      const again = await db.update("task", a.id, { reason: "again" }, { entityRevision: 2, baseVersion: (await db.findOne("task", a.id))!.version });
+      await save();
+      expect(titleInput().value).toBe("Mine");
+      expect((await db.findOne("task", a.id))?.values["title"]).toBe("Alpha"); // still not overwritten
+      fireEvent.click(screen.getByRole("button", { name: "Load the latest version" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect((screen.getByTestId("input-reason") as HTMLInputElement).value).toBe("again");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(async () => expect((await db.findOne("task", a.id))?.values["title"]).toBe("Mine"));
+      expect((await db.findOne("task", a.id))?.version).not.toBe(again.version);
+    });
+
+    test("a field both sides changed keeps the typed value, says so with the other value, and writes nothing until Save", async () => {
+      const { db, a } = await seed();
+      const { adapter, update } = spied(db);
+      await conflict(adapter, a, { title: "Theirs" });
+      fireEvent.change(titleInput(), { target: { value: "Mine" } });
+      await save();
+      update.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Load the latest version" }));
+      const note = await screen.findByText(/also changed/i);
+      expect(note.textContent).toContain("Title");
+      expect(note.textContent).toContain("Theirs");
+      expect(titleInput().value).toBe("Mine");
+      expect(update).not.toHaveBeenCalled(); // loading never saves
+      expect((await db.findOne("task", a.id))?.values["title"]).toBe("Theirs");
+    });
+
+    test("is offered for a conflict only", async () => {
+      const { db, a } = await seed();
+      mountForm(db, a);
+      fireEvent.change(titleInput(), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("alert");
+      expect(screen.queryByRole("button", { name: "Load the latest version" })).toBeNull();
+    });
+  });
+
   test("a second save uses the version the first one returned", async () => {
     const { db, b } = await seed();
     const { adapter, update } = spied(db);
