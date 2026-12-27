@@ -345,6 +345,19 @@ const [list, setList] = useState<string>();
 
 When `list` changes the table goes back to page 1. A row edit that was still open is kept and comes back when its record is listed again, so switching lists never loses typed text.
 
+A task added on that page should belong to that list. The add form says so with `initial`, what a new record starts with:
+
+```json
+{
+  "kind": "form", "specVersion": 10, "id": "add_to_list", "entity": "task", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "list", "label": "List", "type": "reference", "entity": "list" }],
+  "initial": [{ "field": "list", "value": { "param": "list" } }],
+  "sections": [{ "id": "main", "items": [{ "field": "title" }] }]
+}
+```
+
+The form shows no list picker; the list is saved with the task. Name the form in the table's `addForm`. A title typed on one list's page is kept for that list and never lands in another. A field you do show may start from a value too (a status of "open", today's date); it is only a suggestion until the person changes it. See [starting values](reference.md#starting-values).
+
 ## Interlude: "since Monday", and words for an empty table
 
 A filter can follow the calendar. `{ "startOf": "week" }` is this Monday in the viewer's zone, on a `date` or `datetime` field, and it moves on by itself at midnight. `emptyText` says what an empty result means:

@@ -153,7 +153,7 @@ A **param** is a value chosen while the app runs: a day, a record, a search text
 - While a required param is missing, the view shows the message (once on a dashboard) and reads nothing: no query, no reference choices, no `findOne`.
 - When a value changes, a table goes back to page 1; the viewer's sort and other quick filters stay, and a quick filter the param starts is set to the new value. A board re-reads; a calendar moves to the anchor's period. A late answer for the old value is ignored. Relative defaults ("today") are worked out when the view opens and again when a given value or `now` changes.
 - **Typed text is kept.** A table's open row edit stays open if its record is still listed. If it is not, the edit closes, the table says "Unsaved changes to <name> are kept", and the edit comes back when the record is listed again (or the viewer discards it). Nothing typed is ever saved to another record. A form keeps what was typed, also while a param is missing; it is the same form after the change, so a new record is created from what is on screen. An open edit form and an open record-action dialog stay open and write to their own record.
-- Forms declare params so that a dashboard or a table can pass values through them; a form's fields do not start from params yet (RFC 0013 items 3 and 4).
+- A form reads params in its [starting values](#starting-values); a dashboard or a table passes them on to it.
 
 **Outside a renderer.** Resolve params with `resolveParams` and `resolveFilter` from `@yadad/runtime` before you query. A filter that still holds a `{ "param" }` matches nothing instead of widening.
 
@@ -178,6 +178,7 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 }
 ```
 
+- **Unsaved input** is what the person changed. A field put back to the value it was loaded with is not: it is left out of the save and the draft, so it never overwrites what someone else changed meanwhile. This holds for an open row edit and a checklist row too. Empty text, an empty list and no value are the same (for a checkbox, also unchecked); a datetime is compared to the minute.
 - **Batch composer.** `"repeat": "batch"` shows the field set several times and creates all the records in one write that either saves them all or none. It only creates, so it cannot be an `editForm`.
 - **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record). The add box is an input and a button; after an add the cursor returns to the emptied box and the new step is not opened for editing, so several steps can be typed with the keyboard alone. A checklist always has its add box; there is no key that removes it, and Remove is hidden only when the server's `can` withholds the title field.
 
@@ -190,6 +191,30 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
   ]
 }
 ```
+
+### Starting values
+
+`initial` says what a **new** record starts with: a list of `{ "field", "value" }`, each field once.
+
+```json
+{
+  "kind": "form", "specVersion": 10, "id": "add_task", "entity": "task", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "project", "label": "Project", "type": "reference", "entity": "project" }],
+  "initial": [
+    { "field": "project", "value": { "param": "project" } },
+    { "field": "status", "value": "open" }
+  ],
+  "sections": [{ "id": "main", "items": [{ "field": "title" }, { "field": "status" }] }]
+}
+```
+
+- `value` is a fixed value (a list of strings for a tags field), `{ "daysFromToday": 0 }` (date), `{ "hoursFromNow": 0 }` (datetime), `{ "startOf": "week" }` (date or datetime) or `{ "param": "<id>" }` of a param whose type fits the field. The validator refuses what could never be saved: a read-only field, a value the field does not accept, an empty value.
+- **A field need not be on the form.** It is saved with the record all the same: that is how a task gets its project without a picker. A value that breaks the field's rules (a param can bring one) refuses the save with a message naming the field.
+- **Creating only.** A form that edits a record ignores `initial`, and waits for no param that only `initial` reads. A [batch composer](#form) applies it to every row. After a save the next record starts from the starting values again. A table's add form closes after its save, and opens with them again.
+- **A starting value is not typed input.** It alone leaves no draft. Until the person changes a field on the form, it follows the param; after that nothing overwrites it. A field changed and put back counts as untouched. A field the person empties stays empty and is not sent.
+- **What the form is about.** When a `{ "param" }` starts a field that is not on the form (or is on it with a `visibleWhen`), another value of that param makes it another form: what was typed is set aside under the old value, the form says so, and it returns with that value. It is kept in the draft store, under the form and those values, or without a store in memory while the form is mounted. Nothing typed for one value is saved under another.
+- Relative values are counted when the form opens and after each save, so a form left open over midnight does not change. The same holds for a param's relative `default` that the host does not give.
+- **The viewer.** A field whose `visibleWhen` can never hold for this viewer, whatever the record says, gets no starting value. A field hidden by the record's own values keeps it, unless the item says `clearWhenHidden`.
 
 ## Table
 

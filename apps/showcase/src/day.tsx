@@ -1,4 +1,4 @@
-// RFC 0013 item 1: a page where the host chooses a day and an exercise, and the dashboard follows.
+// RFC 0013 items 1 and 3: a page where the host chooses a day and an exercise, and the dashboard follows.
 
 import type { DashboardView, DataAdapter, EntityDocument, FormView, Registry, TableView } from "@yadad/core";
 import { DashboardRenderer } from "@yadad/renderer";
@@ -50,7 +50,10 @@ const logLift: FormView = {
   entity: "lift",
   revision: 1,
   dataSource: "day",
-  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "day" }, { field: "weight" }, { field: "reps" }] }],
+  // RFC 0013 item 3: a lift logged here belongs to the chosen day, without a day picker.
+  params,
+  initial: [{ field: "day", value: { param: "day" } }, { field: "reps", value: 5 }],
+  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "weight" }, { field: "reps" }] }],
 };
 
 const dayHome: DashboardView = {

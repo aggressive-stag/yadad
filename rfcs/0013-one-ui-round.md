@@ -247,6 +247,21 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 
 **Size.** One card for `initial` and the unsaved-input rules, one for `startFrom` and the action default.
 
+**`initial` is implemented** (card 110g); `startFrom` and the action default are not yet.
+
+**Decided while building `initial`.** Where the text above is silent or wrong, this is what shipped:
+
+- *Values.* A tags field takes a list of strings. The validator refuses a read-only field, a value the field could never be saved with (type, options, limits, step, an unticked required box the form does not show), an empty value and a param of the wrong type. A relative value against a field's `min` or `max` is not checked: it may fit on one day and not on another.
+- *Not on the form.* For rule 2 this means: no item, or an item with a `visibleWhen`, since the person may not be seeing it. Only values from a `{ "param" }` count: a constant or a relative value is the document's own, and putting it in the key would hide a draft whenever it changed, or the next morning. A relative param `default` the host does not give is such a value too, also when a dashboard or table passes it down, and it is held from when the form opened or last saved. An unset optional param adds nothing to the key.
+- *The key* is the store's record id `new:[["<field>",<value>],...]`; without such values it stays `new`. A form that gains a hidden starting value does not load its old `new` draft while the param is set: nobody knows which value it was typed for. It loads where the param is unset.
+- *Emptied.* A starting value the person empties stays empty, and nothing is sent for the field.
+- *The viewer.* A field whose `visibleWhen` can never hold for this viewer gets no starting value. A field hidden by the record's values keeps it unless `clearWhenHidden`.
+- *Editing.* A record form needs no param that only `initial` reads, and a table with only an `editForm` need not declare it.
+- *Put back.* A field put back to the value it was loaded with (or to its starting value) stops counting as typed, in edit forms, row edits and checklist rows. Empty text, an empty list and no value are one; for a checkbox so is unchecked; datetimes are compared to the minute. In a row or checklist edit an untouched field shows the value the edit holds, not one read since.
+- *Two forms of one view* share a draft when their keys are equal, and the last to type wins. A form clears only a draft it wrote or restored itself.
+- *A save still out* when the value changes clears or reports the old value's input, not what is on screen. What is typed while a save is out stays.
+- *State grid.* The `fill` axis gains `started` for a form with `initial`; in `empty` the fields with a starting value are emptied. A state's `values` are what was typed.
+
 ### 4. A form for one known record
 
 **Source.** The workout log: a settings form (one record per person), and one exercise's details on a tab. Any detail page has the same need.
