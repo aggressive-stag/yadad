@@ -396,6 +396,8 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 ### 11. A dashboard that says something was saved
 
+**Implemented** in `@yadad/renderer` 0.24.0. A batch composer calls `onSaved` once per record.
+
 **Source.** The workout log: saving a set starts a rest timer, and the form sits in a dashboard.
 
 **Problem.** Tables, calendars and boards have `onChanged` and forms have `onSaved`. A dashboard uses both internally and passes neither on.
@@ -410,6 +412,8 @@ readonly onChanged?: (itemId: string) => void;                     // any embedd
 A form's save calls both, `onSaved` first. A reload calls neither. **Contract, state grid, components.** None. **Host code.** It lets the workout log use one dashboard instead of a form beside one. **Size.** One or two commits.
 
 ### 12. Typing several checklist rows in a row
+
+**Implemented** in `@yadad/renderer` 0.24.0. RFC 0009 item 3 carries a pointer to this change.
 
 **Source.** The task app: type a step, press Enter, type the next.
 
@@ -499,6 +503,8 @@ The suite needs answers the protocol document does not give. These are the propo
 ## Fix without a contract change
 
 Found while checking the claims. Each is a bug or a wrong sentence, and none waits for a decision.
+
+**Fixes 1 to 5 are implemented** in `@yadad/renderer` 0.24.0 (fix 3 also in `@yadad/runtime` 0.23.1). Each was confirmed with a failing test first. Fix 2 reads the record again with `findOne` instead of using the conflict's `current`, which the form's error list does not carry. Fix 3 needed `clearDrafts` to remember when it ran, so a flush after sign-out cannot bring a cleared draft back. Fix 1: a field the entity requires but the form hides from the viewer blocks the save with a message naming the field, as the form does on its own.
 
 1. A table's `addForm` does not receive `viewer` or `drafts`. It falls back to the viewer document's defaults, so it can show a field the viewer should not see.
 2. After a conflict in an edit form there is no way to take the newer version from the form itself. The conflict already carries the current record. Offer "Load the latest version": it replaces the record under the form and keeps what was typed.
