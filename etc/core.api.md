@@ -1179,6 +1179,13 @@ export const PARAM_TEXT_MAX = 500;
 export const PARAM_TYPES: readonly ["text", "number", "boolean", "date", "datetime", "reference"];
 
 // @public
+export interface ParamBase {
+    readonly id: string;
+    readonly label: string;
+    readonly optional?: boolean;
+}
+
+// @public
 export type ParamDeclaration = TextParam | NumberParam | BooleanParam | DateParam | DatetimeParam | ReferenceParam;
 
 // @public

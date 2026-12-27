@@ -542,9 +542,6 @@ export function instantToLocal(instant: string, timeZone: string): string;
 export function isoWeekMonday(date: Date): string;
 
 // @public
-export const isParamId: (id: string) => boolean;
-
-// @public
 export type Json = string | number | boolean | null | readonly Json[] | {
     readonly [key: string]: Json;
 };
