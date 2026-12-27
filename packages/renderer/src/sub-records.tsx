@@ -1,5 +1,6 @@
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, RecordActionItem, RecordValues, ReferenceField, Registry, SubRecordSection } from "@yadad/core";
-import { adapterFailure, canEditField, sameFieldValue, sortRecords, submitEdit, submitForm } from "@yadad/runtime";
+import { adapterFailure, canEditField, planRowMove, sameFieldValue, sortRecords, submitEdit, submitForm, submitMove } from "@yadad/runtime";
+import type { MoveDirection, MoveResult } from "@yadad/runtime";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
@@ -20,6 +21,9 @@ import type { Failure } from "./load-failure.js";
  * a dialog: the row being typed stays on screen and keeps focus, the way the
  * table keeps focus after an action, and after an add the cursor returns to the
  * emptied add box (RFC 0013 item 12).
+ *
+ * With `movable` (RFC 0013 item 6) each row also has Move up and Move down. A
+ * move is one batch of updates, and the list is read again after it, saved or not.
  */
 export interface SubRecordSectionProps {
   readonly entity: EntityDocument;
@@ -38,6 +42,24 @@ export interface SubRecordSectionProps {
 
 /** The most rows a checklist loads, the records protocol's own per-request cap. */
 const CHECKLIST_LIMIT = 500;
+
+/** The move whose answer, and then whose re-read, is awaited. */
+interface Moving {
+  readonly rowId: string;
+  readonly direction: MoveDirection;
+  /** The reload that ends it: none until the move is answered. */
+  after: number;
+}
+
+/** What is said when a move did not go through. */
+function moveRefused(result: Extract<MoveResult, { ok: false }>): string {
+  if (result.unsupported === true) return "This server cannot reorder the list, so the move was not saved.";
+  if (result.errors.some((e) => e.code === "conflict" || e.code === "not-found")) return "This list was changed elsewhere, so nothing was moved.";
+  const messages = result.errors.map((e) => e.message).join(" ");
+  // No answer is not a refusal: the server may have saved it.
+  if (result.errors.some((e) => e.code === "network")) return `${messages} The move may not have been saved. Check the list before you move it again.`;
+  return `${messages} The move was not saved.`.trim();
+}
 
 /** The row being edited: its id, the values typed so far, and the errors of the last try. */
 interface EditingRow {
@@ -69,12 +91,21 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   const focusRow = useRef<string | undefined>(undefined);
   // Set after an add: the add box takes focus once it is enabled again.
   const refocusAdd = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+  /** A move is out: no second one starts until the list has been read again. */
+  const [moving, setMoving] = useState(false);
+  const move = useRef<Moving | undefined>(undefined);
+  /** The move that just ended: focus goes back to its button. */
+  const movedFocus = useRef<Moving | undefined>(undefined);
 
   const child = refEntities?.get(sub.entity);
   const viaField = child?.fields.find((f): f is ReferenceField => f.type === "reference" && f.id === sub.via);
   const titleField = child?.fields.find((f) => f.id === sub.titleField && f.type === "text");
   const doneField = child?.fields.find((f) => f.id === sub.doneField && f.type === "boolean");
   const orderField = sub.orderField === undefined ? undefined : child?.fields.find((f) => f.id === sub.orderField && f.type === "number");
+
+  const movable = sub.movable === true && orderField !== undefined && orderField.readOnly !== true;
+  const byOrder = useCallback((items: readonly DataRecord[]): readonly DataRecord[] => (orderField === undefined ? items : sortRecords(items, [{ field: orderField.id, dir: "asc" }])), [orderField]);
 
   const references = useReferences(adapter, refEntities, viaField ? [viaField] : [], []);
   const announce = useCallback((text: string): void => setAnnouncement((a) => ({ seq: (a?.seq ?? 0) + 1, text })), []);
@@ -83,7 +114,10 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   // the version it answered (card 110o), never past a typed title that came back different.
   const writes = useRecordWrites(adapter, (write) => {
     if (write.entity !== child?.id) return;
-    setRows((r) => applyWrite(r, write));
+    setRows((r) => {
+      const next = applyWrite(r, write);
+      return movable && next !== r ? byOrder(next) : next;
+    });
     setEditing((e) => {
       if (e === null) return e;
       const record = rebaseHeld(write.entity, e.record, write, e.values);
@@ -100,6 +134,12 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       return;
     }
     let live = true;
+    const endMove = (): void => {
+      if (move.current === undefined || reloads < move.current.after) return;
+      movedFocus.current = move.current;
+      move.current = undefined;
+      setMoving(false);
+    };
     const since = writes.mark(); // writes answered while this read is out are put into what it brings
     setStatus("loading");
     void adapter
@@ -112,14 +152,16 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       .then((page) => {
         if (!live) return;
         const items = writes.apply(child.id, since, page.items);
-        setRows(orderField === undefined ? items : sortRecords(items, [{ field: orderField.id, dir: "asc" }]));
+        setRows(byOrder(items));
         setMore(page.total !== undefined ? page.total > page.items.length : (page.next ?? null) !== null);
         setStatus("loaded");
+        endMove();
       })
       .catch((error: unknown) => {
         if (!live) return;
         setFailure(failureOf(error));
         setStatus("failed");
+        endMove();
       });
     return () => {
       live = false;
@@ -145,6 +187,21 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     document.getElementById(`${uid}-new-${sub.titleField}`)?.focus();
   });
 
+  // The move buttons are disabled while a move is out, which drops focus in a browser, and a row that moved is
+  // taken out of the page and put back. Afterwards focus returns to the pressed button, or to the other one when
+  // the row reached an end, unless the viewer has gone elsewhere meanwhile.
+  useEffect(() => {
+    const ended = movedFocus.current;
+    if (ended === undefined || moving) return;
+    movedFocus.current = undefined;
+    const group = [...(root.current?.querySelectorAll("[data-yadad-move]") ?? [])].find((g) => g.getAttribute("data-yadad-move") === ended.rowId);
+    const active = document.activeElement;
+    if (group === undefined || (active !== null && active !== document.body && !group.contains(active))) return;
+    const [up, down] = group.querySelectorAll("button");
+    const order = ended.direction === "up" ? [up, down] : [down, up];
+    order.find((b) => b !== undefined && !b.disabled)?.focus();
+  });
+
   const refuse = useCallback((errors: readonly DocumentError[]): void => {
     announce(errors.map((e) => (e.code === "conflict" || e.code === "network" ? `${e.message} ${e.hint ?? ""}`.trim() : e.message)).join(" ") || "The write was refused.");
     // The row on screen is out of date: load what the server has, so the next try can succeed.
@@ -156,10 +213,58 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     return typeof value === "string" && value !== "" ? value : "(untitled)";
   };
 
+  /**
+   * The position of a new row on a movable list: the highest one plus one. None while the whole list is not
+   * on screen, or while some row has none: an empty position sorts after every number, so the new row would
+   * land above it.
+   */
+  function nextPosition(): RecordValues {
+    if (!movable || more || status === "failed" || (status === "loading" && rows.length === 0)) return {};
+    const positions = rows.map((r) => r.values[orderField.id]).filter((v): v is number => typeof v === "number");
+    if (positions.length < rows.length && orderField.required !== true) return {};
+    return { [orderField.id]: Math.floor(Math.max(0, ...positions)) + 1 };
+  }
+
+  /** The move of `row`, when there is a place to go and the viewer may write every row it takes. */
+  function moveOf(row: DataRecord, direction: MoveDirection) {
+    if (orderField === undefined) return undefined;
+    const planned = planRowMove(rows, orderField.id, row.id, direction);
+    return planned?.updates.every((u) => canEditField(u.record, orderField.id)) === true ? planned : undefined;
+  }
+
+  async function moveRow(row: DataRecord, direction: MoveDirection): Promise<void> {
+    const planned = moveOf(row, direction);
+    if (!child || planned === undefined || busy || move.current !== undefined) return;
+    const title = titleOf(row);
+    if (planned.updates.some((u) => writes.busy(child.id, u.record.id))) {
+      announce(`Could not move ${title}: a row is still being saved. Try again.`);
+      return;
+    }
+    const current: Moving = { rowId: row.id, direction, after: Number.POSITIVE_INFINITY };
+    move.current = current;
+    setMoving(true);
+    setBusy(true);
+    const flights = planned.updates.map((u) => ({ id: u.record.id, flight: writes.start(child.id, u.record) }));
+    const result = await submitMove(child, planned, adapter);
+    setBusy(false);
+    if (result.ok) {
+      for (const { id, flight } of flights) flight.answered(result.records.find((r) => r.id === id));
+      announce(`Moved ${title} to position ${planned.position} of ${rows.length}.`);
+    } else {
+      for (const { flight } of flights) flight.failed();
+      announce(moveRefused(result));
+    }
+    // Read again either way: what the server has, with anything others did meanwhile.
+    setReloads((n) => {
+      current.after = n + 1;
+      return n + 1;
+    });
+  }
+
   async function addRow(): Promise<void> {
     if (!child || !viaField || !parent || busy) return;
     setBusy(true);
-    const values: RecordValues = { ...draft, [viaField.id]: parent.id };
+    const values: RecordValues = { ...draft, [viaField.id]: parent.id, ...nextPosition() };
     const result = await submitForm(child, values, adapter);
     setBusy(false);
     if (result.ok) {
@@ -280,7 +385,25 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
         ? <button type="button" data-yadad-sub-record-edit={row.id} onClick={() => { focusRow.current = row.id; setEditing({ record: row, values: {}, errors: [] }); }}>{titleOf(row)}</button>
         : <span>{titleOf(row)}</span>;
     const done = doneField === undefined ? null : renderInput(registry, doneField, row.values[doneField.id], { inputId: `${uid}-${row.id}-${doneField.id}`, invalid: false, labelledBy: `${uid}-col-done` }, () => void toggleDone(row), references);
-    return [done, title, ...(titleErrors.length > 0 ? [<span key="err" role="alert" id={errorId}>{titleErrors.map((e) => e.message).join(" ")}</span>] : [])];
+    const problem = titleErrors.length > 0 ? <span key="err" role="alert" id={errorId}>{titleErrors.map((e) => e.message).join(" ")}</span> : null;
+    if (!canMove) return [done, title, ...(problem === null ? [] : [problem])];
+    // The moves have a column of their own, so a title's error stays with its title.
+    return [done, <>{title}{problem}</>, moveButtons(row)];
+  };
+
+  // A list cut off at the limit has no move controls: the rows not loaded have positions too.
+  const canMove = movable && !more;
+
+  const moveButtons = (row: DataRecord): ReactNode => {
+    if (orderField === undefined || !canEditField(row, orderField.id)) return null;
+    return (
+      // The group names the row, so twenty "Move up" buttons are not twenty alike.
+      <span role="group" aria-label={`Move ${titleOf(row)}`} data-yadad-move={row.id} style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)" }}>
+        {(["up", "down"] as const).map((direction) => (
+          <Button key={direction} label={direction === "up" ? "Move up" : "Move down"} type="button" variant="secondary" disabled={busy || moving || moveOf(row, direction) === undefined} onPress={() => void moveRow(row, direction)} />
+        ))}
+      </span>
+    );
   };
 
   const actionsFor = (row: DataRecord): readonly RecordActionItem[] | undefined => {
@@ -299,8 +422,9 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
 
   const draftValue = draft[sub.titleField];
   return (
-    <div data-yadad-sub-records={sub.entity}>
-      {announcement !== undefined && <p role="status" data-yadad-sub-records-status="">{announcement.text}</p>}
+    <div ref={root} data-yadad-sub-records={sub.entity}>
+      {/* A movable list keeps its live region from the start: one that appears with its text is often not read out. */}
+      {(announcement !== undefined || movable) && <p role="status" data-yadad-sub-records-status="">{announcement?.text}</p>}
       {status === "failed" && (failure?.network === true
         ? <LoadFailure registry={registry} failure={failure} onRetry={() => setReloads((n) => n + 1)} />
         : <ErrorSummary errors={[{ path: "", code: "type", message: failure?.message ?? "The rows could not be loaded.", hint: "Retry." }]} />)}
@@ -310,6 +434,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
         columns={[
           { id: doneField?.id ?? "done", headerId: `${uid}-col-done`, label: doneField?.label ?? "Done", sortable: false },
           { id: sub.titleField, headerId: `${uid}-col-title`, label: titleField?.label ?? "Title", sortable: false },
+          ...(canMove ? [{ id: "_move", headerId: `${uid}-col-move`, label: "Move", sortable: false }] : []),
         ]}
         rows={rows.map((row) => {
           const actions = actionsFor(row);
