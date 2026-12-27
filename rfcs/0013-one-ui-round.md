@@ -404,6 +404,16 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 ### 9. Dates tied to the calendar
 
+**Implemented** (card 110f): `@yadad/core` 0.24.0, `@yadad/runtime` 0.27.0, `@yadad/renderer` 0.28.0 and `@yadad/editor` 0.25.0. Settled while building it:
+
+- `{ "startOf" }` is accepted in conditions only. A param or quick filter default refuses it with a message saying why.
+- `offset` is at most 36500 days, 5200 weeks, 1200 months or 100 years, either way.
+- It uses the host's `formatting.timeZone`. `daysFromToday` still counts from the day of the environment's zone, as before.
+- A query builder or runtime call without the entity cannot tell a `date` from a `datetime`: the filter matches nothing and a figure is refused.
+- A record on screen is compared as a day or an instant by the shape of its own value.
+- A host that passes `now` owns the clock: nothing rolls over by itself.
+- On a rollover a cursor-paged table goes back to page 1, and an open row edit that left the page is set aside with what was typed.
+
 **Source.** The task app: "done since Monday". It computes Monday midnight in the host, refreshes it every minute and writes it into a cloned dashboard: about 60 lines.
 
 **Options.** (a) `{ "startOf": "week" }`, a third relative value. (b) A param the host computes (item 1): it would work, but every app would repeat the time-zone arithmetic. (c) Names such as `"thisWeek"`: one name per case.
@@ -423,6 +433,8 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 **State grid.** None new; filter probes learn the value. **Components.** None. **Host code.** Task app: about 60 lines. **Size.** Half a card, with item 10.
 
 ### 10. What an empty table says
+
+**Implemented** (card 110f): `@yadad/core` 0.24.0, `@yadad/renderer` 0.28.0 and `@yadad/editor` 0.25.0.
 
 **Source.** Both apps: "Workout log empty", "All clear". The renderer always says "No records yet."
 
@@ -464,6 +476,8 @@ A form's save calls both, `onSaved` first. A reload calls neither. **Contract, s
 **Size.** One commit and its focus test.
 
 ### 13. When the server cannot be reached
+
+**Implemented** (card 110f): `@yadad/core` 0.24.0, `@yadad/runtime` 0.27.0 and `@yadad/renderer` 0.28.0. Settled while building it: only a `fetch` that rejects with a `TypeError`, `TimeoutError` or `NetworkError`, or a successful answer whose body is cut off the same way, is `network`; an `AbortError` and a host wrapper's own errors pass through; the adapter sets no timeout of its own. A write with no answer adds "It may have been saved all the same, so check before you try again." A failed table, figure or checklist read offers "Retry"; calendars and boards already did.
 
 **Source.** The workout log on a phone with no signal shows the browser's own "Failed to fetch". It wraps `fetch` to fix that, in about 10 lines.
 
@@ -549,6 +563,8 @@ The suite needs answers the protocol document does not give. These are the propo
 Found while checking the claims. Each is a bug or a wrong sentence, and none waits for a decision.
 
 **Fixes 1 to 5 are implemented** in `@yadad/renderer` 0.24.0 (fix 3 also in `@yadad/runtime` 0.23.1). Each was confirmed with a failing test first. Fix 2 reads the record again with `findOne` instead of using the conflict's `current`, which the form's error list does not carry. Fix 3 needed `clearDrafts` to remember when it ran, so a flush after sign-out cannot bring a cleared draft back. Fix 1: a field the entity requires but the form hides from the viewer blocks the save with a message naming the field, as the form does on its own.
+
+**Fixes 6 to 8 are implemented** (card 110f) in `@yadad/core` 0.24.0 and `docs/reference.md`.
 
 1. A table's `addForm` does not receive `viewer` or `drafts`. It falls back to the viewer document's defaults, so it can show a field the viewer should not see.
 2. After a conflict in an edit form there is no way to take the newer version from the form itself. The conflict already carries the current record. Offer "Load the latest version": it replaces the record under the form and keeps what was typed.
