@@ -2,7 +2,7 @@
 // not typed input: a form keeps only what the person changed, and shows that over the starting values.
 
 import { isIsoDatetime, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant, sectionItems } from "@yadad/core";
-import type { Condition, EntityDocument, Field, FieldValue, FormView, ParamValues, RecordValues, ResolvedViewer } from "@yadad/core";
+import type { Condition, EntityDocument, Field, FieldValue, FormView, InitialValue, ParamValues, RecordAction, RecordValues, ResolvedViewer } from "@yadad/core";
 import { dateFromToday, instantFromNow } from "./condition.js";
 import { instantToLocal } from "./datetime.js";
 import { setFieldValue } from "./form.js";
@@ -10,6 +10,7 @@ import type { FormState } from "./form.js";
 import { resolveParams } from "./params.js";
 import type { ReadyParams } from "./params.js";
 import { periodStart } from "./periods.js";
+import { validateRecord } from "./record.js";
 
 /** What `startingValues` needs besides the documents and the params. */
 export interface StartingContext {
@@ -61,11 +62,54 @@ export function startingValues(entity: EntityDocument, view: FormView, params: R
     if (isParamRef(value)) {
       const given = params.values.get(value.param);
       if (given !== undefined) out[id] = given;
-    } else if (isRelativeDate(value)) out[id] = dateFromToday(value.daysFromToday, now);
-    else if (isRelativeInstant(value)) out[id] = instantFromNow(value.hoursFromNow, now);
-    else if (isPeriodStart(value)) {
-      if (field.type === "date" || field.type === "datetime") out[id] = periodStart(value, field.type, now, context.timeZone);
-    } else out[id] = value;
+    } else {
+      const fixed = fixedValue(field, value, now, context.timeZone);
+      if (fixed !== undefined) out[id] = fixed;
+    }
+  }
+  return out;
+}
+
+/** A relative value made fixed, a constant as it is. */
+function fixedValue(field: Field, value: Exclude<InitialValue, { readonly param: string }>, now: Date, timeZone: string | undefined): FieldValue | undefined {
+  if (isRelativeDate(value)) return dateFromToday(value.daysFromToday, now);
+  if (isRelativeInstant(value)) return instantFromNow(value.hoursFromNow, now);
+  if (isPeriodStart(value)) return field.type === "date" || field.type === "datetime" ? periodStart(value, field.type, now, timeZone) : undefined;
+  return value;
+}
+
+/**
+ * What a new record copies from `source` under `startFrom` (RFC 0013 item 3), by field id: the values of
+ * `startFrom.fields` that the field would take today. Left out: a read-only field, one the form does not show
+ * or this viewer can never see, an empty value and one that breaks the field's type, options or limits.
+ * `source` is the values of the record read, or of the record just saved.
+ */
+export function copiedValues(entity: EntityDocument, view: FormView, source: RecordValues, viewer?: ResolvedViewer): RecordValues {
+  const items = new Map(view.sections.flatMap(sectionItems).map((i) => [i.field, i]));
+  const out: Record<string, FieldValue> = {};
+  for (const id of view.startFrom?.fields ?? []) {
+    const field = entity.fields.find((f) => f.id === id);
+    const item = items.get(id);
+    if (field === undefined || item === undefined || field.readOnly === true) continue;
+    if (item.visibleWhen !== undefined && forViewer(item.visibleWhen, viewer) === false) continue;
+    const value = Object.hasOwn(source, id) ? source[id] : undefined;
+    if (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)) continue;
+    if (validateRecord({ ...entity, fields: [field] }, { [id]: value }).length > 0) continue;
+    out[id] = value;
+  }
+  return out;
+}
+
+/**
+ * What an action dialog's inputs hold when it opens (RFC 0013 item 3): each input's `default`, relative ones
+ * worked out from `context.now`. An input without one is left out.
+ */
+export function actionInputDefaults(action: RecordAction, context: StartingContext = {}): RecordValues {
+  const now = context.now ?? new Date();
+  const out: Record<string, FieldValue> = {};
+  for (const field of action.input ?? []) {
+    const value = field.default === undefined ? undefined : fixedValue(field, field.default, now, context.timeZone);
+    if (value !== undefined) out[field.id] = value;
   }
   return out;
 }

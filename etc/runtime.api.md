@@ -54,6 +54,9 @@ import type { ViewerFactValue } from '@yadad/core';
 export type ActionHandler = (record: DataRecord, input: RecordValues) => ActionOutcome;
 
 // @public
+export function actionInputDefaults(action: RecordAction, context?: StartingContext): RecordValues;
+
+// @public
 export function actionNeedsDialog(action: RecordAction): boolean;
 
 // @public
@@ -353,6 +356,9 @@ export function compareFieldValues(a: FieldValue | undefined, b: FieldValue | un
 
 // @public
 export function computeMeasure(records: readonly RecordValues[], measure: Measure): MeasureValue;
+
+// @public
+export function copiedValues(entity: EntityDocument, view: FormView, source: RecordValues, viewer?: ResolvedViewer): RecordValues;
 
 // @public
 export function createDraftStore(storage: DraftStorage, options?: string | DraftOptions): DraftStore;
