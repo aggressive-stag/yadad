@@ -57,7 +57,11 @@ export interface ConformanceOptions {
     readonly noEmptyState?: Readonly<Record<string, ConformanceNoEmptyState>>;
     readonly offers?: {
         readonly cursor?: boolean;
-        readonly batch?: boolean;
+        readonly batch?: boolean | {
+            readonly create?: boolean;
+            readonly delete?: boolean;
+            readonly update?: boolean;
+        };
         readonly total?: boolean;
         readonly create?: boolean;
         readonly delete?: boolean;

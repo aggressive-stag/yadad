@@ -851,6 +851,7 @@ export interface SubRecordDraft {
     readonly doneField: string;
     // (undocumented)
     readonly entity: string;
+    readonly movable?: boolean | undefined;
     // (undocumented)
     readonly orderField?: string | undefined;
     // (undocumented)

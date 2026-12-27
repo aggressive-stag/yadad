@@ -62,6 +62,11 @@ export interface BatchOperations {
         readonly id: string;
         readonly baseVersion?: string;
     }[];
+    readonly update?: readonly {
+        readonly id: string;
+        readonly values: RecordValues;
+        readonly baseVersion: string;
+    }[];
 }
 
 // @public (undocumented)
@@ -70,6 +75,7 @@ export interface BatchResult {
     readonly created: readonly DataRecord[];
     // (undocumented)
     readonly deleted: readonly string[];
+    readonly updated?: readonly DataRecord[];
 }
 
 // @public
@@ -1727,6 +1733,7 @@ export interface SubRecordSection {
     readonly addLabel?: string;
     readonly doneField: string;
     readonly entity: string;
+    readonly movable?: boolean;
     readonly orderField?: string;
     readonly titleField: string;
     readonly via: string;
@@ -1831,6 +1838,9 @@ export interface TagsField extends FieldBase {
     // (undocumented)
     readonly type: "tags";
 }
+
+// @public
+export function takesRowPositions(field: NumberField): boolean;
 
 // @public
 export const TEXT_MAX_LENGTH_CEILING = 100000;

@@ -636,6 +636,9 @@ export function moveCard(view: BoardView, entity: EntityDocument, field: Field, 
 // @public
 export function moveDay(view: CalendarView, entity: EntityDocument, record: DataRecord, day: string): MovePlan;
 
+// @public (undocumented)
+export type MoveDirection = "up" | "down";
+
 // @public
 export type MoveNoneReason = "not-editable" | "same-day" | "same-column";
 
@@ -662,6 +665,16 @@ export type MovePlan =
         readonly entityRevision: number;
         readonly baseVersion: string;
     };
+};
+
+// @public
+export type MoveResult = {
+    readonly ok: true;
+    readonly records: readonly DataRecord[];
+} | {
+    readonly ok: false;
+    readonly errors: readonly DocumentError[];
+    readonly unsupported?: true;
 };
 
 // @public
@@ -732,6 +745,9 @@ export function periodStart(value: PeriodStart, type: "date" | "datetime", now?:
 
 // @public
 export function periodTitle(anchor: string, mode: CalendarMode, weekStartsOn: number, locale?: string): string;
+
+// @public
+export function planRowMove(rows: readonly DataRecord[], orderField: string, id: string, direction: MoveDirection): RowMove | undefined;
 
 // @public
 export const quickRangeKey: (end: "from" | "to", fieldId: string) => string;
@@ -856,6 +872,15 @@ export function restoreDraft(entity: EntityDocument, draft: Draft, recordVersion
 
 // @public
 export function rowActionVisible(action: RowAction, viewer: ResolvedViewer): boolean;
+
+// @public
+export interface RowMove {
+    readonly position: number;
+    readonly updates: readonly {
+        readonly record: DataRecord;
+        readonly values: RecordValues;
+    }[];
+}
 
 // @public
 export type RowOpen =
@@ -1001,6 +1026,9 @@ export function submitEdit(entity: EntityDocument, record: DataRecord, patch: Re
 
 // @public
 export function submitForm(entity: EntityDocument, values: RecordValues, adapter: DataAdapter): Promise<SubmitResult>;
+
+// @public
+export function submitMove(entity: EntityDocument, move: RowMove, adapter: DataAdapter): Promise<MoveResult>;
 
 // @public (undocumented)
 export type SubmitResult = {
