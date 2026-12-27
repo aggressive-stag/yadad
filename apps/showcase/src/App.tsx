@@ -581,7 +581,7 @@ function viewEditor(mode: { readonly kind: "form" | "table" | "calendar" | "boar
   const wrap = (editor: (onChange: (v: ViewDocument) => void) => ReactNode): ReactNode => (
     <WithStatesPreview key={`${view?.id}-${view?.revision}`} view={view as ViewDocument} documents={documents} registry={registry} editor={editor} />
   );
-  if (view?.kind === "form") return wrap((onChange) => <FormViewEditor view={view} entity={entity} registry={registry} {...viewerProp} onSave={save} onChange={onChange} onCancel={close} />);
+  if (view?.kind === "form") return wrap((onChange) => <FormViewEditor view={view} entity={entity} registry={registry} {...viewerProp} entities={tableContext.entities} tables={tableContext.tables} onSave={save} onChange={onChange} onCancel={close} />);
   if (view?.kind === "table") return wrap((onChange) => <TableViewEditor view={view} entity={entity} registry={registry} {...viewerProp} context={tableContext} onSave={save} onChange={onChange} onCancel={close} />);
   if (view?.kind === "calendar") return wrap((onChange) => <CalendarViewEditor view={view} entity={entity} registry={registry} {...viewerProp} context={tableContext} onSave={save} onChange={onChange} onCancel={close} />);
   if (view?.kind === "board") return wrap((onChange) => <BoardViewEditor view={view} entity={entity} registry={registry} {...viewerProp} context={tableContext} onSave={save} onChange={onChange} onCancel={close} />);

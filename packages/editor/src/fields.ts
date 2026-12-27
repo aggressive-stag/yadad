@@ -48,6 +48,9 @@ export function fieldReferences(views: Iterable<ViewDocument>, entityId: string,
     if (view.entity !== entityId) continue;
     const at = (...path: (string | number)[]) => found.push(`${view.id}${jsonPointer(path)}`);
     if (view.kind === "form") {
+      view.startFrom?.fields.forEach((id, i) => {
+        if (id === fieldId) at("startFrom", "fields", i);
+      });
       view.sections.forEach((s, si) =>
         sectionItems(s).forEach((item, ii) => { // // RFC 0008/9: card 47b
           if (item.field === fieldId) at("sections", si, "items", ii);

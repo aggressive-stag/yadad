@@ -19,6 +19,7 @@ import type { EntityDocument } from '@yadad/core';
 import type { Field } from '@yadad/core';
 import type { FieldType } from '@yadad/core';
 import type { FieldValue } from '@yadad/core';
+import type { FormStartFrom } from '@yadad/core';
 import type { FormView } from '@yadad/core';
 import type { GridItem } from '@yadad/core';
 import type { InitialValue } from '@yadad/core';
@@ -313,6 +314,7 @@ export interface FormViewEditorProps {
     readonly onSave: (view: FormView) => void;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
+    readonly tables?: readonly TableView[];
     // (undocumented)
     readonly view: FormView;
     readonly viewer?: ViewerDocument;
@@ -742,6 +744,9 @@ export function setSeriesSort(view: DashboardView, tabId: string, itemId: string
 
 // @public
 export function setSeriesView(view: DashboardView, tabId: string, itemId: string, viewId: string, groupBy: SeriesWidget["groupBy"], measure: Measure): Result;
+
+// @public
+export function setStartFrom(view: FormView, entity: EntityDocument, from: FormStartFrom | undefined, tables?: readonly TableView[]): Result;
 
 // @public
 export function setStartingValue(view: FormView, entity: EntityDocument, fieldId: string, value: InitialValue | undefined): Result;

@@ -1,4 +1,4 @@
-import { ACTIONS_MAX, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, jsonPointer } from "@yadad/core";
+import { ACTIONS_MAX, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, jsonPointer, validateDocument } from "@yadad/core";
 import type { ActionConfirm, ActionInputField, Condition, DocumentError, EntityDocument, RecordAction, ViewDocument } from "@yadad/core";
 import type { Json, PatchOperation } from "@yadad/runtime";
 
@@ -108,6 +108,15 @@ const setOptional = (present: boolean, path: string, value: Json | undefined): P
 const refusedType = (field: ActionInputField): string | undefined =>
   (field as { readonly type?: string }).type === "reference" ? "An action cannot ask for a reference field: a picker needs a target query, which actions do not have yet." : undefined;
 
+/** Why the validator would refuse an input's `default`, if it would. */
+function refusedDefault(entity: EntityDocument, i: number, input: readonly ActionInputField[]): Result | undefined {
+  if (!input.some((f) => f.default !== undefined)) return undefined;
+  const actions = (entity.actions ?? []).map((a, n) => (n === i ? { ...a, input } : a));
+  const checked = validateDocument({ ...entity, actions });
+  const error = checked.ok ? undefined : checked.errors.find((e) => e.path.startsWith(`/actions/${i}/input/`) && e.path.endsWith("/default"));
+  return error === undefined ? undefined : { ok: false, error };
+}
+
 /**
  * Patch replacing an action's whole input list. An empty list removes the
  * key (the action then runs on a plain confirm); a reference type or more
@@ -121,6 +130,8 @@ export function setActionInput(entity: EntityDocument, actionId: string, input: 
     const why = refusedType(field);
     if (why !== undefined) return fail(["actions", at.i, "input"], why, `Use one of: ${ACTION_INPUT_FIELD_TYPES.join(", ")}.`);
   }
+  const bad = refusedDefault(entity, at.i, input);
+  if (bad) return bad;
   const guardOps: PatchOperation[] = [guard(entity), { op: "test", path: `/actions/${at.i}/id`, value: actionId }];
   const ops = setOptional(at.action.input !== undefined, `/actions/${at.i}/input`, input.length === 0 ? undefined : (input as unknown as Json));
   return ok(ops.length === 0 ? [] : [...guardOps, ...ops]);
@@ -136,6 +147,8 @@ export function addActionInput(entity: EntityDocument, actionId: string, field: 
   if (field.label.trim() === "") return fail(["actions", at.i, "input"], "An input field needs a label: it is the dialog's field label.", 'Give it a non-empty "label".');
   const why = refusedType(field);
   if (why !== undefined) return fail(["actions", at.i, "input"], why, `Use one of: ${ACTION_INPUT_FIELD_TYPES.join(", ")}.`);
+  const bad = refusedDefault(entity, at.i, [...input, field]);
+  if (bad) return bad;
   // RFC 6902's `add …/input/-` needs the array to exist; the first input creates the key itself.
   const add: PatchOperation = input.length === 0
     ? { op: "add", path: `/actions/${at.i}/input`, value: [field as unknown as Json] }
@@ -152,6 +165,8 @@ export function updateActionInput(entity: EntityDocument, actionId: string, fiel
   if (next.label.trim() === "") return fail(["actions", at.i, "input", i, "label"], "An input field needs a label: it is the dialog's field label.", "Keep a non-empty label.");
   const why = refusedType(next);
   if (why !== undefined) return fail(["actions", at.i, "input", i], why, `Use one of: ${ACTION_INPUT_FIELD_TYPES.join(", ")}.`);
+  const bad = refusedDefault(entity, at.i, (at.action.input ?? []).map((f, n) => (n === i ? next : f)));
+  if (bad) return bad;
   return ok([guard(entity), { op: "test", path: `/actions/${at.i}/id`, value: actionId }, { op: "test", path: `/actions/${at.i}/input/${i}/id`, value: fieldId }, { op: "replace", path: `/actions/${at.i}/input/${i}`, value: next as unknown as Json }]);
 }
 

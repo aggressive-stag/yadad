@@ -1,11 +1,13 @@
 import { useEditSession, FollowDocument } from "./follow-session.js";
 import { ACTION_INPUT_FIELD_TYPES, FIELD_TYPES } from "@yadad/core";
-import type { ActionConfirm, ActionConfirmTone, ActionInputField, DocumentError, EntityDocument, Field, FieldType, FieldValue, RecordAction, RecordValues, Registry, SelectField, ViewerDocument, ViewDocument } from "@yadad/core";
+import type { ActionConfirm, ActionConfirmTone, ActionInputDefault, ActionInputField, DocumentError, EntityDocument, Field, FieldType, FieldValue, RecordAction, RecordValues, Registry, SelectField, ViewerDocument, ViewDocument } from "@yadad/core";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { COMMON_PROPERTIES, FIELD_PROPERTIES, FIELD_TYPE_LABELS, fieldFromProperties, optionRowsFromValues, optionValuesFromRows, propertiesFromField } from "./field-options.js";
 import type { OptionRowDraft } from "./field-options.js";
 import { addAction, addActionInput, moveAction, removeAction, removeActionInput, setActionVisibleWhen, updateAction, updateActionInput } from "./actions.js";
+import { ActionDefaultControls, defaultDraft } from "./starting-values-panel.js";
+import type { DefaultDraft } from "./starting-values-panel.js";
 import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import type { ConditionDraft } from "./condition-builder.js";
 import { addField, removeField, updateField } from "./fields.js";
@@ -61,6 +63,8 @@ interface InputPanelState {
   readonly editing?: string;
   readonly type: (typeof ACTION_INPUT_FIELD_TYPES)[number];
   readonly values: RecordValues;
+  /** The input's `default` (RFC 0013 item 3). */
+  readonly fallback: DefaultDraft;
 }
 
 const INPUT_TYPE_LABELS = ACTION_INPUT_FIELD_TYPES.map((t) => FIELD_TYPE_LABELS[t]);
@@ -210,7 +214,11 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
 
   const applyInputPanel = () => {
     if (!inputPanel || !actionPanel?.editing) return;
-    const draft = fieldFromProperties(inputPanel.type, inputPanel.values) as ActionInputField;
+    if (inputPanel.fallback.kind !== "none" && (inputPanel.fallback.value === undefined || inputPanel.fallback.value === "")) {
+      setProblems([{ path: "/actions", code: "required", message: "The default has no value yet.", hint: `Enter one, or choose "No default".` }]);
+      return;
+    }
+    const draft = inputDraft(inputPanel);
     const result = inputPanel.editing === undefined ? addActionInput(current, actionPanel.editing, draft) : updateActionInput(current, actionPanel.editing, inputPanel.editing, draft);
     if (!result.ok) setProblems([result.error]);
     else applyPatch(edit(session, result.patch), () => setInputPanel(undefined));
@@ -222,6 +230,11 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
     if (!result.ok) setProblems([result.error]);
     else applyPatch(edit(session, result.patch));
   };
+
+  const inputDraft = (p: InputPanelState): ActionInputField => ({
+    ...(fieldFromProperties(p.type, p.values) as ActionInputField),
+    ...(p.fallback.kind === "none" ? {} : { default: p.fallback.value as ActionInputDefault }),
+  });
 
   const setInputValue = (key: string, value: FieldValue | undefined) => setInputPanel((p) => (p ? { ...p, values: { ...p.values, [key]: value ?? null } } : p));
 
@@ -362,7 +375,7 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
             FIELD_TYPE_LABELS[f.type],
             f.required === true ? "Yes" : "No",
             <span key="actions" style={{ display: "inline-flex", gap: "var(--yadad-toolbar-gap, 0.5rem)" }}>
-              <Button label={`Edit ${f.label}`} type="button" variant="secondary" disabled={false} onPress={() => setInputPanel({ editing: f.id, type: f.type, values: propertiesFromField(f) })} />
+              <Button label={`Edit ${f.label}`} type="button" variant="secondary" disabled={false} onPress={() => setInputPanel({ editing: f.id, type: f.type, values: propertiesFromField(f), fallback: defaultDraft(f.default) })} />
               <Button label={`Remove ${f.label}`} type="button" variant="secondary" disabled={false} onPress={() => removeInputRow(f.id)} />
             </span>,
           ],
@@ -376,7 +389,7 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
               onSort={() => {}}
               empty="Nothing: the action runs on a plain confirm. Add up to five fields to ask for."
             />
-            <Button label="Ask for another field" type="button" variant="secondary" disabled={input.length >= 5} onPress={() => setInputPanel({ type: "text", values: {} })} />
+            <Button label="Ask for another field" type="button" variant="secondary" disabled={input.length >= 5} onPress={() => setInputPanel({ type: "text", values: {}, fallback: { kind: "none" } })} />
             <div data-yadad-rule-builder="" style={{ marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
               <ConditionBuilder
                 id={`${base}-action-${action.id}-visibleWhen`}
@@ -415,11 +428,12 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
           ) : (
             propertyInput(registry, `${base}-input-type`, inputTypeChooser, FIELD_TYPE_LABELS[inputPanel.type], (label) => {
               const type = ACTION_INPUT_FIELD_TYPES.find((t) => FIELD_TYPE_LABELS[t] === label);
-              if (type !== undefined) setInputPanel((p) => (p ? { ...p, type } : p));
+              if (type !== undefined) setInputPanel((p) => (p ? { ...p, type, fallback: { kind: "none" } } : p));
             })
           )}
           {COMMON_PROPERTIES.filter((p) => !(inputPanel.editing !== undefined && p.id === "id")).map(inputProperty)}
           {FIELD_PROPERTIES[inputPanel.type].map(inputProperty)}
+          <ActionDefaultControls field={inputDraft({ ...inputPanel, fallback: { kind: "none" } })} draft={inputPanel.fallback} registry={registry} base={`${base}-input`} onChange={(fallback) => setInputPanel((p) => (p ? { ...p, fallback } : p))} />
           <Button label={inputPanel.editing ? "Apply changes" : "Add field"} type="button" variant="primary" disabled={false} onPress={applyInputPanel} />
           <Button label="Close" type="button" variant="secondary" disabled={false} onPress={() => setInputPanel(undefined)} />
         </Section>

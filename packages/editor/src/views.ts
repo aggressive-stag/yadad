@@ -1,6 +1,6 @@
 import { isRowParamBinding } from "@yadad/core";
-import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES_DEFAULT, FORM_ITEM_LABEL_MAX, MEASURE_FIELD_TYPES, RECORD_ACTIONS_MAX, SERIES_DISPLAYS, SERIES_GROUP_FIELD_TYPES, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, jsonPointer, sectionItems, validateDocuments } from "@yadad/core";
-import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormInitial, FormView, InitialValue, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
+import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES_DEFAULT, FORM_ITEM_LABEL_MAX, MEASURE_FIELD_TYPES, RECORD_ACTIONS_MAX, SERIES_DISPLAYS, SERIES_GROUP_FIELD_TYPES, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, jsonPointer, sectionItems, validateDocument, validateDocuments } from "@yadad/core";
+import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormInitial, FormStartFrom, FormView, InitialValue, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
 import type { Json, PatchOperation } from "@yadad/runtime";
 
 // Patches for form and table views. Views are layout only: they reference
@@ -50,7 +50,16 @@ export function removeSection(view: FormView, sectionId: string): Result {
   return ok([
     { op: "test", path: `/sections/${s}/id`, value: sectionId },
     { op: "remove", path: `/sections/${s}` },
+    ...stopCopying(view, sectionItems(view.sections[s]!).map((i) => i.field)),
   ]);
+}
+
+/** `startFrom` copies only fields the form shows, so one taken off the form is taken out of it too. */
+function stopCopying(view: FormView, gone: readonly string[]): PatchOperation[] {
+  const from = view.startFrom;
+  if (from === undefined || !from.fields.some((f) => gone.includes(f))) return [];
+  const fields = from.fields.filter((f) => !gone.includes(f));
+  return [fields.length === 0 ? { op: "remove", path: "/startFrom" } : { op: "replace", path: "/startFrom/fields", value: fields }];
 }
 
 /** Moves a section one place up (-1) or down (+1). */
@@ -90,6 +99,7 @@ export function removeFormItem(view: FormView, fieldId: string): Result {
   return ok([
     { op: "test", path: `/sections/${at.s}/items/${at.i}/field`, value: fieldId },
     { op: "remove", path: `/sections/${at.s}/items/${at.i}` },
+    ...stopCopying(view, [fieldId]),
   ]);
 }
 
@@ -556,6 +566,21 @@ export function setStartingValue(view: FormView, entity: EntityDocument, fieldId
   }
   const has = view.initial !== undefined;
   return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(has, "/initial", next.length === 0 ? undefined : (next as unknown as Json))]);
+}
+
+/**
+ * Sets or removes (undefined) a form's `startFrom` (RFC 0013 item 3). With `tables`, the choice is checked
+ * against them with the document validator and refused in its words.
+ */
+export function setStartFrom(view: FormView, entity: EntityDocument, from: FormStartFrom | undefined, tables: readonly TableView[] = []): Result {
+  if (from !== undefined) {
+    const candidate = { ...view, startFrom: from };
+    const table = tables.find((t) => t.id === from.view);
+    const checked = table ? validateDocuments([entity, table, candidate]) : validateDocument(candidate);
+    const error = checked.ok ? undefined : checked.errors.find((e) => e.path.startsWith("/startFrom") && (e.document === undefined || e.document === view.id));
+    if (error) return { ok: false, error };
+  }
+  return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(view.startFrom !== undefined, "/startFrom", from as unknown as Json | undefined)]);
 }
 
 /** Child entities a sub-record section may point at: those carrying a reference back to the form's entity. */

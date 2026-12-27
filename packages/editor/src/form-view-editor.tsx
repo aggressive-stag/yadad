@@ -1,6 +1,6 @@
 import { useEditSession, FollowDocument } from "./follow-session.js";
 import { conditionViewerFacts, sectionItems, takesRowPositions } from "@yadad/core";
-import type { DocumentError, EntityDocument, FieldValue, FormItem, FormSection, FormView, Registry, ViewerDocument } from "@yadad/core";
+import type { DocumentError, EntityDocument, FieldValue, FormItem, FormSection, FormView, Registry, TableView, ViewerDocument } from "@yadad/core";
 import type { PatchOperation } from "@yadad/runtime";
 import { Fragment, useId, useState } from "react";
 import type { ReactNode } from "react";
@@ -8,7 +8,7 @@ import type { DropTarget, RangeSpan, ReorderableRow } from "./drag.js";
 import { flatIndex, insertIndex } from "./drag.js";
 import { useReportChange } from "./report-change.js";
 import { isDirty, redo, undo } from "./session.js";
-import { StartingValuesPanel } from "./starting-values-panel.js";
+import { StartFromPanel, StartingValuesPanel } from "./starting-values-panel.js";
 import { ParamsPanel } from "./params-panel.js";
 import { paramEntityIds } from "./param-entities.js";
 import { applyEdit, editRunner } from "./save-result.js";
@@ -47,6 +47,8 @@ export interface FormViewEditorProps {
   readonly viewer?: ViewerDocument;
   /** The whole set's entities: with them, a section can become a sub-record checklist over a child entity (RFC 0009 item 3). */
   readonly entities?: readonly EntityDocument[];
+  /** The set's table views: what `startFrom` can be picked from and is checked against (RFC 0013 item 3). */
+  readonly tables?: readonly TableView[];
   /** Receives the edited form with its revision bumped. */
   readonly onSave: (view: FormView) => void;
   /** Called with the document as it is edited, after every edit, undo or redo; a states preview next to the editor follows it. */
@@ -70,7 +72,7 @@ export function FormViewEditor(props: FormViewEditorProps): ReactNode {
   );
 }
 
-function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, onChange, onCancel }: FormViewEditorProps): ReactNode {
+function FormViewEditorBody({ view, entity, registry, viewer, entities, tables, onSave, onChange, onCancel }: FormViewEditorProps): ReactNode {
   const base = useId();
   const { session, setSession, save } = useEditSession(view, onSave);
   useReportChange(session.current, onChange);
@@ -555,6 +557,7 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, 
       </div>
       <ParamsPanel view={current} entityIds={paramEntityIds(entity, { entities: entities ?? [] })} registry={registry} run={run} announce={announce} base={base} />
       <StartingValuesPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
+      <StartFromPanel view={current} entity={entity} tables={tables} registry={registry} run={run} announce={announce} base={base} />
       <Section id={`${base}-add`} title="Add to the form">
         {missing.length === 0 ? (
           <p>Every field of {entity.id} is on this form.</p>
