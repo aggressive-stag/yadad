@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import type { BoardView, CalendarView, Condition, DashboardView, DataRecord, Document, EntityDocument, FormView, TableView, ViewerCondition, ViewerDocument } from "@yadad/core";
 import { combineAxes } from "./combine-axes.js";
 import type { CombinableAxis } from "./combine-axes.js";
@@ -943,5 +943,33 @@ describe("stored records with a server-set field", () => {
     const r = viewStates(filtered, [...logDocs, filtered], { now: NOW, limit: 200 });
     expect(r.skipped).toEqual([]);
     expect(ids(axis(r, "field:id")).length).toBeGreaterThan(1);
+  });
+});
+
+describe("viewStates and params (RFC 0013 item 1)", () => {
+  const entity: EntityDocument = { kind: "entity", specVersion: 10, id: "set", revision: 1, fields: [{ id: "day", type: "date", label: "Day" }, { id: "note", type: "text", label: "Note" }] };
+  const table: TableView = {
+    kind: "table", specVersion: 10, id: "sets", entity: "set", revision: 1, dataSource: "default",
+    params: [{ id: "day", label: "Day", type: "date" }, { id: "word", label: "Word", type: "text", optional: true }],
+    columns: [{ field: "note" }],
+    filter: { op: "and", conditions: [{ op: "eq", field: "day", value: { param: "day" } }, { op: "contains", field: "note", value: { param: "word" } }] },
+  };
+
+  test("one params axis: all given, optional unset, required missing", () => {
+    const result = viewStates(table, [entity, table], { now: new Date("2026-03-01T12:00:00Z") });
+    expect(result.axes.filter((a) => a.kind === "params")).toHaveLength(1);
+    const seen = new Map(result.states.map((s) => [s.values["params"], s]));
+    expect([...seen.keys()].sort()).toEqual(["given", "missing", "unset"]);
+    expect(seen.get("given")?.render.params).toHaveProperty("day", "2026-03-01");
+    expect(seen.get("given")?.render.params).toHaveProperty("word");
+    expect(seen.get("unset")?.render.params).not.toHaveProperty("word", expect.anything());
+    expect(seen.get("missing")?.render.params).not.toHaveProperty("day", expect.anything());
+  });
+
+  test("a view without params has no axis and no params to pass", () => {
+    const { params: _params, filter: _filter, ...plain } = table;
+    const result = viewStates(plain, [entity, plain], { now: new Date("2026-03-01T12:00:00Z") });
+    expect(result.axes.some((a) => a.kind === "params")).toBe(false);
+    expect(result.states.every((s) => s.render.params === undefined)).toBe(true);
   });
 });

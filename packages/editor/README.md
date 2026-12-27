@@ -97,6 +97,8 @@ function renderPreviewState(state: ViewState, documents: readonly Document[], re
   const dataSources = new Map<string, DataAdapter>([...keys].map((k) => [k, adapter]));
   // The state's viewer goes to the renderer; the "viewer not provided" state omits the prop.
   const viewer = state.omitViewer ? {} : { viewer: state.viewer };
+  // The values the state gives the view's params (a view without params has none).
+  const params = state.render.params ? { params: state.render.params } : {};
   switch (view.kind) {
     case "form": {
       // A form state's values arrive through the draft store, or the form renders blank.
@@ -107,19 +109,19 @@ function renderPreviewState(state: ViewState, documents: readonly Document[], re
         store.save(state.render.view, undefined, { values: state.render.values, entityRevision: entity.revision, savedAt: now.getTime() });
         drafts = { store };
       }
-      return entity ? <FormRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
+      return entity ? <FormRenderer {...params} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
     }
     case "table":
-      return entity ? <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...viewer} /> : null;
+      return entity ? <TableRenderer {...params} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...viewer} /> : null;
     case "calendar":
       // The state names the mode and the day it opens on; key remounts it per state so the seed applies.
-      return entity && state.render.kind === "calendar" ? <CalendarRenderer key={state.id} initialMode={state.render.mode} initialAnchor={state.render.anchor} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} now={now} {...viewer} /> : null;
+      return entity && state.render.kind === "calendar" ? <CalendarRenderer {...params} key={state.id} initialMode={state.render.mode} initialAnchor={state.render.anchor} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} now={now} {...viewer} /> : null;
     case "board":
       // The state names the field the board is grouped by; the viewer may still switch after.
-      return entity && state.render.kind === "board" ? <BoardRenderer key={state.id} initialGroupBy={state.render.groupBy} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...viewer} /> : null;
+      return entity && state.render.kind === "board" ? <BoardRenderer {...params} key={state.id} initialGroupBy={state.render.groupBy} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...viewer} /> : null;
     case "dashboard":
       // The state names the tab it sits on; initialTab opens it on mount.
-      return state.render.kind === "dashboard" ? <DashboardRenderer key={state.id} dashboard={view} documents={set} registry={registry} dataSources={dataSources} initialTab={state.render.tab} {...viewer} /> : null;
+      return state.render.kind === "dashboard" ? <DashboardRenderer {...params} key={state.id} dashboard={view} documents={set} registry={registry} dataSources={dataSources} initialTab={state.render.tab} {...viewer} /> : null;
   }
 }
 ```

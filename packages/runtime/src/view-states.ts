@@ -12,6 +12,9 @@ import type {
   FieldValue,
   FormView,
   Page,
+  ParamDeclaration,
+  ParamValue,
+  ParamValues,
   RecordAction,
   RecordValues,
   ResolvedViewer,
@@ -28,6 +31,7 @@ import type { DateRange } from "./calendar.js";
 import { combineAxes } from "./combine-axes.js";
 import type { AxisSelection } from "./combine-axes.js";
 import { dateFromToday, evaluateCondition, resolveComparisonValue } from "./condition.js";
+import { applyParams, applyParamsToQuickFilters, resolveParams } from "./params.js";
 import { validateRecord } from "./record.js";
 import { findViewerDocument, resolveViewer, viewerLeavesRead, visibleTabs } from "./viewer.js";
 
@@ -39,7 +43,7 @@ export const VIEW_STATES_DEFAULT_EMBEDDED_LIMIT = 3;
 export const TABLE_DEFAULT_PAGE_SIZE = 25;
 
 /** What an axis varies. New kinds are added to this union as new axes appear. */
-export type StateAxisKind = "field" | "fill" | "records" | "mode" | "group" | "tab" | "widget" | "viewer" | "permission" | "action" | "paging" | "filter" | "quick" | "rows";
+export type StateAxisKind = "field" | "fill" | "records" | "mode" | "group" | "tab" | "widget" | "viewer" | "permission" | "action" | "paging" | "filter" | "quick" | "rows" | "params";
 
 export interface StateAxisValue {
   /** Stable within its axis. */
@@ -54,7 +58,7 @@ export interface StateAxisValue {
  * Field axes are called "field:<fieldId>", embedded dashboard views
  * "widget:<gridItemId>", viewer facts "viewer:<factId>" and record actions
  * "action:<actionId>"; the others are "fill", "records", "mode", "group",
- * "tab" and "permission".
+ * "tab", "permission" and "params" (RFC 0013: all given; optional ones unset; a required one missing).
  */
 export interface StateAxis {
   readonly id: string;
@@ -66,6 +70,8 @@ export interface StateAxis {
 export interface FormStateRender {
   readonly kind: "form";
   readonly view: string;
+  /** The values for the view's `params` in this state: pass them to the renderer's `params` prop. Absent when it declares none. */
+  readonly params?: ParamValues;
   /** The form's current values. They are a draft: they may break the entity's rules (an empty required field). */
   readonly values: RecordValues;
   /** For a batch composer (`repeat: "batch"`): how many rows are queued. Pass it to the renderer's `initialRows`. Absent otherwise. */
@@ -75,6 +81,8 @@ export interface FormStateRender {
 
 interface CollectionRenderBase {
   readonly view: string;
+  /** The values for the view's `params` in this state: pass them to the renderer's `params` prop. Absent when it declares none. */
+  readonly params?: ParamValues;
   /** What the data source holds for the view's entity. Every record validates against the entity. */
   readonly records: readonly DataRecord[];
   /** Ids of the records that pass the view's `filter` (all of them when it has none). */
@@ -138,6 +146,8 @@ export interface SeriesStateWidget {
 export interface DashboardStateRender {
   readonly kind: "dashboard";
   readonly view: string;
+  /** The values for the view's `params` in this state: pass them to the renderer's `params` prop. Absent when it declares none. */
+  readonly params?: ParamValues;
   /** The tab shown. */
   readonly tab: string;
   /** One entry per embedded view widget on that tab, each in one of that view's states. */
@@ -388,7 +398,7 @@ function collectProbes(conditions: readonly Condition[], now: Date, into: Map<st
         probesOf(condition.field).members.push(...condition.values);
         return;
       case "contains":
-        // RFC 0013 item 1: a param's value is not known here (card 110b gives the grid its param axis); probe the field only.
+        // RFC 0013 item 1: sample values are put in before this walk (`withValues`); a param still here has none, so probe the field.
         if (typeof condition.value === "string") probesOf(condition.field).contains.push(condition.value);
         else probesOf(condition.field);
         return;
@@ -533,6 +543,8 @@ interface Context {
   /** The generated `datetime` instant (RFC 0007): 09:30 on `now`'s day in `options.timeZone`. */
   readonly datetime: string;
   readonly options: ViewStatesOptions;
+  /** Inside a dashboard: the values it passes down by id (RFC 0013 item 1), which the embedded view's records must match. */
+  readonly passed?: ReadonlyMap<string, ParamValue>;
 }
 
 const FIELD_AXIS = "field:";
@@ -920,6 +932,145 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
   };
 }
 
+// --- params (RFC 0013 item 1) ---
+
+/** The first field each param is compared with, over the view's own reads and, for a dashboard, everything it embeds. */
+function paramFields(view: ViewDocument, ctx: Context, into: Map<string, Field> = new Map()): Map<string, Field> {
+  const note = (id: string, entity: EntityDocument | undefined, fieldId: string): void => {
+    const field = entity?.fields.find((f) => f.id === fieldId);
+    if (field && !into.has(id)) into.set(id, field);
+  };
+  const walk = (condition: Condition | undefined, entity: EntityDocument | undefined): void => {
+    if (condition === undefined) return;
+    if (condition.op === "and" || condition.op === "or") condition.conditions.forEach((c) => walk(c, entity));
+    else if (condition.op === "not") walk(condition.condition, entity);
+    else if ("value" in condition && isParamRef(condition.value) && "field" in condition) note(condition.value.param, entity, condition.field);
+  };
+  if (view.kind === "dashboard") {
+    for (const item of view.tabs.flatMap((t) => t.items)) {
+      const target = findView(ctx, item.view);
+      if (!target || target.kind === "dashboard") continue;
+      if (item.widget !== "view") walk(item.filter, findEntity(ctx, target.entity));
+      paramFields(target, ctx, into);
+    }
+  } else if (view.kind !== "form") {
+    const entity = findEntity(ctx, view.entity);
+    walk(view.filter, entity);
+    if (view.kind === "table") {
+      view.filters?.forEach((f) => walk(f.condition, entity));
+      for (const q of view.quickFilters ?? []) if (isParamRef(q.default)) note(q.default.param, entity, q.field);
+    }
+  }
+  return into;
+}
+
+/** A value for one param that the grid's generated records can match. A date is today, so a calendar anchored on it shows them. */
+function paramSample(param: ParamDeclaration, field: Field | undefined, ctx: Context): ParamValue {
+  const fixed = typeof param.default === "string" || typeof param.default === "number" || typeof param.default === "boolean" ? param.default : undefined;
+  switch (param.type) {
+    case "date":
+      return ctx.today;
+    case "datetime":
+      return ctx.datetime;
+    case "reference":
+      return fixed ?? SAMPLE_REFERENCE;
+    case "boolean":
+      return fixed ?? true;
+    case "number": {
+      if (fixed !== undefined) return fixed;
+      const value = field ? firstValid(field, [1, typicalValue(field, ctx.today, ctx.datetime)]) : null;
+      return typeof value === "number" ? value : 1;
+    }
+    case "text": {
+      if (fixed !== undefined) return fixed;
+      const first = field?.type === "select" ? field.options.values[0] : undefined;
+      return first === undefined ? SAMPLE_TEXT : optionValue(first);
+    }
+  }
+}
+
+/** The values a state passes for every param the view declares. What a dashboard passes down wins. */
+function sampleParams(view: ViewDocument, ctx: Context): Record<string, ParamValue> {
+  const fields = paramFields(view, ctx);
+  return Object.fromEntries((view.params ?? []).map((p) => [p.id, ctx.passed?.get(p.id) ?? paramSample(p, fields.get(p.id), ctx)]));
+}
+
+/** The view as it reads with `given`: every `{ param }` replaced, so the generator sees constants. */
+function withValues<V extends CollectionView>(view: V, given: ParamValues, ctx: Context): V {
+  const ready = resolveParams(view, given, ctx.now);
+  if (ready.status !== "ready" || view.params === undefined) return view;
+  const filter = applyParams(view.filter, ready);
+  const { filter: _filter, ...rest } = view;
+  const out = { ...rest, ...(filter === undefined ? {} : { filter }) } as V;
+  if (out.kind !== "table") return out;
+  const table: TableView = out;
+  return {
+    ...table,
+    ...(table.filters ? { filters: table.filters.map((f) => ({ ...f, condition: applyParams(f.condition, ready) ?? { op: "and", conditions: [] } })) } : {}),
+    ...(table.quickFilters ? { quickFilters: applyParamsToQuickFilters(table.quickFilters, ready)! } : {}),
+  } as V;
+}
+
+/** The `params` axis of a view and the object each of its values passes. No axis when only one value is possible. */
+function paramsAxis(view: ViewDocument, ctx: Context): { readonly axis: StateAxis | undefined; readonly given: (choice: string | undefined) => ParamValues } | undefined {
+  const declared = view.params ?? [];
+  if (declared.length === 0) return undefined;
+  const samples = sampleParams(view, ctx);
+  const optional = declared.filter((p) => p.optional === true).map((p) => p.id);
+  const required = declared.find((p) => p.optional !== true && p.default === undefined)?.id;
+  const values: StateAxisValue[] = [
+    { id: PARAMS_GIVEN, label: "params given" },
+    ...(optional.length > 0 ? [{ id: PARAMS_UNSET, label: "optional params unset" }] : []),
+    ...(required === undefined ? [] : [{ id: PARAMS_MISSING, label: "a required param missing" }]),
+  ];
+  const without = (ids: readonly string[]): ParamValues => Object.fromEntries(Object.entries(samples).filter(([id]) => !ids.includes(id)));
+  return {
+    axis: values.length > 1 ? { id: PARAMS_AXIS, label: "Params", kind: "params", values } : undefined,
+    given: (choice) => (choice === PARAMS_UNSET ? without(optional) : choice === PARAMS_MISSING && required !== undefined ? without([required]) : samples),
+  };
+}
+
+/** A form's or collection's plan with its params: each state says what to pass, and which records then match. */
+function planWithParams(view: Exclude<ViewDocument, DashboardView>, ctx: Context): Plan {
+  const params = paramsAxis(view, ctx);
+  if (view.kind === "form") {
+    const plan = planForm(view, ctx);
+    if (!params) return plan;
+    return {
+      axes: [...plan.axes, ...(params.axis ? [params.axis] : [])],
+      skipped: plan.skipped,
+      build(selection) {
+        const built = plan.build(selection);
+        return built.ok ? { ok: true, render: { ...built.render, params: params.given(selection[PARAMS_AXIS]) } as ViewStateRender } : built;
+      },
+    };
+  }
+  if (!params) return planCollection(view, ctx);
+  const plan = planCollection(withValues(view, params.given(PARAMS_GIVEN), ctx), ctx);
+  return {
+    axes: [...plan.axes, ...(params.axis ? [params.axis] : [])],
+    skipped: plan.skipped,
+    build(selection) {
+      const built = plan.build(selection);
+      if (!built.ok || built.render.kind === "form" || built.render.kind === "dashboard") return built;
+      const choice = selection[PARAMS_AXIS];
+      const given = params.given(choice);
+      let render = built.render;
+      if (choice === PARAMS_UNSET) {
+        const read = withValues(view, given, ctx);
+        const lit = render.kind === "table" && read.kind === "table" ? read.filters?.find((f) => f.id === (render as TableStateRender).savedFilter)?.condition : undefined;
+        const parts = [read.filter, lit].filter((c): c is Condition => c !== undefined);
+        const rows = render.records.filter((r) => r.entityId === view.entity);
+        const matching = runQuery(rows, { ...(parts.length > 0 ? { filter: { op: "and", conditions: parts } } : {}), ...(view.sort ? { sort: view.sort } : {}), page: { offset: 0, limit: Number.MAX_SAFE_INTEGER } }, undefined, ctx.now).items.map((r) => r.id);
+        render = { ...render, matching, ...(render.kind === "table" && render.total !== undefined ? { total: matching.length } : {}) };
+      } else if (choice === PARAMS_MISSING) {
+        render = { ...render, matching: [], ...(render.kind === "table" && render.total !== undefined ? { total: 0 } : {}) };
+      }
+      return { ok: true, render: { ...render, params: given } };
+    },
+  };
+}
+
 // --- viewer axes ---
 
 const VIEWER_AXIS = "viewer:";
@@ -932,6 +1083,10 @@ const COLUMNS_AXIS = "columns"; // RFC 0008 item 10 (card 47h): the columnsFrom 
 const PAGING_AXIS = "paging";
 const QUICK_AXIS = "quick"; // RFC 0010 item 4: whether the quick filters' defaults are still applied.
 const SAVED_FILTER_AXIS = "filter"; // RFC 0009 item 5: which named saved filter is lit.
+const PARAMS_AXIS = "params"; // RFC 0013 item 1: one axis, however many params a view declares.
+const PARAMS_GIVEN = "given";
+const PARAMS_UNSET = "unset";
+const PARAMS_MISSING = "missing";
 /** Id of the extra state that renders with the viewer omitted. */
 export const VIEWER_NOT_PROVIDED_STATE = "viewer-not-provided";
 
@@ -1154,6 +1309,8 @@ function assemble(view: ViewDocument, plan: Plan, limit: number, viewer: ViewerP
 
 function dashboardStates(view: DashboardView, ctx: Context, limit: number, viewer: ViewerPlan): ViewStatesResult {
   const embeddedLimit = ctx.options.embeddedLimit ?? VIEW_STATES_DEFAULT_EMBEDDED_LIMIT;
+  const params = paramsAxis(view, ctx);
+  const passed = params ? { ...ctx, passed: new Map(Object.entries(params.given(PARAMS_GIVEN)) as [string, ParamValue][]) } : ctx;
   const skipped: SkippedState[] = [];
   const cache = new Map<string, ViewStatesResult | undefined>();
   const embedded = (id: string): ViewStatesResult | undefined => {
@@ -1161,12 +1318,12 @@ function dashboardStates(view: DashboardView, ctx: Context, limit: number, viewe
       const target = findView(ctx, id);
       if (!target) skipped.push({ id: `view:${id}`, reason: `view "${id}" is not among the documents`, kind: "limit" });
       else if (target.kind === "dashboard") skipped.push({ id: `view:${id}`, reason: `dashboard "${id}" cannot be embedded in a dashboard`, kind: "limit" });
-      cache.set(id, target && target.kind !== "dashboard" ? viewStatesIn(target, ctx, embeddedLimit, true) : undefined);
+      cache.set(id, target && target.kind !== "dashboard" ? viewStatesIn(target, passed, embeddedLimit, true) : undefined);
     }
     return cache.get(id);
   };
 
-  const axes: StateAxis[] = [{ id: "tab", label: "Tab", kind: "tab", values: view.tabs.map((t) => ({ id: t.id, label: `tab ${t.title}` })) }];
+  const axes: StateAxis[] = [{ id: "tab", label: "Tab", kind: "tab", values: view.tabs.map((t) => ({ id: t.id, label: `tab ${t.title}` })) }, ...(params?.axis ? [params.axis] : [])];
   // RFC 0001 slice 2 (card 43g): one unit per widget item that varies — an embedded view (its own states) or a series (its groups axis).
   type TabWidget = { item: string; view: string; axis: StateAxis; result: ViewStatesResult };
   type TabSeries = { item: string; view: TableView; entity: EntityDocument; groupBy: string; plan: SeriesPlan; axis: StateAxis };
@@ -1197,7 +1354,7 @@ function dashboardStates(view: DashboardView, ctx: Context, limit: number, viewe
           skipped.push({ id: `series:${item.id}`, reason: `series widget "${item.id}" groups over entity "${target.entity}", which is not among the documents`, kind: "limit" });
           continue;
         }
-        const plan = planSeries(item.id, target, entity, item.groupBy, ctx);
+        const plan = planSeries(item.id, withValues(target, sampleParams(target, passed), passed), entity, item.groupBy, ctx);
         if ("reason" in plan) {
           skipped.push({ id: `series:${item.id}`, reason: plan.reason, kind: plan.kind });
           continue;
@@ -1235,7 +1392,7 @@ function dashboardStates(view: DashboardView, ctx: Context, limit: number, viewe
       id: override?.id ?? stateId(allAxes, selection),
       label: override?.label ?? stateLabel(allAxes, selection),
       values: selection,
-      render: { kind: "dashboard", view: view.id, tab: tab.id, widgets: widgetStates, ...(seriesWidgets.length > 0 ? { series: seriesWidgets } : {}), now: ctx.now },
+      render: { kind: "dashboard", view: view.id, ...(params ? { params: params.given(picked[PARAMS_AXIS]) } : {}), tab: tab.id, widgets: widgetStates, ...(seriesWidgets.length > 0 ? { series: seriesWidgets } : {}), now: ctx.now },
       viewer: viewer.viewerFor(picked),
       ...(override ? { omitViewer: override.omitViewer } : {}),
     };
@@ -1249,7 +1406,7 @@ function dashboardStates(view: DashboardView, ctx: Context, limit: number, viewe
   tabs.forEach((tab, index) => {
     const units = tabUnits[index] ?? { widgets: [], series: [] };
     const allot = Math.max(1, Math.floor(remaining / (tabs.length - index)));
-    const combined = combineAxes([...units.widgets.map((w) => w.axis), ...units.series.map((w) => w.axis), ...viewer.axes], allot);
+    const combined = combineAxes([...(params?.axis ? [params.axis] : []), ...units.widgets.map((w) => w.axis), ...units.series.map((w) => w.axis), ...viewer.axes], allot);
     if (!combined.complete) complete = false;
     if (combined.strategy === "pairwise") strategy = "pairwise";
     for (const picked of combined.selections) {
@@ -1282,7 +1439,8 @@ function viewStatesIn(view: ViewDocument, ctx: Context, limit: number, embedded 
     ? { axes: [], defaults: undefined, viewerFor: () => resolveViewer(findViewerDocument(ctx.documents)).viewer }
     : buildViewerPlan(view, ctx);
   if (view.kind === "dashboard") return dashboardStates(view, ctx, limit, viewer);
-  const plan = view.kind === "form" ? planForm(view, ctx) : planCollection(view, ctx);
+  // Inside a dashboard the params are the dashboard's to give or withhold: the view's records match its values, with no axis of its own.
+  const plan = embedded && view.kind !== "form" ? planCollection(withValues(view, sampleParams(view, ctx), ctx), ctx) : embedded ? planForm(view as FormView, ctx) : planWithParams(view, ctx);
   return assemble(view, plan, limit, viewer);
 }
 

@@ -6,7 +6,7 @@
 import { act, render as mount } from "@testing-library/react";
 import { sectionItems } from "@yadad/core"; // RFC 0008/9: card 47b
 import type { BoardProps, CalendarProps, DataAdapter, DataRecord, DiffSegment, Document, EntityDocument, FieldDisplayProps, FormView, Registry, ResolvedViewer, TableProps, TabsProps, ViewDocument } from "@yadad/core";
-import { availableActions, canEditField, canUpdate, columnEditable, compareCells, createDraftStore, evaluateFormRules, rowActionVisible, viewEditable, viewStates, visibleColumns, visibleTabs } from "@yadad/runtime";
+import { applyParamsToQuickFilters, availableActions, canEditField, canUpdate, columnEditable, compareCells, createDraftStore, evaluateFormRules, resolveParams, rowActionVisible, viewEditable, viewStates, visibleColumns, visibleTabs } from "@yadad/runtime";
 import type { DraftStore, SkippedState, ViewStatesOptions } from "@yadad/runtime";
 import axe from "axe-core";
 import type { ReactNode } from "react";
@@ -46,6 +46,8 @@ export type StateCheck =
   | "notice-missing"
   | "axis-missing"
   | "grid-fault"
+  | "params-missing"
+  | "params-ignored"
   | "too-many-skipped";
 
 export interface StateProblem {
@@ -238,6 +240,12 @@ async function checkState(
 ): Promise<StateProblem[]> {
   const found: StateProblem[] = [];
   const adapter = state.adapter();
+  // RFC 0013 item 1: a view missing a required param must not read anything, so the reads are counted.
+  let reads = 0;
+  const { find, findOne } = adapter;
+  adapter.find = (...args) => (reads++, find(...args));
+  adapter.findOne = (...args) => (reads++, findOne(...args));
+  const resolved = resolveParams(view, state.render.params, options.now);
   const seen: Seen = { tables: [], tabs: [], calendars: [], boards: [], displays: [] };
   const observed = observe(registry, seen);
   const dataSources = new Map<string, DataAdapter>([...keys].map((k) => [k, adapter]));
@@ -272,7 +280,7 @@ async function checkState(
     }
     try {
       await settle(container, state, options);
-      if (state.render.kind === "dashboard") await openTab(container, view, state);
+      if (state.render.kind === "dashboard" && resolved.status === "ready") await openTab(container, view, state);
       await settle(container, state, options);
     } catch (error) {
       found.push({ check: "render-threw", message: errorText(error) });
@@ -280,6 +288,17 @@ async function checkState(
     }
     for (const line of logged) found.push({ check: "console-error", message: line });
     for (const line of warned) found.push({ check: "yadad-warning", message: line });
+    if (resolved.status === "missing") {
+      // The one thing this state shows: the message, once, with nothing read. No other check applies.
+      const times = (container.textContent ?? "").split(resolved.message).length - 1;
+      if (times !== 1) found.push({ check: "params-missing", message: `a required param is missing, so "${resolved.message}" must be shown once; it is shown ${times} times` });
+      if (reads > 0) found.push({ check: "params-missing", message: `a required param is missing, but the data source was read ${reads} times` });
+      if (!skip.has("accessible-name")) found.push(...(await nameChecks(container)));
+      return found;
+    }
+    if (view.params !== undefined && (container.textContent ?? "").includes("nothing chosen yet.")) {
+      found.push({ check: "params-ignored", message: "every required param was given, but the page says one is missing: pass the state's `params` to the renderer" });
+    }
     if (view.kind === "form" && entity) found.push(...formChecks(container, view, entity, state));
     found.push(...viewerChecks(container, view, state, seen));
     found.push(...groupChecks(state, seen));
@@ -290,7 +309,11 @@ async function checkState(
     }
     found.push(...sortChecks(entity, view, seen));
     found.push(...noticeChecks(container, state, adapter));
-    if (view.kind === "table" && entity) found.push(...(await quickDefaultChecks(container, entity, view, state, options)));
+    if (view.kind === "table" && entity) {
+      // A default that reads a param starts where the state's value says.
+      const quickFilters = resolved.status === "ready" ? applyParamsToQuickFilters(view.quickFilters, resolved) : view.quickFilters;
+      found.push(...(await quickDefaultChecks(container, entity, quickFilters === undefined ? view : { ...view, quickFilters: [...quickFilters] }, state, options)));
+    }
     if (!skip.has("accessible-name")) found.push(...(await nameChecks(container)));
     if (!skip.has("error-message") && state.source === "error") found.push(...errorChecks(container, adapter));
   } finally {

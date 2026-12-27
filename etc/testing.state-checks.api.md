@@ -47,7 +47,7 @@ export function checkViewStatesReport(options: CheckViewStatesOptions): Promise<
 export function problems(results: readonly StateCheckResult[]): string[];
 
 // @public
-export type StateCheck = "render-threw" | "console-error" | "yadad-warning" | "field-shown-but-hidden" | "field-missing" | "required-marker" | "accessible-name" | "error-message" | "viewer-visibility" | "editable-offered" | "editable-missing" | "can-fields-offered" | "can-fields-missing" | "group-by-ignored" | "mode-ignored" | "anchor-ignored" | "action-offered" | "action-missing" | "done-missing" | "done-offered" | "saved-filter" | "diff-missing" | "diff-offered" | "sort-offered" | "sort-missing" | "quick-default" | "notice-missing" | "axis-missing" | "grid-fault" | "too-many-skipped";
+export type StateCheck = "render-threw" | "console-error" | "yadad-warning" | "field-shown-but-hidden" | "field-missing" | "required-marker" | "accessible-name" | "error-message" | "viewer-visibility" | "editable-offered" | "editable-missing" | "can-fields-offered" | "can-fields-missing" | "group-by-ignored" | "mode-ignored" | "anchor-ignored" | "action-offered" | "action-missing" | "done-missing" | "done-offered" | "saved-filter" | "diff-missing" | "diff-offered" | "sort-offered" | "sort-missing" | "quick-default" | "notice-missing" | "axis-missing" | "grid-fault" | "params-missing" | "params-ignored" | "too-many-skipped";
 
 // @public (undocumented)
 export interface StateCheckReport {

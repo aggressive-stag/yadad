@@ -366,6 +366,7 @@ export interface DashboardStateRender {
     readonly kind: "dashboard";
     // (undocumented)
     readonly now: Date;
+    readonly params?: ParamValues;
     readonly series?: readonly SeriesStateWidget[];
     readonly tab: string;
     // (undocumented)
@@ -500,6 +501,7 @@ export interface FormStateRender {
     readonly kind: "form";
     // (undocumented)
     readonly now: Date;
+    readonly params?: ParamValues;
     readonly rows?: number;
     readonly values: RecordValues;
     // (undocumented)
@@ -916,7 +918,7 @@ export interface StateAxis {
 }
 
 // @public
-export type StateAxisKind = "field" | "fill" | "records" | "mode" | "group" | "tab" | "widget" | "viewer" | "permission" | "action" | "paging" | "filter" | "quick" | "rows";
+export type StateAxisKind = "field" | "fill" | "records" | "mode" | "group" | "tab" | "widget" | "viewer" | "permission" | "action" | "paging" | "filter" | "quick" | "rows" | "params";
 
 // @public (undocumented)
 export interface StateAxisValue {

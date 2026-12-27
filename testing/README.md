@@ -189,6 +189,8 @@ Checks per state, each a named problem:
 | `sort-missing` | the reverse: a sortable column's header does not offer sorting (reference columns never sort) |
 | `quick-default` | a quick filter's `default` is not what its control shows when defaults are applied, or the control still shows it after the state cleared it |
 | `notice-missing` | in a `notice-info` or `notice-warning` state, the server's text is in no `role="status"` region, or its tone differs from `data-tone` |
+| `params-missing` | in a state where a required param has no value: the view does not say "nothing chosen yet." exactly once, or it read from the adapter |
+| `params-ignored` | a state that gives every required param a value still says "nothing chosen yet." (the host's render did not pass `state.render.params` on) |
 | `axis-missing` | an id in `expectAxes` is absent from the grid (added to the first result, not per state) |
 | `grid-fault` | the grid itself could not build a state because of a bug (for example a generated record fails validation). Report it rather than skipping the check |
 | `too-many-skipped` | more states were skipped by a declared limit than `maxSkipped` allows (added to the report, not per state) |

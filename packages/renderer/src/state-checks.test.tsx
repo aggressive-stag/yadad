@@ -38,7 +38,7 @@ const set: DocumentSet = { entities, views, ...(viewerDocument ? { viewer: viewe
  */
 const renderFor = (entityMap: Map<string, EntityDocument>, documentSet: DocumentSet): CheckViewStatesOptions["render"] =>
   (state, { view, entity, registry, dataSources, drafts, now, viewer, omitViewer }) => {
-    const v = omitViewer ? {} : { viewer };
+    const v = { ...(omitViewer ? {} : { viewer }), ...(state.render.params ? { params: state.render.params } : {}) };
     switch (view.kind) {
       case "form":
         return <FormRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={entityMap} documents={documentSet} {...(drafts ? { drafts } : {})} {...v} />;
@@ -78,15 +78,9 @@ for (const file of readdirSync(setDir).filter((f) => f.endsWith(".json"))) {
   const setViewer = parsed.find((d): d is ViewerDocument => d.kind === "viewer");
   const setSet: DocumentSet = { entities: setEntities, views: new Map(parsed.filter((d): d is ViewDocument => d.kind !== "entity" && d.kind !== "viewer").map((d) => [d.id, d])), ...(setViewer ? { viewer: setViewer } : {}) };
   const setRender = renderFor(setEntities, setSet);
-  // RFC 0013 card 110a: renderers do not read `params` until card 110b, so the grid's expectations (rows shown, a
-  // calendar on its anchor) cannot hold for a view that declares some. Those views are skipped by name and warned
-  // about, never dropped silently. 110b removes this and adds the params axis.
   const views = [...setSet.views.values()];
-  const unchecked = views.filter((v) => v.params !== undefined);
-  if (unchecked.length > 0) console.warn(`STATE GRID NOT RUN until card 110b (params): fixtures/valid-sets/${file}: ${unchecked.map((v) => v.id).join(", ")}`);
   describe(`fixtures/valid-sets/${file}`, () => {
-    for (const view of unchecked) test.skip(`${view.id}: state grid not run, the view reads params (card 110b)`, () => {});
-    test.each(views.filter((v) => v.params === undefined).map((v) => [v.id, v] as const))("%s", async (_id, view) => {
+    test.each(views.map((v) => [v.id, v] as const))("%s", async (_id, view) => {
       const results = await checkViewStates({ view, documents: parsed, registry: mockRegistry, now: NOW, manyRecords: 40, render: setRender });
       expect(results.length).toBeGreaterThan(0);
       expect(problems(results)).toEqual([]);
@@ -115,6 +109,20 @@ for (const file of readdirSync(setDir).filter((f) => f.endsWith(".json"))) {
 
 // RFC 0010 (card 48m): the quick filter default axis, the "not offered" sort and the notice source state, on the
 // whole-set fixture. A host that draws what the renderer hands it passes; one that breaks each surface is named.
+// RFC 0013 item 1: a host that does not pass the state's values on is told so.
+test("a render that drops state.render.params is reported as params-ignored", async () => {
+  const parsed: Document[] = (JSON.parse(readFileSync(join(setDir, "params.json"), "utf8")) as unknown[]).map((doc) => {
+    const result = validateDocument(doc);
+    if (!result.ok) throw new Error("params.json is invalid");
+    return result.value;
+  });
+  const setEntities = new Map(parsed.filter((d): d is EntityDocument => d.kind === "entity").map((e) => [e.id, e]));
+  const view = parsed.find((d): d is ViewDocument => d.kind === "table" && d.id === "exercise_sets")!;
+  const full = renderFor(setEntities, { entities: setEntities, views: new Map([[view.id, view]]) });
+  const results = await checkViewStates({ view, documents: parsed, registry: mockRegistry, now: NOW, manyRecords: 40, render: (state, context) => full({ ...state, render: { ...state.render, params: undefined } } as unknown as typeof state, context) });
+  expect(problems(results).map((p) => JSON.stringify(p)).join("\n")).toContain("params-ignored");
+});
+
 describe("RFC 0010 states on fixtures/valid-sets/rfc-0010-v9.json", () => {
   const docs: Document[] = (JSON.parse(readFileSync(join(setDir, "rfc-0010-v9.json"), "utf8")) as unknown[]).map((doc) => {
     const result = validateDocument(doc);

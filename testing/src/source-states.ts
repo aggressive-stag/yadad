@@ -71,7 +71,8 @@ function recordCount(state: ViewState): number {
 }
 
 /** The state a source mode is shown on: one that gives it something to act on. */
-function representative(source: SourceState, states: readonly ViewState[], entity: EntityDocument | undefined): ViewState | undefined {
+function representative(source: SourceState, all: readonly ViewState[], entity: EntityDocument | undefined): ViewState | undefined {
+  const states = all.filter((s) => s.values["params"] !== "missing"); // a view missing a param reads nothing from its source
   if (source === "loading" || source === "error") return states[0];
   if (source === "notice-info" || source === "notice-warning") return states.reduce<ViewState | undefined>((best, s) => (best === undefined || recordCount(s) > recordCount(best) ? s : best), undefined); // no records are shown, so the data does not matter
   const first = states[0];
