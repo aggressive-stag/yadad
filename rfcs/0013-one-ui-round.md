@@ -247,7 +247,7 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 
 **Size.** One card for `initial` and the unsaved-input rules, one for `startFrom` and the action default.
 
-**`initial` is implemented** (card 110g); `startFrom` and the action default are not yet.
+**`initial` is implemented** (card 110g): `@yadad/core` 0.25.0, `@yadad/runtime` 0.28.0, `@yadad/renderer` 0.29.0, `@yadad/editor` 0.26.0, `@yadad/testing` 0.21.1. `startFrom` and the action default are not yet.
 
 **Decided while building `initial`.** Where the text above is silent or wrong, this is what shipped:
 
