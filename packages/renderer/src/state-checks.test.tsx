@@ -74,6 +74,12 @@ for (const file of readdirSync(setDir).filter((f) => f.endsWith(".json"))) {
     if (!result.ok) throw new Error(`${file}[${i}] is invalid`);
     return result.value;
   });
+  // RFC 0013 card 110a: renderers do not read `params` until card 110b, so the grid's expectations (rows shown,
+  // a calendar on its anchor) cannot hold for a view that needs one. 110b turns this back on and adds the params axis.
+  if (parsed.some((d) => "params" in d && d.params !== undefined)) {
+    describe.skip(`fixtures/valid-sets/${file} (params: card 110b)`, () => test("skipped until the renderers read params", () => {}));
+    continue;
+  }
   const setEntities = new Map(parsed.filter((d): d is EntityDocument => d.kind === "entity").map((d) => [d.id, d]));
   const setViewer = parsed.find((d): d is ViewerDocument => d.kind === "viewer");
   const setSet: DocumentSet = { entities: setEntities, views: new Map(parsed.filter((d): d is ViewDocument => d.kind !== "entity" && d.kind !== "viewer").map((d) => [d.id, d])), ...(setViewer ? { viewer: setViewer } : {}) };

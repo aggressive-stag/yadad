@@ -7,6 +7,9 @@ import { asText, choiceField, propertyInput, toolbarStyle } from "./ui.js";
 import { QUICK_FILTER_KINDS, setQuickFilterSettings } from "./views.js";
 import type { EditorResult } from "./save-result.js";
 
+// RFC 0013: card 110a. The panel edits fixed values only; a bound that reads a param shows empty here until the editor card (110b) offers params.
+const fixedEnd = (bound: string | number | { readonly param: string } | undefined): string | number | undefined => (typeof bound === "object" ? undefined : bound);
+
 const NO_DEFAULT = "(no default)";
 const YES = "Yes";
 const NO = "No";
@@ -71,10 +74,10 @@ function QuickFilterRow({ qf, field, view, registry, run, announce, base }: Quic
     if (kind === "range") {
       const range: QuickFilterRange = typeof def === "object" && def !== null && !Array.isArray(def) ? (def as QuickFilterRange) : {};
       return (["from", "to"] as const).map((end) =>
-        propertyInput(registry, `${dId}-${end}`, { id: `${qf.field}_default_${end}`, type: field.type, label: `${field.label} default ${end}` } as Field, endForPanel(field, range[end]), (v) => {
+        propertyInput(registry, `${dId}-${end}`, { id: `${qf.field}_default_${end}`, type: field.type, label: `${field.label} default ${end}` } as Field, endForPanel(field, fixedEnd(range[end])), (v) => {
           const next: Record<string, string | number> = {};
-          const from = end === "from" ? endFromPanel(field, v) : range.from;
-          const to = end === "to" ? endFromPanel(field, v) : range.to;
+          const from = end === "from" ? endFromPanel(field, v) : fixedEnd(range.from);
+          const to = end === "to" ? endFromPanel(field, v) : fixedEnd(range.to);
           if (from !== undefined) next["from"] = from;
           if (to !== undefined) next["to"] = to;
           setDef(Object.keys(next).length > 0 ? (next as QuickFilterRange) : undefined);
