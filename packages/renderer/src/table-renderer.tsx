@@ -352,6 +352,8 @@ export function TableRenderer({ entity: entityProp, view: viewProp, registry, da
                   dataSources={dataSources}
                   {...(refEntities ? { entities: refEntities } : {})}
                   documents={documents}
+                  viewer={viewer}
+                  {...(drafts !== undefined ? { drafts } : {})}
                   {...(formatting ? { formatting } : {})}
                   onSaved={() => {
                     setAdding(false);

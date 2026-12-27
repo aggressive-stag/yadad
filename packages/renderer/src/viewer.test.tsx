@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ForbiddenError, validateDocument } from "@yadad/core";
 import type { DashboardView, DataAdapter, Document, EntityDocument, ResolvedViewer, ViewDocument, ViewerDocument } from "@yadad/core";
-import { createMemoryAdapter, resolveViewer } from "@yadad/runtime";
+import { createDraftStore, createMemoryAdapter, resolveViewer } from "@yadad/runtime";
 import { mockRegistry } from "@yadad/testing";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,6 +59,54 @@ async function table_(viewer: ResolvedViewer | undefined, documents: DocumentSet
   render(<TableRenderer {...common} view={table} dataSources={dataSources} {...(documents ? { documents } : {})} {...(viewer ? { viewer } : {})} />);
   await screen.findByText("Open task");
 }
+
+describe("a table's addForm and the viewer (RFC 0013 fix 1)", () => {
+  const withAdd = { ...table, addForm: form.id };
+  const openAdd = async (viewer: ResolvedViewer | undefined, documents: DocumentSet = set) => {
+    render(<TableRenderer {...common} view={withAdd} dataSources={await seed()} documents={documents} {...(viewer ? { viewer } : {})} />);
+    await screen.findByText("Open task");
+    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+  };
+  const panel = () => document.querySelector<HTMLElement>("[data-yadad-add-form]")!;
+
+  test("the add form hides what this viewer may not see, as the same form does on its own", async () => {
+    await openAdd(as("viewer"));
+    expect(within(panel()).getByLabelText(/^Title/)).toBeTruthy();
+    expect(within(panel()).queryByLabelText(/^Assignee/)).toBeNull(); // visibleWhen: role is editor or owner
+    expect(within(panel()).queryByLabelText(/^Due date/)).toBeNull(); // hidden from a plain viewer
+    cleanup();
+    await openAdd(as("owner"));
+    expect(within(panel()).getByLabelText(/^Assignee/)).toBeTruthy();
+  });
+
+  test("the add form keeps a draft when the table was given a draft store", async () => {
+    const data = new Map<string, string>();
+    const store = createDraftStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) });
+    render(<TableRenderer {...common} view={withAdd} dataSources={await seed()} documents={set} viewer={as("owner")} drafts={{ store, debounceMs: 0 }} />);
+    await screen.findByText("Open task");
+    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+    fireEvent.change(within(panel()).getByLabelText(/^Title/), { target: { value: "Half typed" } });
+    await waitFor(() => expect([...data.keys()]).toContain(`yadad:draft:${form.id}:new`));
+  });
+
+  test("a required field the viewer cannot see blocks the save with a message that names it", async () => {
+    // The entity says required, the form hides the field from this viewer. The save is refused, as the same form
+    // does on its own, and the message names the field, so the person (or the author) can tell what is wrong
+    // rather than seeing a save that does nothing.
+    const db = createMemoryAdapter();
+    const required = { ...form, id: "add_required", sections: [{ id: "main", items: [{ field: "title" }, { field: "assignee", visibleWhen: { op: "viewerIn", fact: "role", values: ["owner"] } }] }] } satisfies typeof form;
+    const mandatory: EntityDocument = { ...entity, fields: entity.fields.map((f) => (f.id === "assignee" ? { ...f, required: true } : f)) };
+    const docs: DocumentSet = { entities: new Map([[entity.id, mandatory]]), views: new Map<string, ViewDocument>([...set.views, [required.id, required]]), viewer: viewerDocument };
+    render(<TableRenderer {...common} entity={mandatory} entities={docs.entities} view={{ ...table, addForm: required.id }} dataSources={new Map([["default", db]])} documents={docs} viewer={as("viewer")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add task" }));
+    expect(within(panel()).queryByLabelText(/^Assignee/)).toBeNull();
+    fireEvent.change(within(panel()).getByLabelText(/^Title/), { target: { value: "New" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain('"Assignee" is required.');
+    expect((await db.find("task", {})).items).toHaveLength(0);
+  });
+});
 
 describe("table", () => {
   test("columns hidden by viewerIn are not shown, for a refused viewer and an allowed one", async () => {
