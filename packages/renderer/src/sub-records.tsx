@@ -1,4 +1,5 @@
-import type { DataAdapter, DataRecord, DocumentError, EntityDocument, RecordActionItem, RecordValues, ReferenceField, Registry, SubRecordSection } from "@yadad/core";
+import { takesRowPositions } from "@yadad/core";
+import type { DataAdapter, DataRecord, DocumentError, EntityDocument, NumberField, RecordActionItem, RecordValues, ReferenceField, Registry, SubRecordSection } from "@yadad/core";
 import { adapterFailure, canEditField, planRowMove, sameFieldValue, sortRecords, submitEdit, submitForm, submitMove } from "@yadad/runtime";
 import type { MoveDirection, MoveResult } from "@yadad/runtime";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -102,9 +103,9 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   const viaField = child?.fields.find((f): f is ReferenceField => f.type === "reference" && f.id === sub.via);
   const titleField = child?.fields.find((f) => f.id === sub.titleField && f.type === "text");
   const doneField = child?.fields.find((f) => f.id === sub.doneField && f.type === "boolean");
-  const orderField = sub.orderField === undefined ? undefined : child?.fields.find((f) => f.id === sub.orderField && f.type === "number");
+  const orderField = sub.orderField === undefined ? undefined : child?.fields.find((f): f is NumberField => f.id === sub.orderField && f.type === "number");
 
-  const movable = sub.movable === true && orderField !== undefined && orderField.readOnly !== true;
+  const movable = sub.movable === true && orderField !== undefined && takesRowPositions(orderField);
   const byOrder = useCallback((items: readonly DataRecord[]): readonly DataRecord[] => (orderField === undefined ? items : sortRecords(items, [{ field: orderField.id, dir: "asc" }])), [orderField]);
 
   const references = useReferences(adapter, refEntities, viaField ? [viaField] : [], []);

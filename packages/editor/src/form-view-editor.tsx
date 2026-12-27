@@ -1,5 +1,5 @@
 import { useEditSession, FollowDocument } from "./follow-session.js";
-import { conditionViewerFacts, sectionItems } from "@yadad/core";
+import { conditionViewerFacts, sectionItems, takesRowPositions } from "@yadad/core";
 import type { DocumentError, EntityDocument, FieldValue, FormItem, FormSection, FormView, Registry, ViewerDocument } from "@yadad/core";
 import type { PatchOperation } from "@yadad/runtime";
 import { Fragment, useId, useState } from "react";
@@ -389,6 +389,7 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, 
         const picked = list.find((f) => f.id === fieldId);
         return picked && pickLabel(picked, list);
       };
+      const holdsPositions = (fieldId: string | undefined): boolean => child?.fields.some((f) => f.id === fieldId && f.type === "number" && takesRowPositions(f)) === true;
       const patchDraft = (patch: Partial<SubRecordDraft>) => setSubEdit({ sectionId: section.id, draft: { ...draft, ...patch } });
       const ready = draft.entity !== "" && draft.via !== "" && draft.titleField !== "" && draft.doneField !== "";
       return (
@@ -405,8 +406,13 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, 
                 )}
                 {propertyInput(registry, `${base}-sub-order-${section.id}`, choiceField("sub_order", "Order by", numFields.map((f) => pickLabel(f, numFields))), pickedLabel(numFields, draft.orderField) ?? "(no order field)", (v) => {
                   const picked = numFields.find((f) => pickLabel(f, numFields) === v)?.id ?? "";
-                  patchDraft({ orderField: picked === "" ? undefined : picked });
+                  // A list cannot stay movable over an order field that cannot hold the positions.
+                  patchDraft({ orderField: picked === "" ? undefined : picked, ...(holdsPositions(picked) ? {} : { movable: undefined }) });
                 })}
+                {(holdsPositions(draft.orderField) || draft.movable === true) &&
+                  propertyInput(registry, `${base}-sub-movable-${section.id}`, { id: "sub_movable", type: "boolean", label: "Rows can be moved up and down" }, draft.movable === true, (v) =>
+                    patchDraft({ movable: v === true ? true : undefined }),
+                  )}
                 {propertyInput(registry, `${base}-sub-add-${section.id}`, { id: "sub_add", type: "text", label: "Add button label (optional)" }, draft.addLabel ?? "", (v) => patchDraft({ addLabel: asText(v) }))}
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)", marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
@@ -433,13 +439,14 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, 
           {sectionToolbar()}
           <p data-yadad-subrecord-section={section.id}>
             Checklist over <strong>{sub.entity}</strong>: rows titled by {childLabel(sub.entity, sub.titleField)}, ticked by {childLabel(sub.entity, sub.doneField)}, linked by {childLabel(sub.entity, sub.via)}
-            {sub.orderField !== undefined ? `, ordered by ${childLabel(sub.entity, sub.orderField)}` : ""}. Adding a row creates a {sub.entity}; the rows save through the normal record path.
+            {sub.orderField !== undefined ? `, ordered by ${childLabel(sub.entity, sub.orderField)}` : ""}
+            {sub.movable === true ? ", with Move up and Move down" : ""}. Adding a row creates a {sub.entity}; the rows save through the normal record path.
           </p>
           {editingHere ? (
             subBuilder(subEdit.draft)
           ) : (
             <div data-yadad-editor-toolbar="" style={toolbarStyle}>
-              <Button label="Edit checklist" type="button" variant="secondary" disabled={false} onPress={() => setSubEdit({ sectionId: section.id, draft: { entity: sub.entity, via: sub.via, titleField: sub.titleField, doneField: sub.doneField, orderField: sub.orderField, addLabel: sub.addLabel } })} />
+              <Button label="Edit checklist" type="button" variant="secondary" disabled={false} onPress={() => setSubEdit({ sectionId: section.id, draft: { entity: sub.entity, via: sub.via, titleField: sub.titleField, doneField: sub.doneField, orderField: sub.orderField, movable: sub.movable, addLabel: sub.addLabel } })} />
               <Button label="Remove checklist" type="button" variant="secondary" disabled={false} onPress={() => run(removeSectionSubRecords(current, section.id), () => announce(`Section "${section.title ?? section.id}" is an empty field section again.`))} />
             </div>
           )}

@@ -263,6 +263,44 @@ describe("form editor: item label, batch composer, sub-record checklist (RFC 000
     expect(validateDocument(saved[0]!).ok).toBe(true);
   });
 
+  const movableForm = (movable: boolean | undefined): FormView => ({
+    ...form,
+    sections: [
+      { id: "main", title: "Task", items: [{ field: "title" }] },
+      { id: "steps", title: "Steps", subRecords: { entity: "list", via: "task", titleField: "name", doneField: "checked", orderField: "pos", ...(movable === undefined ? {} : { movable }) } },
+    ],
+  });
+  const open = (view: FormView) => {
+    const saved: FormView[] = [];
+    render(<FormViewEditor view={view} entity={taskEntity} entities={[taskEntity, listEntity]} registry={mockRegistry} onSave={(v) => saved.push(v)} onCancel={() => {}} />);
+    return saved;
+  };
+
+  test.each([true, false, undefined])("open, edit the checklist, apply and save keeps movable: %s", (movable) => {
+    const view = movableForm(movable);
+    const saved = open(view);
+    press("Edit checklist");
+    press("Apply checklist");
+    press("Save form");
+    expect(saved[0]?.sections[1]).toEqual(view.sections[1]);
+  });
+
+  test("the movable toggle writes the key and takes it out again", () => {
+    const saved = open(movableForm(undefined));
+    press("Edit checklist");
+    const toggle = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "Rows can be moved up and down" });
+    fireEvent.click(toggle());
+    press("Apply checklist");
+    press("Save form");
+    expect(saved[0]?.sections[1]?.subRecords?.movable).toBe(true);
+    expect(validateDocument(saved[0]!).ok).toBe(true);
+    press("Edit checklist");
+    fireEvent.click(toggle());
+    press("Apply checklist");
+    press("Save form");
+    expect(saved[1]?.sections[1]?.subRecords).not.toHaveProperty("movable");
+  });
+
   test("Remove checklist leaves an empty fields section", () => {
     const saved: FormView[] = [];
     const withChecklist: FormView = {

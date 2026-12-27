@@ -575,6 +575,8 @@ export interface SubRecordDraft {
   readonly titleField: string;
   readonly doneField: string;
   readonly orderField?: string | undefined;
+  /** Move up and Move down on each row (RFC 0013 item 6); absent leaves the key out. */
+  readonly movable?: boolean | undefined;
   readonly addLabel?: string | undefined;
 }
 
@@ -589,6 +591,7 @@ export function setSectionSubRecords(view: FormView, sectionId: string, draft: S
   }
   const value: Record<string, Json> = { entity: draft.entity, via: draft.via, titleField: draft.titleField, doneField: draft.doneField };
   if (draft.orderField !== undefined) value["orderField"] = draft.orderField;
+  if (draft.movable !== undefined) value["movable"] = draft.movable;
   if (draft.addLabel !== undefined && draft.addLabel.trim() !== "") value["addLabel"] = draft.addLabel.trim();
   return ok([guard, { op: "replace", path: `/sections/${s}`, value: { id: sectionId, ...(section.title !== undefined ? { title: section.title } : {}), subRecords: value } }]);
 }

@@ -2885,14 +2885,17 @@ function checkSubRecordRefs(errors: DocumentError[], view: FormView, sub: NonNul
     const order = child.fields.find((f) => f.id === sub.orderField);
     if (!order || order.type !== "number") {
       errors.push(refError(view.id, [...base, "orderField"], `Field "${sub.orderField}" on "${child.id}" is not a number field.`, "Ordering needs a number field, or omit orderField.", child.fields.filter((f) => f.type === "number").map((f) => f.id)));
-    } else if (sub.movable === true && !takesPositions(order)) {
-      errors.push(refError(view.id, [...base, "orderField"], `Field "${sub.orderField}" on "${child.id}" cannot hold a row's position, so the rows cannot be moved.`, "A movable list writes 1, 2, 3 and on: the field must not be readOnly, have no max, a min of 1 or less, and no step that skips a whole number.", child.fields.filter((f) => f.type === "number" && takesPositions(f)).map((f) => f.id)));
+    } else if (sub.movable === true && !takesRowPositions(order)) {
+      errors.push(refError(view.id, [...base, "orderField"], `Field "${sub.orderField}" on "${child.id}" cannot hold a row's position, so the rows cannot be moved.`, "A movable list writes 1, 2, 3 and on: the field must not be readOnly, have no max, a min of 1 or less, and no step that skips a whole number.", child.fields.filter((f) => f.type === "number" && takesRowPositions(f)).map((f) => f.id)));
     }
   }
 }
 
-/** Whether a number field accepts every whole number from 1, which a movable checklist writes into it. */
-function takesPositions(field: NumberField): boolean {
+/**
+ * Whether a number field accepts every whole number from 1, which a movable checklist writes into it
+ * (RFC 0013 item 6): not `readOnly`, no `max`, a `min` of 1 or less, and no `step` that skips a whole number.
+ */
+export function takesRowPositions(field: NumberField): boolean {
   const { readOnly, min, max, step } = field;
   const whole = (n: number): boolean => Math.abs(n - Math.round(n)) < 1e-9;
   if (readOnly === true || max !== undefined || (min !== undefined && min > 1)) return false;
