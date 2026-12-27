@@ -74,18 +74,19 @@ for (const file of readdirSync(setDir).filter((f) => f.endsWith(".json"))) {
     if (!result.ok) throw new Error(`${file}[${i}] is invalid`);
     return result.value;
   });
-  // RFC 0013 card 110a: renderers do not read `params` until card 110b, so the grid's expectations (rows shown,
-  // a calendar on its anchor) cannot hold for a view that needs one. 110b turns this back on and adds the params axis.
-  if (parsed.some((d) => "params" in d && d.params !== undefined)) {
-    describe.skip(`fixtures/valid-sets/${file} (params: card 110b)`, () => test("skipped until the renderers read params", () => {}));
-    continue;
-  }
   const setEntities = new Map(parsed.filter((d): d is EntityDocument => d.kind === "entity").map((d) => [d.id, d]));
   const setViewer = parsed.find((d): d is ViewerDocument => d.kind === "viewer");
   const setSet: DocumentSet = { entities: setEntities, views: new Map(parsed.filter((d): d is ViewDocument => d.kind !== "entity" && d.kind !== "viewer").map((d) => [d.id, d])), ...(setViewer ? { viewer: setViewer } : {}) };
   const setRender = renderFor(setEntities, setSet);
+  // RFC 0013 card 110a: renderers do not read `params` until card 110b, so the grid's expectations (rows shown, a
+  // calendar on its anchor) cannot hold for a view that declares some. Those views are skipped by name and warned
+  // about, never dropped silently. 110b removes this and adds the params axis.
+  const views = [...setSet.views.values()];
+  const unchecked = views.filter((v) => v.params !== undefined);
+  if (unchecked.length > 0) console.warn(`STATE GRID NOT RUN until card 110b (params): fixtures/valid-sets/${file}: ${unchecked.map((v) => v.id).join(", ")}`);
   describe(`fixtures/valid-sets/${file}`, () => {
-    test.each([...setSet.views.values()].map((v) => [v.id, v] as const))("%s", async (_id, view) => {
+    for (const view of unchecked) test.skip(`${view.id}: state grid not run, the view reads params (card 110b)`, () => {});
+    test.each(views.filter((v) => v.params === undefined).map((v) => [v.id, v] as const))("%s", async (_id, view) => {
       const results = await checkViewStates({ view, documents: parsed, registry: mockRegistry, now: NOW, manyRecords: 40, render: setRender });
       expect(results.length).toBeGreaterThan(0);
       expect(problems(results)).toEqual([]);
