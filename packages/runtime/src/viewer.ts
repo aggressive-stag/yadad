@@ -143,9 +143,9 @@ export function canUpdate(record: DataRecord): boolean {
  * update (`can.update` is not `false`) and the view's `editVisibleWhen`, when it has one, holds for the
  * record's values and the viewer. The condition only narrows what `can.update` allows.
  */
-export function editFormOffered(view: { readonly editVisibleWhen?: Condition }, record: DataRecord, viewer?: ResolvedViewer): boolean {
+export function editFormOffered(view: { readonly editVisibleWhen?: Condition }, record: DataRecord, viewer?: ResolvedViewer, timeZone?: string): boolean {
   if (!canUpdate(record)) return false;
-  return view.editVisibleWhen === undefined || evaluateCondition(view.editVisibleWhen, record.values, undefined, viewer);
+  return view.editVisibleWhen === undefined || evaluateCondition(view.editVisibleWhen, record.values, undefined, viewer, timeZone);
 }
 
 /**

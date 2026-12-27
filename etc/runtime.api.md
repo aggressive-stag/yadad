@@ -26,6 +26,7 @@ import type { Page } from '@yadad/core';
 import type { ParamDeclaration } from '@yadad/core';
 import type { ParamValue } from '@yadad/core';
 import type { ParamValues } from '@yadad/core';
+import type { PeriodStart } from '@yadad/core';
 import type { Query } from '@yadad/core';
 import type { QuickFilter } from '@yadad/core';
 import type { RecordAction } from '@yadad/core';
@@ -91,10 +92,12 @@ export const AGGREGATE_PAGE_SIZE = 500;
 
 // @public (undocumented)
 export interface AggregateOptions {
+    readonly entity?: EntityDocument;
     readonly filter?: Condition;
     readonly maxRecords?: number;
     readonly now?: Date;
     readonly pageSize?: number;
+    readonly timeZone?: string;
 }
 
 // @public (undocumented)
@@ -112,7 +115,7 @@ export function aggregateSeries(adapter: DataAdapter, entityId: string, spec: Se
 export type AggregateSeriesOptions = AggregateOptions;
 
 // @public
-export function applyFormRules(entity: EntityDocument, view: FormView, values: RecordValues, viewer?: ResolvedViewer): {
+export function applyFormRules(entity: EntityDocument, view: FormView, values: RecordValues, viewer?: ResolvedViewer, timeZone?: string): {
     entity: EntityDocument;
     values: RecordValues;
 };
@@ -130,7 +133,7 @@ export function applyParamsToQuickFilters(filters: readonly QuickFilter[] | unde
 export function applyPatch<T>(doc: T, patch: readonly PatchOperation[]): PatchResult<T>;
 
 // @public
-export function availableActions(entity: EntityDocument, view: ActionsView, record: DataRecord, viewer?: ResolvedViewer): RecordAction[];
+export function availableActions(entity: EntityDocument, view: ActionsView, record: DataRecord, viewer?: ResolvedViewer, timeZone?: string): RecordAction[];
 
 // @public
 export type AxisSelection = Readonly<Record<string, string>>;
@@ -216,6 +219,7 @@ export interface BoardQueryOptions {
     // (undocumented)
     readonly offset?: number;
     readonly params?: ReadyParams;
+    readonly timeZone?: string;
 }
 
 // @public
@@ -272,6 +276,7 @@ export interface CalendarQueryOptions {
     readonly now?: Date;
     // (undocumented)
     readonly offset?: number;
+    readonly timeZone?: string;
 }
 
 // @public (undocumented)
@@ -380,6 +385,14 @@ export interface DashboardStateRender {
 }
 
 // @public
+export interface DateContext {
+    // (undocumented)
+    readonly entity?: EntityDocument | undefined;
+    // (undocumented)
+    readonly timeZone?: string | undefined;
+}
+
+// @public
 export function dateFromToday(days: number, now?: Date): string;
 
 // @public
@@ -396,6 +409,9 @@ export interface DateTimeOptions {
     readonly style?: "minute";
     readonly timeZone?: string;
 }
+
+// @public
+export function dayIn(now: Date, timeZone?: string): string;
 
 // @public
 export function dayLabel(date: string, locale?: string): string;
@@ -436,7 +452,7 @@ export interface DraftStore {
 // @public
 export function editFormOffered(view: {
     readonly editVisibleWhen?: Condition;
-}, record: DataRecord, viewer?: ResolvedViewer): boolean;
+}, record: DataRecord, viewer?: ResolvedViewer, timeZone?: string): boolean;
 
 // @public (undocumented)
 export const emptyFormState: FormState;
@@ -445,10 +461,10 @@ export const emptyFormState: FormState;
 export function encodeCursor(offset: number): string;
 
 // @public
-export function evaluateCondition(condition: Condition, values: RecordValues, now?: Date, viewer?: ResolvedViewer): boolean;
+export function evaluateCondition(condition: Condition, values: RecordValues, now?: Date, viewer?: ResolvedViewer, timeZone?: string): boolean;
 
 // @public
-export function evaluateFormRules(view: FormView, values: RecordValues, viewer?: ResolvedViewer): FormRules;
+export function evaluateFormRules(view: FormView, values: RecordValues, viewer?: ResolvedViewer, timeZone?: string): FormRules;
 
 // @public
 export function evaluateViewerCondition(condition: ViewerCondition, viewer: ResolvedViewer): boolean;
@@ -477,7 +493,7 @@ export function formatDateTime(value: string, options?: DateTimeOptions): string
 export function formatParams(values: ParamValues): Record<string, string>;
 
 // @public
-export function formEditPatch(entity: EntityDocument, view: FormView, record: DataRecord, touched: RecordValues, viewer?: ResolvedViewer): {
+export function formEditPatch(entity: EntityDocument, view: FormView, record: DataRecord, touched: RecordValues, viewer?: ResolvedViewer, timeZone?: string): {
     readonly entity: EntityDocument;
     readonly patch: RecordValues;
 };
@@ -649,6 +665,9 @@ export type MovePlan =
 export function neighbourQuery(query: Query, column: TableColumn): Query;
 
 // @public
+export function nextDayStart(now: Date, timeZone?: string): Date;
+
+// @public
 export const NO_PARAMS: ReadyParams;
 
 // @public
@@ -706,13 +725,16 @@ export type PatchResult<T> = {
 export function periodLength(mode: CalendarMode): number;
 
 // @public
+export function periodStart(value: PeriodStart, type: "date" | "datetime", now?: Date, timeZone?: string): string;
+
+// @public
 export function periodTitle(anchor: string, mode: CalendarMode, weekStartsOn: number, locale?: string): string;
 
 // @public
 export const quickRangeKey: (end: "from" | "to", fieldId: string) => string;
 
 // @public
-export function rangeCondition(dateField: string, range: DateRange, filter?: Condition, now?: Date): Condition;
+export function rangeCondition(dateField: string, range: DateRange, filter?: Condition, now?: Date, context?: DateContext): Condition;
 
 // @public
 export interface ReadyParams {
@@ -775,7 +797,7 @@ export interface RefusedParam {
 export function resetDraftWarning(): void;
 
 // @public (undocumented)
-export function resolveComparisonValue(value: ComparisonValue, now: Date | undefined): Scalar;
+export function resolveComparisonValue(value: ComparisonValue, now: Date | undefined, type?: "date" | "datetime", timeZone?: string): Scalar;
 
 // @public (undocumented)
 export type ResolvedParams = ReadyParams | MissingParams;
@@ -788,7 +810,7 @@ export interface ResolvedReference {
 }
 
 // @public
-export function resolveFilter(condition: Condition | undefined, params?: ReadyParams, now?: Date): Condition | undefined;
+export function resolveFilter(condition: Condition | undefined, params?: ReadyParams, now?: Date, context?: DateContext): Condition | undefined;
 
 // @public
 export function resolveParams(view: ParamsHolder, given: ParamValues | undefined, now?: Date): ResolvedParams;
@@ -803,10 +825,10 @@ export function resolveReferenceLabels(adapter: DataAdapter, target: EntityDocum
 export function resolveReferences(adapter: DataAdapter, target: EntityDocument, field: ReferenceField, ids: readonly string[]): Promise<ReadonlyMap<string, ResolvedReference | null>>;
 
 // @public
-export function resolveRelativeDates(condition: Condition, now?: Date): Condition;
+export function resolveRelativeDates(condition: Condition, now?: Date, context?: DateContext): Condition;
 
 // @public (undocumented)
-export function resolveRelativeDates(condition: Condition | undefined, now?: Date): Condition | undefined;
+export function resolveRelativeDates(condition: Condition | undefined, now?: Date, context?: DateContext): Condition | undefined;
 
 // @public
 export function resolveViewer(document: ViewerDocument | undefined, input?: readonly ViewerFactValue[]): {
@@ -981,6 +1003,9 @@ export interface TableStateRender extends CollectionRenderBase {
     readonly savedFilter?: string;
     readonly total?: number;
 }
+
+// @public
+export const UNANSWERED_WRITE_HINT = "It may have been saved all the same, so check before you try again.";
 
 // @public
 export function validateActionInput(action: RecordAction, input: RecordValues): readonly DocumentError[];

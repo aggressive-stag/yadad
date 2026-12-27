@@ -31,6 +31,7 @@ import type { DateRange } from "./calendar.js";
 import { combineAxes } from "./combine-axes.js";
 import type { AxisSelection } from "./combine-axes.js";
 import { dateFromToday, evaluateCondition, resolveComparisonValue } from "./condition.js";
+import type { DateContext } from "./condition.js";
 import { applyParams, applyParamsToQuickFilters, resolveParams } from "./params.js";
 import { validateRecord } from "./record.js";
 import { findViewerDocument, resolveViewer, viewerLeavesRead, visibleTabs } from "./viewer.js";
@@ -372,7 +373,7 @@ interface Probes {
 }
 
 /** Collects, per compared field and in order of first appearance, what the conditions compare it with. Relative dates resolve against `now`. */
-function collectProbes(conditions: readonly Condition[], now: Date, into: Map<string, Probes> = new Map(), factValues?: ReadonlyMap<string, readonly Scalar[]>): Map<string, Probes> {
+function collectProbes(conditions: readonly Condition[], now: Date, into: Map<string, Probes> = new Map(), factValues?: ReadonlyMap<string, readonly Scalar[]>, periods?: DateContext): Map<string, Probes> {
   const probesOf = (field: string): Probes => {
     let probes = into.get(field);
     if (!probes) {
@@ -414,7 +415,11 @@ function collectProbes(conditions: readonly Condition[], now: Date, into: Map<st
       }
       default:
         if (isParamRef(condition.value)) probesOf(condition.field); // see "contains": the value is the param's, not the document's
-        else probesOf(condition.field).thresholds.push(resolveComparisonValue(condition.value, now));
+        else {
+          // RFC 0013 item 9: a { startOf } is a day or an instant as the field is.
+          const type = periods?.entity?.fields.find((f) => f.id === condition.field)?.type;
+          probesOf(condition.field).thresholds.push(resolveComparisonValue(condition.value, now, type === "datetime" ? "datetime" : "date", periods?.timeZone));
+        }
     }
   };
   conditions.forEach(walk);
@@ -622,7 +627,7 @@ function planForm(view: FormView, ctx: Context): Plan {
   // A batch composer renders empty rows only (drafts do not apply to it), so fact values seeded
   // into a `fieldEqFact` field axis would ask for a true-comparison state it can never render.
   const factSeed = view.repeat === "batch" ? undefined : factValuesByField(view, ctx);
-  const found = buildFieldAxes(entity, collectProbes(conditions, ctx.now, undefined, factSeed), { today: ctx.today, datetime: ctx.datetime, draft: true });
+  const found = buildFieldAxes(entity, collectProbes(conditions, ctx.now, undefined, factSeed, { entity, timeZone: ctx.options.timeZone }), { today: ctx.today, datetime: ctx.datetime, draft: true });
   const fill: StateAxis = {
     id: "fill",
     label: "Other fields",
@@ -687,7 +692,7 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
   if (!entity) return missing(`entity "${view.entity}" is not among the documents`);
 
   const savedFilters = view.kind === "table" ? (view.filters ?? []) : [];
-  const probes = collectProbes([...(view.filter ? [view.filter] : []), ...savedFilters.map((f) => f.condition)], ctx.now, undefined, factValuesByField(view, ctx));
+  const probes = collectProbes([...(view.filter ? [view.filter] : []), ...savedFilters.map((f) => f.condition)], ctx.now, undefined, factValuesByField(view, ctx), { entity, timeZone: ctx.options.timeZone });
   // A row action copies a field of the clicked row into the target's filter: both an empty and a set value matter.
   for (const binding of view.rowAction?.bind ?? []) if (!probes.has(binding.field)) probes.set(binding.field, { thresholds: [], members: [], contains: [] });
   const found = buildFieldAxes(entity, probes, { today: ctx.today, datetime: ctx.datetime, draft: false });
@@ -1249,7 +1254,7 @@ function planSeries(widgetId: string, view: TableView, entity: EntityDocument, g
     (value !== null || !field.required) &&
     baseRecords.every((r) => {
       const values: RecordValues = { ...r.values, [fieldId]: value };
-      return (view.filter === undefined || evaluateCondition(view.filter, values, ctx.now)) && validateRecord(entity, values, { mode: "stored" }).length === 0;
+      return (view.filter === undefined || evaluateCondition(view.filter, values, ctx.now, undefined, ctx.options.timeZone)) && validateRecord(entity, values, { mode: "stored" }).length === 0;
     });
   const good = candidateGroupValues(field, groupBy.bucket, ctx).filter((v) => usable(v));
   const empty = field.required ? false : usable(null);

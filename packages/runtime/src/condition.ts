@@ -1,6 +1,7 @@
 import { isEmptyValue } from "./empty.js";
-import { conditionParams, isParamRef, isRelativeDate, isRelativeInstant, sectionItems } from "@yadad/core";
+import { conditionParams, isIsoDatetime, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant, sectionItems } from "@yadad/core";
 import type { ComparisonValue, Condition, EntityDocument, FieldValue, FormView, RecordValues, ResolvedViewer, Scalar, ViewerCondition } from "@yadad/core";
+import { periodStart } from "./periods.js";
 
 
 /** Orders two values of the same type; undefined when they cannot be compared or the first is empty. */
@@ -43,7 +44,30 @@ function warnUnresolved(): void {
   (globalThis as { console?: { warn?: (m: string) => void } }).console?.warn?.("A filter reads a param that was never resolved (this renderer does not read params yet, or the host skipped resolveParams). It matches nothing.");
 }
 
-export function resolveComparisonValue(value: ComparisonValue, now: Date | undefined): Scalar {
+/**
+ * What resolving a `{ startOf }` needs: the entity, which says whether the compared field holds days or
+ * instants, and the viewer's zone (default the environment's).
+ */
+export interface DateContext {
+  readonly entity?: EntityDocument | undefined;
+  readonly timeZone?: string | undefined;
+}
+
+/** Thrown for a `{ startOf }` on a field nobody can say is a date or a datetime: like an unresolved param, it matches nothing. */
+class UnresolvedPeriod extends Error {}
+
+let warnedPeriod = false;
+function warnUnresolvedPeriod(): void {
+  if (warnedPeriod) return;
+  warnedPeriod = true;
+  (globalThis as { console?: { warn?: (m: string) => void } }).console?.warn?.('A filter reads { "startOf" } but was not given the entity with that date or datetime field. It matches nothing.');
+}
+
+export function resolveComparisonValue(value: ComparisonValue, now: Date | undefined, type?: "date" | "datetime", timeZone?: string): Scalar {
+  if (isPeriodStart(value)) {
+    if (type === undefined) throw new UnresolvedPeriod();
+    return periodStart(value, type, now, timeZone);
+  }
   if (isParamRef(value)) throw new UnresolvedParam(`Param "${value.param}" was never resolved.`);
   if (isRelativeInstant(value)) return instantFromNow(value.hoursFromNow, now);
   return isRelativeDate(value) ? dateFromToday(value.daysFromToday, now) : value;
@@ -57,12 +81,17 @@ export function resolveComparisonValue(value: ComparisonValue, now: Date | undef
  * records protocol only ever see fixed values. Conditions without a relative
  * date come back as the same object.
  */
-export function resolveRelativeDates(condition: Condition, now?: Date): Condition;
-export function resolveRelativeDates(condition: Condition | undefined, now?: Date): Condition | undefined;
-export function resolveRelativeDates(condition: Condition | undefined, now?: Date): Condition | undefined {
+export function resolveRelativeDates(condition: Condition, now?: Date, context?: DateContext): Condition;
+export function resolveRelativeDates(condition: Condition | undefined, now?: Date, context?: DateContext): Condition | undefined;
+export function resolveRelativeDates(condition: Condition | undefined, now?: Date, context?: DateContext): Condition | undefined {
   try {
-    return resolveRelative(condition, now);
+    // One clock for the whole condition: two leaves can not fall on different sides of midnight.
+    return resolveRelative(condition, now ?? new Date(), context);
   } catch (error) {
+    if (error instanceof UnresolvedPeriod) {
+      warnUnresolvedPeriod();
+      return MATCHES_NOTHING;
+    }
     // An unresolved param anywhere makes the WHOLE filter match nothing: dropping just the leaf could widen it (under a `not`, or an `or`).
     if (!(error instanceof UnresolvedParam)) throw error;
     warnUnresolved();
@@ -70,16 +99,16 @@ export function resolveRelativeDates(condition: Condition | undefined, now?: Dat
   }
 }
 
-function resolveRelative(condition: Condition | undefined, now: Date | undefined): Condition | undefined {
+function resolveRelative(condition: Condition | undefined, now: Date, context: DateContext | undefined): Condition | undefined {
   if (!condition) return condition;
   switch (condition.op) {
     case "and":
     case "or": {
-      const conditions = condition.conditions.map((c) => resolveRelative(c, now) as Condition);
+      const conditions = condition.conditions.map((c) => resolveRelative(c, now, context) as Condition);
       return conditions.some((c, i) => c !== condition.conditions[i]) ? { op: condition.op, conditions } : condition;
     }
     case "not": {
-      const inner = resolveRelative(condition.condition, now) as Condition;
+      const inner = resolveRelative(condition.condition, now, context) as Condition;
       return inner === condition.condition ? condition : { op: "not", condition: inner };
     }
     case "eq":
@@ -89,6 +118,11 @@ function resolveRelative(condition: Condition | undefined, now: Date | undefined
     case "lt":
     case "lte":
       if (isParamRef(condition.value)) throw new UnresolvedParam(`Param "${condition.value.param}" was never resolved.`);
+      if (isPeriodStart(condition.value)) {
+        const type = context?.entity?.fields.find((f) => f.id === condition.field)?.type;
+        const value = resolveComparisonValue(condition.value, now, type === "date" || type === "datetime" ? type : undefined, context?.timeZone);
+        return { op: condition.op, field: condition.field, value };
+      }
       return isRelativeDate(condition.value) || isRelativeInstant(condition.value) ? { op: condition.op, field: condition.field, value: resolveComparisonValue(condition.value, now) } : condition;
     case "contains":
       if (isParamRef(condition.value)) throw new UnresolvedParam(`Param "${condition.value.param}" was never resolved.`);
@@ -102,13 +136,14 @@ function resolveRelative(condition: Condition | undefined, now: Date | undefined
  * Evaluates a condition against a record's values. Comparisons across types
  * are false. Relative dates resolve against `now` (default the current time).
  * A `viewerIn` leaf reads `viewer`; with no viewer, or a fact the viewer does
- * not have, it is false (RFC 0006).
+ * not have, it is false (RFC 0006). A `{ startOf }` resolves in `timeZone`
+ * (default the environment's), to a day or an instant as the record's own value is.
  */
-export function evaluateCondition(condition: Condition, values: RecordValues, now?: Date, viewer?: ResolvedViewer): boolean {
+export function evaluateCondition(condition: Condition, values: RecordValues, now?: Date, viewer?: ResolvedViewer, timeZone?: string): boolean {
   // A condition that still reads a param never matches: not even an `or` whose other branch holds.
   if (readsParam(condition)) return false;
   try {
-    return evaluate(condition, values, now, viewer);
+    return evaluate(condition, values, now ?? new Date(), viewer, timeZone);
   } catch (error) {
     // A `{ param }` nobody resolved never matches, whatever wraps it (a `not` included).
     if (error instanceof UnresolvedParam) return false;
@@ -128,14 +163,19 @@ function readsParam(condition: Condition): boolean {
   return found;
 }
 
-function evaluate(condition: Condition, values: RecordValues, now: Date | undefined, viewer: ResolvedViewer | undefined): boolean {
+/** A comparison's value as a fixed one, for a record: a period is a day or an instant as the record's value is. */
+function fixedFor(value: ComparisonValue, actual: FieldValue | undefined, now: Date, timeZone: string | undefined): Scalar {
+  return resolveComparisonValue(value, now, typeof actual === "string" && isIsoDatetime(actual) ? "datetime" : "date", timeZone);
+}
+
+function evaluate(condition: Condition, values: RecordValues, now: Date, viewer: ResolvedViewer | undefined, timeZone: string | undefined): boolean {
   switch (condition.op) {
     case "and":
-      return condition.conditions.every((c) => evaluate(c, values, now, viewer));
+      return condition.conditions.every((c) => evaluate(c, values, now, viewer, timeZone));
     case "or":
-      return condition.conditions.some((c) => evaluate(c, values, now, viewer));
+      return condition.conditions.some((c) => evaluate(c, values, now, viewer, timeZone));
     case "not":
-      return !evaluate(condition.condition, values, now, viewer);
+      return !evaluate(condition.condition, values, now, viewer, timeZone);
     case "empty":
       return isEmptyValue(values[condition.field]);
     case "notEmpty":
@@ -164,11 +204,11 @@ function evaluate(condition: Condition, values: RecordValues, now: Date | undefi
       return entry !== undefined && values[condition.field] === resolveComparisonValue(entry.value, now);
     }
     case "eq":
-      return values[condition.field] === resolveComparisonValue(condition.value, now);
+      return values[condition.field] === fixedFor(condition.value, values[condition.field], now, timeZone);
     case "neq":
-      return values[condition.field] !== resolveComparisonValue(condition.value, now);
+      return values[condition.field] !== fixedFor(condition.value, values[condition.field], now, timeZone);
     default: {
-      const o = order(values[condition.field], resolveComparisonValue(condition.value, now));
+      const o = order(values[condition.field], fixedFor(condition.value, values[condition.field], now, timeZone));
       if (o === undefined) return false;
       return condition.op === "gt" ? o > 0 : condition.op === "gte" ? o >= 0 : condition.op === "lt" ? o < 0 : o <= 0;
     }
@@ -203,12 +243,12 @@ export interface FormRules {
 }
 
 /** Which form items are hidden or conditionally required for the current values. */
-export function evaluateFormRules(view: FormView, values: RecordValues, viewer?: ResolvedViewer): FormRules {
+export function evaluateFormRules(view: FormView, values: RecordValues, viewer?: ResolvedViewer, timeZone?: string): FormRules {
   const hidden = new Set<string>();
   const required = new Set<string>();
   for (const item of view.sections.flatMap(sectionItems)) { // RFC 0008/9: card 47b
-    if (item.visibleWhen && !evaluateCondition(item.visibleWhen, values, undefined, viewer)) hidden.add(item.field);
-    else if (item.requiredWhen && evaluateCondition(item.requiredWhen, values, undefined, viewer)) required.add(item.field);
+    if (item.visibleWhen && !evaluateCondition(item.visibleWhen, values, undefined, viewer, timeZone)) hidden.add(item.field);
+    else if (item.requiredWhen && evaluateCondition(item.requiredWhen, values, undefined, viewer, timeZone)) required.add(item.field);
   }
   return { hidden, required };
 }
@@ -218,8 +258,8 @@ export function evaluateFormRules(view: FormView, values: RecordValues, viewer?:
  * dropped, and conditionally required fields become required. Views only
  * tighten the entity's rules, never loosen them.
  */
-export function applyFormRules(entity: EntityDocument, view: FormView, values: RecordValues, viewer?: ResolvedViewer): { entity: EntityDocument; values: RecordValues } {
-  const { hidden, required } = evaluateFormRules(view, values, viewer);
+export function applyFormRules(entity: EntityDocument, view: FormView, values: RecordValues, viewer?: ResolvedViewer, timeZone?: string): { entity: EntityDocument; values: RecordValues } {
+  const { hidden, required } = evaluateFormRules(view, values, viewer, timeZone);
   const cleared = new Set(view.sections.flatMap(sectionItems).filter((i) => i.clearWhenHidden === true && hidden.has(i.field)).map((i) => i.field)); // RFC 0008/9: card 47b
   return {
     entity: { ...entity, fields: entity.fields.map((f) => (required.has(f.id) ? { ...f, required: true } : f)) },

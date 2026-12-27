@@ -14,6 +14,7 @@ import {
 } from "@yadad/core";
 import type { CalendarView, Condition, ParamDeclaration, ParamValue, ParamValues, QuickFilter, QuickFilterDefault } from "@yadad/core";
 import { MATCHES_NOTHING, dateFromToday, instantFromNow, resolveRelativeDates } from "./condition.js";
+import type { DateContext } from "./condition.js";
 
 /** Anything that may declare params: all five view kinds. */
 export interface ParamsHolder {
@@ -192,11 +193,11 @@ export function applyParams(condition: Condition | undefined, params: ReadyParam
 }
 
 /**
- * The filter to send: params applied, then relative dates and instants made fixed. The one call every query
+ * The filter to send: params applied, then relative dates, instants and period starts made fixed. The one call every query
  * path makes before it asks an adapter. Pass `NO_PARAMS` (or leave `params` out) for a view without params.
  */
-export function resolveFilter(condition: Condition | undefined, params: ReadyParams = NO_PARAMS, now?: Date): Condition | undefined {
-  return resolveRelativeDates(params === NO_PARAMS ? condition : applyParams(condition, params), now);
+export function resolveFilter(condition: Condition | undefined, params: ReadyParams = NO_PARAMS, now?: Date, context?: DateContext): Condition | undefined {
+  return resolveRelativeDates(params === NO_PARAMS ? condition : applyParams(condition, params), now, context);
 }
 
 /**

@@ -147,6 +147,8 @@ export interface BoardQueryOptions {
   readonly entity?: EntityDocument;
   /** The clock for relative dates in the view's filter. */
   readonly now?: Date;
+  /** The viewer's zone for a `{ startOf }` in the view's filter (default the environment's). `entity` must be given with it. */
+  readonly timeZone?: string;
   /** The view's resolved params (`resolveParams`, ready): applied to the filter before it is sent. Left out, a filter that reads a param matches nothing. */
   readonly params?: ReadyParams;
   readonly offset?: number;
@@ -166,7 +168,7 @@ function titleFieldOf(view: BoardView, entity: EntityDocument | undefined): stri
 export function boardQuery(view: BoardView, options: BoardQueryOptions = {}): Query {
   const title = titleFieldOf(view, options.entity);
   const sort = view.sort ?? (title ? [{ field: title, dir: "asc" as const }] : []);
-  const filter = resolveFilter(view.filter, options.params, options.now);
+  const filter = resolveFilter(view.filter, options.params, options.now, { entity: options.entity, timeZone: options.timeZone });
   return {
     ...(filter ? { filter } : {}),
     sort,

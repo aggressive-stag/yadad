@@ -1,6 +1,6 @@
 import { jsonPointer } from "@yadad/core";
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, FieldValue, FormView, RecordValues, ResolvedViewer } from "@yadad/core";
-import { ForbiddenError, RecordConflictError, RecordNotFoundError, RecordValidationError, UnauthorizedError } from "@yadad/core";
+import { AdapterError, ForbiddenError, RecordConflictError, RecordNotFoundError, RecordValidationError, UnauthorizedError } from "@yadad/core";
 import { applyFormRules } from "./condition.js";
 import { validateRecord } from "./record.js";
 
@@ -65,9 +65,9 @@ const sameValue = (a: FieldValue, b: FieldValue): boolean => (Array.isArray(a) &
  * not; a field the form never shows is not in `touched`, so it is never in the patch and stays as it is.
  * `entity` has the fields the rules make required marked as such, for `submitEdit` to validate against.
  */
-export function formEditPatch(entity: EntityDocument, view: FormView, record: DataRecord, touched: RecordValues, viewer?: ResolvedViewer): { readonly entity: EntityDocument; readonly patch: RecordValues } {
+export function formEditPatch(entity: EntityDocument, view: FormView, record: DataRecord, touched: RecordValues, viewer?: ResolvedViewer, timeZone?: string): { readonly entity: EntityDocument; readonly patch: RecordValues } {
   const after = { ...record.values, ...touched };
-  const effective = applyFormRules(entity, view, after, viewer);
+  const effective = applyFormRules(entity, view, after, viewer, timeZone);
   const patch: Record<string, FieldValue> = { ...touched };
   for (const key of Object.keys(after)) {
     if (key in effective.values) continue;
@@ -104,6 +104,9 @@ function locateIssue(issue: DocumentError): DocumentError {
   return { ...issue, path: jsonPointer([field]) };
 }
 
+/** The hint beside a write that got no answer (RFC 0013 item 13): it must not say the write failed. */
+export const UNANSWERED_WRITE_HINT = "It may have been saved all the same, so check before you try again.";
+
 /**
  * The protocol's `errors[]` a refused save carries, located for display, when
  * the thrown error has any. `undefined` when it does not (network failure,
@@ -123,6 +126,9 @@ export function serverValidationIssues(error: unknown): readonly DocumentError[]
 export function adapterFailure(error: unknown): readonly DocumentError[] {
   const located = serverValidationIssues(error);
   if (located !== undefined) return located;
+  if (error instanceof AdapterError && error.code === "network") {
+    return [{ path: "", code: "network", message: error.message, hint: UNANSWERED_WRITE_HINT }];
+  }
   if (error instanceof RecordConflictError) {
     return [
       {

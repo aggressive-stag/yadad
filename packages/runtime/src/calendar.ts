@@ -1,6 +1,7 @@
 import { defaultTitleField } from "@yadad/core";
 import type { CalendarMode, CalendarView, Condition, DataAdapter, DataRecord, EntityDocument, FieldValue, Query, SortSpec } from "@yadad/core";
 import { localIsoDate, resolveRelativeDates } from "./condition.js";
+import type { DateContext } from "./condition.js";
 import { walkWithNext } from "./memory-adapter.js";
 import type { MovePlan } from "./move-plan.js";
 
@@ -197,14 +198,14 @@ export function dayLabel(date: string, locale?: string): string {
 // --- queries ---
 
 /** The view's filter AND `dateField >= first` AND `dateField <= last`. An empty date matches neither bound. Relative dates in the filter are resolved with `now`. */
-export function rangeCondition(dateField: string, range: DateRange, filter?: Condition, now?: Date): Condition {
+export function rangeCondition(dateField: string, range: DateRange, filter?: Condition, now?: Date, context?: DateContext): Condition {
   parseDate(range.first);
   parseDate(range.last);
   const bounds: Condition[] = [
     { op: "gte", field: dateField, value: range.first },
     { op: "lte", field: dateField, value: range.last },
   ];
-  return { op: "and", conditions: filter ? [resolveRelativeDates(filter, now), ...bounds] : bounds };
+  return { op: "and", conditions: filter ? [resolveRelativeDates(filter, now, context), ...bounds] : bounds };
 }
 
 export interface CalendarQueryOptions {
@@ -212,6 +213,8 @@ export interface CalendarQueryOptions {
   readonly entity?: EntityDocument;
   /** The clock for relative dates in the view's filter. */
   readonly now?: Date;
+  /** The viewer's zone for a `{ startOf }` in the view's filter (default the environment's). `entity` must be given with it. */
+  readonly timeZone?: string;
   readonly offset?: number;
   readonly limit?: number;
 }
@@ -225,7 +228,7 @@ export function calendarQuery(view: CalendarView, range: DateRange, options: Cal
   const title = titleFieldOf(view, options.entity);
   const within: readonly SortSpec[] = view.sort ?? (title ? [{ field: title, dir: "asc" }] : []);
   return {
-    filter: rangeCondition(view.dateField, range, view.filter, options.now),
+    filter: rangeCondition(view.dateField, range, view.filter, options.now, { entity: options.entity, timeZone: options.timeZone }),
     sort: [{ field: view.dateField, dir: "asc" }, ...within],
     page: { offset: options.offset ?? 0, limit: options.limit ?? CALENDAR_PAGE_SIZE },
   };

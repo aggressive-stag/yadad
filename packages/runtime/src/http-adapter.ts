@@ -1,6 +1,7 @@
 import type { BatchOperations, BatchResult, DataAdapter, DataRecord, DocumentError, Page, PageNotice, Query } from "@yadad/core";
 import {
   ForbiddenError,
+  NetworkError,
   RecordConflictError,
   RecordNotFoundError,
   RecordValidationError,
@@ -88,12 +89,17 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
   });
 
   async function send(method: string, url: string, body?: string): Promise<{ status: number; body: unknown }> {
-    const res = await fetchFn(url, {
-      method,
-      credentials,
-      headers: requestHeaders(body !== undefined),
-      ...(body !== undefined ? { body } : {}),
-    });
+    let res: Awaited<ReturnType<FetchLike>>;
+    try {
+      res = await fetchFn(url, {
+        method,
+        credentials,
+        headers: requestHeaders(body !== undefined),
+        ...(body !== undefined ? { body } : {}),
+      });
+    } catch (error) {
+      throw noAnswer(error) ? new NetworkError(undefined, { cause: error }) : error;
+    }
     if (res.status === 401) {
       try {
         options.onUnauthorized?.();
@@ -105,7 +111,12 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
     let json: unknown;
     try {
       json = await res.json();
-    } catch {
+    } catch (error) {
+      // A success whose body never arrived is not an answer. A refusal's status already is one.
+      if (res.status >= 200 && res.status < 300) {
+        if (errorName(error) === "AbortError") throw error;
+        if (noAnswer(error)) throw new NetworkError(undefined, { cause: error });
+      }
       json = undefined;
     }
     return { status: res.status, body: json };
@@ -224,6 +235,18 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
       return recordFrom(body);
     },
   };
+}
+
+const errorName = (error: unknown): unknown => (isObject(error) ? error.name : undefined);
+
+/**
+ * What `fetch` rejects with when no answer came: a TypeError (offline, DNS, refused, CORS), or a
+ * TimeoutError or NetworkError. A cancelled request (AbortError) and anything a host's own fetch wrapper
+ * throws are left as they are.
+ */
+function noAnswer(error: unknown): boolean {
+  const name = errorName(error);
+  return name === "TypeError" || name === "TimeoutError" || name === "NetworkError";
 }
 
 /** A record from the server with its `can` checked: a valid one is kept as is, a malformed one is dropped. */

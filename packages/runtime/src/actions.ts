@@ -38,6 +38,7 @@ export function availableActions(
   view: ActionsView,
   record: DataRecord,
   viewer?: ResolvedViewer,
+  timeZone?: string,
 ): RecordAction[] {
   const offered = view.recordActions ?? [];
   const byId = new Map(entity.actions?.map((action) => [action.id, action]));
@@ -47,7 +48,7 @@ export function availableActions(
     if (action === undefined) {
       continue; // not the entity's action; document validation rejects this, be defensive
     }
-    if (action.visibleWhen !== undefined && !evaluateCondition(action.visibleWhen, record.values, undefined, viewer)) {
+    if (action.visibleWhen !== undefined && !evaluateCondition(action.visibleWhen, record.values, undefined, viewer, timeZone)) {
       continue;
     }
     if (record.can?.actions?.[id] === false) {

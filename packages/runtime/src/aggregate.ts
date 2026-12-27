@@ -1,6 +1,7 @@
-import type { Condition, DataAdapter, FieldValue, Measure, Query, RecordValues, SeriesBucket, SeriesSortBy, SeriesSortDir } from "@yadad/core";
+import type { Condition, DataAdapter, EntityDocument, FieldValue, Measure, Query, RecordValues, SeriesBucket, SeriesSortBy, SeriesSortDir } from "@yadad/core";
 import { conditionParams, isIsoDate, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX } from "@yadad/core";
-import { resolveRelativeDates } from "./condition.js";
+import { MATCHES_NOTHING, resolveRelativeDates } from "./condition.js";
+import type { DateContext } from "./condition.js";
 import { walkWithNext } from "./memory-adapter.js";
 
 /** Records fetched per `find` call; the protocol's per-request cap. */
@@ -128,10 +129,12 @@ async function readRecords(
  * The filter a figure is computed over. One that still reads a `{ param }` is refused (the promise rejects):
  * a count over "nothing" would show a confident 0, which is a wrong number rather than a missing one.
  */
-function fixedFilter(filter: Condition | undefined, now: Date | undefined): Condition | undefined {
+function fixedFilter(filter: Condition | undefined, now: Date | undefined, context: DateContext): Condition | undefined {
   if (filter === undefined) return undefined;
   if (conditionParams(filter).length > 0) throw new Error("This figure reads a param that was not resolved, so it was not computed.");
-  return resolveRelativeDates(filter, now);
+  const fixed = resolveRelativeDates(filter, now, context);
+  if (fixed === MATCHES_NOTHING) throw new Error('This figure reads { "startOf" } without the entity that says which field is a date, so it was not computed.');
+  return fixed;
 }
 
 export interface AggregateOptions {
@@ -143,6 +146,10 @@ export interface AggregateOptions {
   readonly pageSize?: number;
   /** The clock for relative dates. */
   readonly now?: Date;
+  /** The entity the filter reads, needed when it says `{ startOf }`: which fields hold days and which instants. */
+  readonly entity?: EntityDocument;
+  /** The viewer's zone for `{ startOf }` (default the environment's). */
+  readonly timeZone?: string;
 }
 
 /**
@@ -153,7 +160,7 @@ export interface AggregateOptions {
  * before the adapter sees them.
  */
 export async function aggregate(adapter: DataAdapter, entityId: string, measure: Measure, options: AggregateOptions = {}): Promise<AggregateResult> {
-  const filter = fixedFilter(options.filter, options.now);
+  const filter = fixedFilter(options.filter, options.now, { entity: options.entity, timeZone: options.timeZone });
   const base = filter ? { filter } : {};
   if (measure.op === "count") {
     // `limit: 0` is the count request: one read, the total is the answer.
@@ -270,7 +277,7 @@ const compareGroup = (dir: SeriesSortDir) => (a: SeriesGroup, b: SeriesGroup): n
  * no chart — the renderer and `widgets.series` own those.
  */
 export async function aggregateSeries(adapter: DataAdapter, entityId: string, spec: SeriesSpec, options: AggregateSeriesOptions = {}): Promise<SeriesResult> {
-  const filter = fixedFilter(options.filter, options.now);
+  const filter = fixedFilter(options.filter, options.now, { entity: options.entity, timeZone: options.timeZone });
   const base = filter ? { filter } : {};
   const maxRecords = options.maxRecords ?? AGGREGATE_MAX_RECORDS;
   const pageSize = options.pageSize ?? AGGREGATE_PAGE_SIZE;
