@@ -611,6 +611,7 @@ function writeChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
   const other = noEmpty.length === 0 ? undefined : cfg.entity.fields.find((f) => clearable(f.id, f.required === true, an.pools[f.id]?.length ?? 0));
   const optional = role !== undefined ? { field: role.field.id, value: role.values[0]! } : other === undefined ? undefined : { field: other.id, value: an.pools[other.id]![0]! };
   const kept = cfg.keeps ? "records are never deleted (offers.delete is false)" : undefined;
+  const leftOut = noEmpty.length === 0 ? undefined : `noEmptyState: not tried on ${noEmpty.map(([id]) => id).join(", ")}`;
   const out: Check[] = [];
   const w = (name: string, run: Check["run"], why?: string, note?: string): void => {
     out.push({ name, ...(why === undefined ? {} : { skip: why }), ...(note === undefined ? {} : { note }), run });
@@ -693,7 +694,7 @@ function writeChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
     const reply = await patch(c, r.id, { [f]: null }, r.version);
     assert(reply.status === 200, `expected 200, got ${describe(reply)}`);
     assert(isEmptyValue(c.record(reply.json).values[f]), `${f} still holds ${JSON.stringify(c.record(reply.json).values[f])}`);
-  }, optional === undefined ? "the entity has no optional field the suite can write" : undefined, noEmpty.length === 0 ? undefined : `noEmptyState: not tried on ${noEmpty.map(([id]) => id).join(", ")}`);
+  }, optional !== undefined ? undefined : ["the entity has no optional field the suite can write", leftOut].filter(Boolean).join("; "), leftOut);
   for (const [f, state] of noEmpty) {
     const name = state === "refused" ? `update: null on ${f}, which has no empty state, is a 400 at /values/${f}` : `update: null on ${f}, which has no empty state, puts back its default`;
     w(name, async (c) => {

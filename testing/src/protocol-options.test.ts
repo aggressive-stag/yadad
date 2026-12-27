@@ -222,6 +222,13 @@ describe("fields with no empty state", () => {
     expect([by(results, REFUSED).status, by(results, DEFAULT).status]).toEqual(["failed", "failed"]);
   }, 60_000);
 
+  it("says so when it leaves no field to clear", async () => {
+    const flags: EntityDocument = { ...chore, fields: chore.fields.filter((f) => f.id !== "note") };
+    const { results } = await against([flags], { nulls: NULLS }, { entity: flags, noEmptyState: NULLS });
+    expect(failed(results)).toEqual([]);
+    expect(by(results, CLEARS)).toMatchObject({ status: "skipped", detail: expect.stringContaining("noEmptyState: not tried on done, flag") as string });
+  }, 60_000);
+
   it("refuses a field that is required or unknown", async () => {
     await expect(nulls([], {}, { noEmptyState: { title: "refused" } })).rejects.toThrow(/which is required/);
     await expect(nulls([], {}, { noEmptyState: { nope: "refused" } })).rejects.toThrow(/not a writable field/);
