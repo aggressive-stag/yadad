@@ -182,7 +182,7 @@ export function CalendarRenderer({ entity: entityProp, view: viewProp, registry,
               {opened.heading}
             </h2>
           </div>
-          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
+          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
         </div>
       )}
     </div>

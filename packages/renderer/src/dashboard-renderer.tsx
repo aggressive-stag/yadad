@@ -183,18 +183,18 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
     const entity = view && view.kind !== "dashboard" ? documents.entities.get(view.entity) : undefined;
     if (!view || !entity) return null; // reported by checkDashboard
     if (item.widget === "count" || item.widget === "stat") {
-      return view.kind === "table" ? <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} formatting={formatting} /> : null;
+      return view.kind === "table" ? <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} formatting={formatting} now={now} /> : null;
     }
     if (item.widget === "series") {
       return view.kind === "table" ? (
-        <SeriesLoader widget={item} itemId={item.id} view={view} entity={entity} registry={registry} dataSources={dataSources} entities={documents.entities} reloadKey={reloadKey} {...(formatting ? { formatting } : {})} />
+        <SeriesLoader widget={item} itemId={item.id} view={view} entity={entity} registry={registry} dataSources={dataSources} entities={documents.entities} reloadKey={reloadKey} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} />
       ) : null;
     }
     if (view.kind === "form") {
       return <FormRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
     }
     if (view.kind === "table") {
-      return <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
+      return <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
     }
     if (view.kind === "calendar") {
       return <CalendarRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
@@ -266,6 +266,7 @@ function CountLoader({
   dataSources,
   reloadKey,
   formatting,
+  now,
 }: {
   widget: CountWidget | StatWidget;
   view: TableView;
@@ -274,6 +275,7 @@ function CountLoader({
   dataSources: ReadonlyMap<string, DataAdapter>;
   reloadKey: number;
   formatting?: FieldFormatting | undefined;
+  now?: Date | undefined;
 }): ReactNode {
   const [result, setResult] = useState<AggregateResult | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
@@ -285,12 +287,13 @@ function CountLoader({
   const measure: Measure = widget.widget === "stat" ? widget.measure : COUNT;
   // Stable across renders while the document is unchanged.
   const measureKey = JSON.stringify(measure);
+  const nowMs = now?.getTime();
 
   useEffect(() => {
     if (!adapter) return;
     let current = true;
     // aggregate() turns relative dates into fixed ones, so the adapter (and any server) never sees them.
-    aggregate(adapter, entity.id, JSON.parse(measureKey) as Measure, filter ? { filter } : {})
+    aggregate(adapter, entity.id, JSON.parse(measureKey) as Measure, { ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
         if (!current) return;
         setFailure(undefined);
@@ -304,7 +307,7 @@ function CountLoader({
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, filter, measureKey, reloadKey]);
+  }, [adapter, entity.id, filter, measureKey, nowMs, reloadKey]);
 
   const Count = registry.widgets.count;
   if (failure !== undefined) {
@@ -378,6 +381,7 @@ function SeriesLoader({
   entities,
   formatting,
   reloadKey,
+  now,
 }: {
   widget: SeriesWidget;
   /** The grid item's id, for error paths. */
@@ -389,7 +393,9 @@ function SeriesLoader({
   entities: ReadonlyMap<string, EntityDocument>;
   formatting?: FieldFormatting;
   reloadKey: number;
+  now?: Date;
 }): ReactNode {
+  const nowMs = now?.getTime();
   const [result, setResult] = useState<SeriesResult | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const adapter = dataSources.get(view.dataSource);
@@ -412,7 +418,7 @@ function SeriesLoader({
   useEffect(() => {
     if (!adapter) return;
     let current = true;
-    aggregateSeries(adapter, entity.id, spec, filter ? { filter } : {})
+    aggregateSeries(adapter, entity.id, spec, { ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
         if (!current) return;
         setFailure(undefined);
@@ -426,7 +432,7 @@ function SeriesLoader({
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, spec, filter, reloadKey]);
+  }, [adapter, entity.id, spec, filter, nowMs, reloadKey]);
 
   // Reference groups label through the same hook the tables use, so the 39b
   // unwired-target warning fires the same way when the host forgot an entity.

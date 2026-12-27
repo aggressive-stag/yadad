@@ -558,6 +558,35 @@ describe("series widgets", () => {
     ...extra,
   });
 
+  test("the dashboard's pinned `now` reaches tables, counts, stats and series (RFC 0013 fix 4)", async () => {
+    const db = await seedSets();
+    const filters: unknown[] = [];
+    const spy: DataAdapter = { ...db, async find(entity, query) { filters.push(query?.filter); return db.find(entity, query); } };
+    const today: Condition = { op: "gte", field: "day", value: { daysFromToday: 0 } };
+    const dated: TableView = { ...tbl, id: "dated", filter: today };
+    const items = [
+      { id: "tbl", x: 0, y: 0, w: 6, h: 2, widget: "view" as const, view: "dated" },
+      { id: "cnt", x: 6, y: 0, w: 3, h: 1, widget: "count" as const, label: "N", view: "dated" },
+      { id: "stat", x: 9, y: 0, w: 3, h: 1, widget: "stat" as const, label: "S", view: "dated", measure: { op: "sum" as const, field: "weight" } },
+      series("ser", { field: "modality" }, { view: "dated" }),
+    ];
+    const { registry } = seriesRegistry();
+    render(
+      <DashboardRenderer
+        dashboard={board(items)}
+        documents={{ entities: new Map([["set", sets], ["exercise", exercise]]), views: new Map([[dated.id, dated]]) }}
+        registry={registry}
+        dataSources={new Map([["default", spy]])}
+        now={new Date(2026, 9, 6, 12)}
+      />,
+    );
+    await waitFor(() => expect(groupTexts().length).toBeGreaterThan(0));
+    await waitFor(() => expect(filters.length).toBeGreaterThanOrEqual(4));
+    // Every read, whichever widget made it, saw the pinned day and never the relative form.
+    const text = filters.map((f) => JSON.stringify(f));
+    expect(text.every((t) => t.includes('"2026-10-06"') && !t.includes("daysFromToday"))).toBe(true);
+  });
+
   test("a registry with no widgets.series gets an error summary naming the key", async () => {
     const db = await seedSets();
     const { series: _series, ...widgets } = mockRegistry.widgets;

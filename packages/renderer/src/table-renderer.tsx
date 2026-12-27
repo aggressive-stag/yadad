@@ -46,6 +46,11 @@ export interface TableRendererProps {
   /** The viewer's locale and zone for datetime fields (RFC 0007); absent, the environment's. */
   readonly formatting?: FieldFormatting;
   /**
+   * The clock for relative dates in the view's filter ("today"). Absent, the
+   * current time, read at each load. A dashboard passes its own `now` here.
+   */
+  readonly now?: Date;
+  /**
    * Called once after each **successful user-initiated write** made inside this
    * renderer: an in-place edit, a record action. Never on load or reload. A
    * dashboard passes it to every widget in a cell so the others (counts, stats)
@@ -155,7 +160,7 @@ type Rows = { readonly status: "loading" } | { readonly status: "loaded"; readon
  * and a Back button. Earlier tables stay mounted (hidden), so Back restores
  * their page, sort and quick filters.
  */
-export function TableRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange }: TableRendererProps): ReactNode {
+export function TableRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange }: TableRendererProps): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -387,6 +392,7 @@ export function TableRenderer({ entity: entityProp, view: viewProp, registry, da
             baseFilter={level.baseFilter}
             lockedFields={level.lockedFields}
             {...(formatting ? { formatting } : {})}
+            {...(now ? { now } : {})}
             {...(onChanged ? { onChanged } : {})}
             {...(drafts !== undefined ? { drafts } : {})}
             {...(savedFilter !== undefined ? { savedFilter } : {})}
@@ -405,7 +411,7 @@ function mergeResolved(a: Pick<TableBodyProps, "rowAction" | "extraErrors">, b: 
   return { ...a, ...b, ...(errors.length > 0 ? { extraErrors: errors } : {}) };
 }
 
-function TableBody({ entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange }: TableBodyProps): ReactNode {
+function TableBody({ entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange }: TableBodyProps): ReactNode {
   const tableId = useId();
   const [sort, setSort] = useState<readonly SortSpec[]>(view.sort ?? []);
   const [page, setPage] = useState(0);
@@ -482,6 +488,7 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
   // Record actions (RFC 0007): buttons the component draws from TableRow.actions.
   const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), data: rows.status === "loaded" ? rows.items : undefined });
   const zone = viewerZone(formatting);
+  const nowMs = now?.getTime(); // a host may build a new Date on every render; the time is what counts
   // RFC 0009 item 5: the lit named filter joins the base before the quick filters do —
   // one `and` over the view's fixed filter and the saved condition, then combineFilters as-is.
   const savedCondition = savedFilter === undefined ? undefined : view.filters?.find((x) => x.id === savedFilter)?.condition;
@@ -498,7 +505,7 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     if (!adapter) return;
     let current = true;
     // Relative dates become fixed ones here, on every load, so adapters never see them and "today" stays today.
-    const fixed = filter ? resolveRelativeDates(filter) : undefined;
+    const fixed = filter ? resolveRelativeDates(filter, nowMs !== undefined ? new Date(nowMs) : undefined) : undefined;
     // RFC 0007: the first request has no cursor and offset 0; a visited page goes by its saved cursor.
     const visited = pagingRef.current;
     const cursor = page > 0 && visited.sig === sig ? visited.cursors[page] : undefined;
@@ -540,7 +547,7 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, sort, page, pageSize, filter, reloadKey, reloadSignal, reloads, shownColumns]);
+  }, [adapter, entity.id, sort, page, pageSize, filter, nowMs, reloadKey, reloadSignal, reloads, shownColumns]);
 
   // Labels for the references on the loaded page; picker options only while a row is being edited.
   const referenceColumns = shownColumns.flatMap((c) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === c.field));
