@@ -197,7 +197,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
         if (r !== 0) return r;
       }
       if (has("order-unstable")) return ((a.seq * 31 + calls) % 7) - ((b.seq * 31 + calls) % 7);
-      if (has("ties-unstable") && keys.length > 0) return ((a.seq * 7 + offset) % 13) - ((b.seq * 7 + offset) % 13) || a.seq - b.seq;
+      if (has("ties-unstable") && keys.length > 0) return offset === 0 ? a.seq - b.seq : b.seq - a.seq;
       return a.seq - b.seq;
     });
   };
@@ -239,7 +239,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
     const filter = json(q, "filter") as Condition | undefined;
     if (filter !== undefined) {
       checkCond(e, filter, "/filter");
-      items = items.filter((r) => test(e, filter, r.values));
+      if (!(has("cursor-ignores-filter") && cursorMode)) items = items.filter((r) => test(e, filter, r.values));
     }
     const sort = (json(q, "sort") ?? []) as SortSpec[];
     if (!Array.isArray(sort)) problem(400, "/sort", "type", "sort must be an array.");
@@ -251,8 +251,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
     let start = offset;
     if (has("page-overlap") && offset > 0) start = offset - 1;
     if (has("cursor-skips") && offset > 0) start = offset + 1;
-    let page = sorted.slice(start, start + limit);
-    if (has("cursor-ignores-filter") && cursorMode && filter !== undefined) page = order(e, list(e.id), sort, offset).slice(start, start + limit);
+    const page = sorted.slice(start, start + limit);
     const body: Record<string, unknown> = { items: page.map(out) };
     if (cursorMode) {
       const more = start + page.length < sorted.length;
@@ -275,7 +274,6 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
       const given = headers[o.credential.header.toLowerCase()];
       const open = has("auth-open-reads") && method === "GET";
       if (given !== o.credential.value && !open) {
-        if (has("echo-credential")) problem(401, "", "unauthorized", `Not signed in: ${String(given ?? "")}`);
         problem(401, "", "unauthorized", "Not signed in.");
       }
     }
@@ -438,7 +436,8 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
       requests.push(`${req.method} ${req.url}`);
       if (has("socket-hangup") && (req.url ?? "").includes("zz_no_such_entity")) return void req.socket.destroy();
       const send = (status: number, body?: unknown): void => {
-        const payload = status === 204 || body === undefined ? "" : JSON.stringify(body);
+        const echoed = has("echo-credential") && status >= 400 && o.credential !== undefined ? { echo: req.headers[o.credential.header.toLowerCase()] } : {};
+        const payload = status === 204 || body === undefined ? "" : JSON.stringify(typeof body === "object" && body !== null ? { ...body, ...echoed } : body);
         sent.push(payload);
         res.writeHead(status, { "content-type": "application/json" });
         res.end(payload);
