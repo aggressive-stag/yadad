@@ -2,6 +2,17 @@
 
 > **Upgrade notes (0.12 and 0.13.1).** Hand-written `checkViewStates` drivers must pass `state.render.savedFilter` to `TableRenderer`'s `savedFilter` (and the other `state.render` keys the README lists), or the `saved-filter` check fails. Since runtime 0.14.1, states skipped silently before (labelled select values, entities with a `readOnly` value) are generated and checked, so expect new failures that are real. A `readOnly` field keeps its `field:<id>` axis only when a view condition references it. The calendar `done-missing` check respects `maxEntriesPerDay`. See "Upgrading hand-written drivers" in the README.
 
+## 0.21.0
+
+### Minor Changes
+
+- 0e81979: `checkViewStates` and `checkViewStatesReport` take an optional `dataSources?: readonly string[]`: the data source keys your host provides. A view that names another key fails with the new `data-source-missing` check. Without the option nothing changes. With the runtime patch released alongside, generated values also respect `maxLength`, so a document with a short `maxLength` no longer fails with `grid-fault`.
+
+### Patch Changes
+
+- Updated dependencies [94c42d4]
+  - @yadad/runtime@0.27.1
+
 ## 0.20.2
 
 ### Patch Changes
