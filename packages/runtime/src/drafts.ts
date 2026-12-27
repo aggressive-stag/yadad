@@ -119,7 +119,7 @@ export function createDraftStore(storage: DraftStorage, options?: string | Draft
       try {
         const k = key(formId, recordId);
         // Typed before a sign-out that cleared these drafts: drop it, do not undo the clear.
-        if (clearedAt.get(storage)?.some((c) => k.startsWith(c.base) && draft.savedAt < c.at)) return;
+        if (clearedAt.get(storage)?.some((c) => k.startsWith(c.base) && draft.savedAt <= c.at)) return;
         storage.setItem(k, JSON.stringify(draft));
         let set = tracked.get(storage);
         if (set === undefined) tracked.set(storage, (set = new Set()));
@@ -157,7 +157,8 @@ export function clearDrafts(storage: DraftStorage, options?: DraftOptions): void
   removeKeys(storage, base);
   // Remember when, so a write that was typed before this moment and flushed after it (a form closing)
   // cannot bring the draft back.
-  const list = clearedAt.get(storage) ?? [];
+  // Only the latest time per base matters; an equal time counts as typed before (the safe side for a sign-out).
+  const list = (clearedAt.get(storage) ?? []).filter((c) => c.base !== base);
   list.push({ base, at: Date.now() });
   clearedAt.set(storage, list);
 }

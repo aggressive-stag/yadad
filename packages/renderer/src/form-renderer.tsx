@@ -1,12 +1,12 @@
 import { conditionFields, jsonPointer, sectionItems } from "@yadad/core";
-import type { DataAdapter, DataRecord, DocumentError, EntityDocument, FieldValue, FormItem, FormSection, FormView, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
+import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormItem, FormSection, FormView, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
 import { applyFormRules, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, setFieldValue, submitBatchCreate, submitEdit, submitForm } from "@yadad/runtime";
 import type { DraftStore, FormState, RestoredDraft } from "@yadad/runtime";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
 import { checkViewSetup } from "./setup.js";
-import { renderInput } from "./fields.js";
+import { renderDisplay, renderInput } from "./fields.js";
 import type { CommonInputProps, FieldFormatting } from "./fields.js";
 import { useReferences } from "./references.js";
 import { SubRecordChecklist } from "./sub-records.js";
@@ -120,9 +120,11 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
   const [state, setState] = useState<FormState>(initial ? { values: initial.values, errors: initial.invalidFields } : emptyFormState);
   const [saving, setSaving] = useState(false);
   // After "Load the latest version": which typed fields the other change touched too, to say so beside the form.
-  const [loadedLatest, setLoadedLatest] = useState<{ readonly clashes: readonly { readonly label: string; readonly theirs: string }[] } | null>(null);
+  const [loadedLatest, setLoadedLatest] = useState<{ readonly clashes: readonly { readonly field: Field; readonly label: string; readonly theirs: FieldValue | undefined }[] } | null>(null);
   // Only input typed in this session is written back, so restoring alone never touches the stored draft.
   const typed = useRef(false);
+  // When the person last typed. A draft carries this time, never the time an effect happened to rerun.
+  const typedAt = useRef(0);
   if (record !== seenRecord) {
     // The host handed over another record (or a newer version of this one): start from it.
     setSeenRecord(record);
@@ -159,7 +161,7 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
   }, []);
   useEffect(() => {
     if (!store || !typed.current || isBatch) return;
-    const savedAt = Date.now(); // when the person typed: a sign-out after this moment drops the write
+    const savedAt = typedAt.current; // when the person typed: a sign-out after this moment drops the write
     const recordId = base?.id;
     const recordVersion = base?.version;
     const write = (): void => {
@@ -190,12 +192,14 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
   const adapter = dataSources.get(view.dataSource);
   const refEntities = entities ?? documents?.entities;
   const shownRefs = view.sections.flatMap((s) => sectionItems(s).flatMap((i) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === i.field)));
-  const wants = (isBatch ? rows.map((r) => r.values) : [current]).flatMap((values) =>
+  // The other side's values of clashing reference fields need their labels too.
+  const clashWants = (loadedLatest?.clashes ?? []).flatMap((c) => (c.field.type === "reference" && typeof c.theirs === "string" && c.theirs !== "" ? [{ field: c.field, id: c.theirs }] : []));
+  const wants = [...clashWants, ...(isBatch ? rows.map((r) => r.values) : [current]).flatMap((values) =>
     shownRefs.flatMap((field) => {
       const value = values[field.id];
       return typeof value === "string" && value !== "" ? [{ field, id: value }] : [];
     }),
-  );
+  )];
   const references = useReferences(adapter, entities, shownRefs, wants);
   const refs = view.sections.flatMap((section, i) =>
     sectionItems(section).flatMap((item, j) => {
@@ -269,10 +273,9 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
     const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     const clashes = Object.keys(state.values)
       .filter((id) => !same(base.values[id], latest.values[id]) && !same(state.values[id], latest.values[id]))
-      .map((id) => {
+      .flatMap((id) => {
         const field = entity.fields.find((f) => f.id === id);
-        const theirs = latest.values[id];
-        return { label: field?.label ?? id, theirs: theirs === undefined || theirs === null || theirs === "" ? "(empty)" : typeof theirs === "object" ? JSON.stringify(theirs) : String(theirs) };
+        return field ? [{ field, label: field.label, theirs: latest.values[id] }] : [];
       });
     setBase(latest);
     setState((s) => ({ values: s.values, errors: [] }));
@@ -333,6 +336,7 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
     };
     const onChange = (value: FieldValue | undefined) => {
       typed.current = true;
+      typedAt.current = Date.now();
       if (isBatch) {
         setRows((rs) => rs.map((r, i) => (i === rowIndex ? setFieldValue(r, field.id, value) : r)));
         setBatchErrors((es) => es.filter((e) => !e.path.startsWith(`${rowErrorPrefix}${jsonPointer([field.id])}`)));
@@ -367,6 +371,15 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
         {sectionItems(section).map((item) => renderItem(item, rowIndex))}
       </Section>
     );
+
+  // What the other side's value looks like, drawn by the field's own Display. A reference whose label
+  // cannot be found (yet, or at all) names only the field, never a raw record id.
+  const theirValue = (c: { readonly field: Field; readonly label: string; readonly theirs: FieldValue | undefined }): ReactNode => {
+    const empty = c.theirs === undefined || c.theirs === null || c.theirs === "" || (Array.isArray(c.theirs) && c.theirs.length === 0);
+    if (empty) return `${c.label} (now empty)`;
+    if (c.field.type === "reference" && typeof c.theirs === "string" && references.display(c.field, c.theirs).status !== "found") return c.label;
+    return <>{c.label} (now {renderDisplay(registry, c.field, c.theirs, references, formatting)})</>;
+  };
 
   const formLevelBatchErrors = batchErrors.filter((e) => !/^\/rows\/\d+\//.test(e.path));
 
@@ -404,7 +417,14 @@ export function FormRenderer({ entity: entityProp, view: viewProp, registry, dat
           <p>Loaded the latest version. What you typed is kept.</p>
           {loadedLatest.clashes.length > 0 && (
             <p>
-              Also changed by someone else: {loadedLatest.clashes.map((c) => `${c.label} (now ${c.theirs})`).join(", ")}. Saving replaces {loadedLatest.clashes.length === 1 ? "it" : "them"} with what you typed.
+              Also changed by someone else:{" "}
+              {loadedLatest.clashes.map((c, i) => (
+                <span key={c.field.id}>
+                  {i > 0 && ", "}
+                  {theirValue(c)}
+                </span>
+              ))}
+              . Saving replaces {loadedLatest.clashes.length === 1 ? "it" : "them"} with what you typed.
             </p>
           )}
         </div>

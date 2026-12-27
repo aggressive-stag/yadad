@@ -4,7 +4,7 @@ import type { Condition, DataRecord, EntityDocument, FormView } from "@yadad/cor
 import { clearDrafts, createDraftStore, createMemoryAdapter } from "@yadad/runtime";
 import type { DraftStorage } from "@yadad/runtime";
 import { mockRegistry } from "@yadad/testing";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { FormRenderer } from "./form-renderer.js";
 
 afterEach(cleanup);
@@ -167,6 +167,41 @@ describe("form drafts", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect((screen.getByLabelText(/Name/) as HTMLInputElement).value).toBe(""));
       unmount();
+      expect(storage.data.size).toBe(0);
+    });
+
+    test("a render after the clear (new store identity) does not give the typed input a later time", async () => {
+      const storage = memoryStorage();
+      const { rerender, unmount } = render(editing(storage, rec("a", "Ann"), "u1"));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Secret" } });
+      await new Promise((r) => setTimeout(r, 5));
+      clearDrafts(storage, { scope: "u1" });
+      await new Promise((r) => setTimeout(r, 5));
+      rerender(editing(storage, rec("a", "Ann"), "u1")); // the host renders once more before unmounting
+      unmount();
+      expect(storage.data.size).toBe(0);
+    });
+
+    test("typing again after the clear is saved", async () => {
+      const storage = memoryStorage();
+      const { unmount } = render(editing(storage, rec("a", "Ann"), "u1"));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Before" } });
+      await new Promise((r) => setTimeout(r, 5));
+      clearDrafts(storage, { scope: "u1" });
+      await new Promise((r) => setTimeout(r, 5));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "After" } });
+      unmount();
+      expect(JSON.parse(storage.data.get(keyFor("a", "u1"))!).values.name).toBe("After");
+    });
+
+    test("typing and clearing in the same millisecond drops the draft", () => {
+      const storage = memoryStorage();
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      const { unmount } = render(editing(storage, rec("a", "Ann"), "u1"));
+      fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "Same ms" } });
+      clearDrafts(storage, { scope: "u1" });
+      unmount();
+      now.mockRestore();
       expect(storage.data.size).toBe(0);
     });
 

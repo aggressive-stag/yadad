@@ -132,6 +132,22 @@ describe("drafts scoped to a user", () => {
     expect(createDraftStore(s, { scope: "a:b" }).load("f")).toBeNull();
   });
 
+  test("repeated clears keep one entry per base, and a draft stamped at the clear's own millisecond is dropped", () => {
+    const s = memoryStorage();
+    const store = createDraftStore(s, { scope: "a" });
+    const spy = vi.spyOn(Date, "now").mockReturnValue(5000);
+    clearDrafts(s, { scope: "a" });
+    store.save("f", "r", { values: { name: "x" }, entityRevision: 1, savedAt: 5000 });
+    expect(s.data.size).toBe(0);
+    spy.mockReturnValue(6000);
+    for (let i = 0; i < 3; i++) clearDrafts(s, { scope: "a" });
+    store.save("f", "r", { values: { name: "x" }, entityRevision: 1, savedAt: 5500 }); // older than the latest clear
+    expect(s.data.size).toBe(0);
+    store.save("f", "r", { values: { name: "x" }, entityRevision: 1, savedAt: 6001 });
+    expect(s.data.size).toBe(1);
+    spy.mockRestore();
+  });
+
   test("a draft typed before clearDrafts and saved after it is dropped; a later one is kept", () => {
     const s = memoryStorage();
     const store = createDraftStore(s, { scope: "a" });
