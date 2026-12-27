@@ -1,5 +1,18 @@
 # @yadad/editor
 
+## 0.26.0
+
+### Minor Changes
+
+- b0a1c9c: Starting values for a new record (RFC 0013 item 3). A form view may say `initial`: fixed values, `{ "daysFromToday" }`, `{ "hoursFromNow" }`, `{ "startOf" }` or `{ "param" }`, for fields on the form or not (core introduces the key in this version). `FormRenderer` opens a new record with them, treats them as untouched until the person changes a field, and takes a new `now` prop. When a param that starts a hidden field changes, typed input is set aside under the old value; a custom `DraftStore` then receives a record id of the form `new:[...]`. The form editor edits starting values, and the state grid's `fill` axis gains `started`.
+
+### Patch Changes
+
+- Updated dependencies [b0a1c9c]
+- Updated dependencies [b0a1c9c]
+  - @yadad/runtime@0.28.0
+  - @yadad/core@0.25.0
+
 ## 0.25.1
 
 ### Patch Changes
