@@ -42,8 +42,10 @@ export interface DataRecord {
   /** Entity revision the record was saved under. A stamp only: the engine does not convert old records on read. */
   readonly entityRevision: number;
   /**
-   * Opaque; changes on every write that changes the record (an empty patch
-   * leaves it as is). The client sends it back as `baseVersion` on writes.
+   * Opaque; two different contents of a record never share one. A version may
+   * repeat only when the record is back to exactly the content it had with that
+   * version, so a content hash is allowed; an empty patch leaves it as is. The
+   * client sends it back as `baseVersion` on writes.
    */
   readonly version: string;
   readonly values: RecordValues;

@@ -1,11 +1,11 @@
+import { isEmptyValue } from "./empty.js";
 import { conditionParams, isParamRef, isRelativeDate, isRelativeInstant, sectionItems } from "@yadad/core";
 import type { ComparisonValue, Condition, EntityDocument, FieldValue, FormView, RecordValues, ResolvedViewer, Scalar, ViewerCondition } from "@yadad/core";
 
-const isEmpty = (v: FieldValue | undefined): boolean => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
 
 /** Orders two values of the same type; undefined when they cannot be compared or the first is empty. */
 function order(a: FieldValue | undefined, b: Scalar): number | undefined {
-  if (isEmpty(a)) return undefined; // an empty value (including blank text) is above and below nothing
+  if (isEmptyValue(a)) return undefined; // an empty value (including blank text) is above and below nothing
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
   return undefined;
@@ -137,9 +137,9 @@ function evaluate(condition: Condition, values: RecordValues, now: Date | undefi
     case "not":
       return !evaluate(condition.condition, values, now, viewer);
     case "empty":
-      return isEmpty(values[condition.field]);
+      return isEmptyValue(values[condition.field]);
     case "notEmpty":
-      return !isEmpty(values[condition.field]);
+      return !isEmptyValue(values[condition.field]);
     case "in": {
       const v = values[condition.field];
       // RFC 0008 item 15: a tags record matches when ANY element is listed.

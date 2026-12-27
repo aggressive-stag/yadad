@@ -24,6 +24,13 @@ describe("evaluateCondition", () => {
     expect(is({ op: "notEmpty", field: "warmup" })).toBe(true);
   });
 
+  test("a tags list with nothing in it is empty, as the records protocol says", () => {
+    const tags = { none: [], some: ["a"] };
+    expect(evaluateCondition({ op: "empty", field: "none" }, tags)).toBe(true);
+    expect(evaluateCondition({ op: "notEmpty", field: "none" }, tags)).toBe(false);
+    expect(evaluateCondition({ op: "empty", field: "some" }, tags)).toBe(false);
+  });
+
   test("and, or, not", () => {
     expect(is({ op: "and", conditions: [] })).toBe(true);
     expect(is({ op: "or", conditions: [] })).toBe(false);

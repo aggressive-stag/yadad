@@ -1,6 +1,5 @@
-import type { Condition, DataRecord, EntityDocument, FieldValue, RecordValues, RowBinding } from "@yadad/core";
-
-const isEmpty = (v: FieldValue | undefined): boolean => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
+import { isEmptyValue } from "./empty.js";
+import type { Condition, DataRecord, EntityDocument, RecordValues, RowBinding } from "@yadad/core";
 
 /**
  * The values a row action's bindings read for one record: its values, plus the
@@ -22,7 +21,7 @@ export function bindingValues(record: DataRecord, entity: EntityDocument): Recor
 export function bindFilter(row: RecordValues, bindings: readonly RowBinding[], targetFilter?: Condition): Condition | undefined {
   const bound: Condition[] = bindings.map((b): Condition => {
     const value = row[b.field];
-    if (isEmpty(value) || value === undefined || value === null) return { op: "empty", field: b.to };
+    if (isEmptyValue(value) || value === undefined || value === null) return { op: "empty", field: b.to };
     // RFC 0008 item 15 (card 47k): a tags row value is a list, so it binds with `in` — the target matches when it holds ANY of the row's tags.
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return { op: "eq", field: b.to, value };
     return { op: "in", field: b.to, values: value };
