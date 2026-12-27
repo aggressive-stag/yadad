@@ -1,5 +1,12 @@
 # @yadad/editor
 
+## 0.22.3
+
+### Patch Changes
+
+- Updated dependencies [f12b0d8]
+  - @yadad/runtime@0.23.2
+
 ## 0.22.2
 
 ### Patch Changes
