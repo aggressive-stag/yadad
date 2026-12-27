@@ -321,7 +321,7 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 ### 6. Moving a checklist row
 
-**Implemented** in core 0.26.0, runtime, renderer, editor and testing (card 110m). The bullets below say what was built; "Decided while building" says where it goes beyond the first text.
+**Implemented** in core 0.26.0, runtime 0.29.0, renderer 0.30.0, editor 0.27.0 and testing 0.22.0 (card 110m). The bullets below say what was built; "Decided while building" says where it goes beyond the first text.
 
 **Source.** The task app: move a step up or down.
 
