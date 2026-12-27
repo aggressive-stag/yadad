@@ -1,0 +1,117 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "list",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "task",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title",
+        "required": true,
+        "maxLength": 40
+      },
+      {
+        "id": "list",
+        "type": "reference",
+        "label": "List",
+        "entity": "list",
+        "display": "name"
+      },
+      {
+        "id": "points",
+        "type": "number",
+        "label": "Points",
+        "min": 0,
+        "max": 10,
+        "step": 1
+      },
+      {
+        "id": "status",
+        "type": "select",
+        "label": "Status",
+        "options": {
+          "source": "static",
+          "values": [
+            "open",
+            "done"
+          ]
+        }
+      },
+      {
+        "id": "due",
+        "type": "date",
+        "label": "Due"
+      },
+      {
+        "id": "at",
+        "type": "datetime",
+        "label": "At"
+      },
+      {
+        "id": "slot",
+        "type": "time",
+        "label": "Slot"
+      },
+      {
+        "id": "labels",
+        "type": "tags",
+        "label": "Labels"
+      },
+      {
+        "id": "confirmed",
+        "type": "boolean",
+        "label": "Confirmed",
+        "required": true
+      },
+      {
+        "id": "created",
+        "type": "datetime",
+        "label": "Created",
+        "readOnly": true
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "new_task",
+    "entity": "task",
+    "revision": 1,
+    "dataSource": "default",
+    "initial": [
+      {
+        "field": "confirmed",
+        "value": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "title"
+          },
+          {
+            "field": "due"
+          }
+        ]
+      }
+    ]
+  }
+]

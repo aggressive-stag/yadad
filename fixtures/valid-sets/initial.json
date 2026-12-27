@@ -1,0 +1,236 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "list",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "task",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title",
+        "required": true
+      },
+      {
+        "id": "list",
+        "type": "reference",
+        "label": "List",
+        "entity": "list",
+        "display": "name"
+      },
+      {
+        "id": "points",
+        "type": "number",
+        "label": "Points",
+        "min": 0,
+        "max": 10,
+        "step": 1
+      },
+      {
+        "id": "status",
+        "type": "select",
+        "label": "Status",
+        "options": {
+          "source": "static",
+          "values": [
+            "open",
+            "done"
+          ]
+        }
+      },
+      {
+        "id": "due",
+        "type": "date",
+        "label": "Due"
+      },
+      {
+        "id": "at",
+        "type": "datetime",
+        "label": "At"
+      },
+      {
+        "id": "slot",
+        "type": "time",
+        "label": "Slot"
+      },
+      {
+        "id": "labels",
+        "type": "tags",
+        "label": "Labels"
+      },
+      {
+        "id": "confirmed",
+        "type": "boolean",
+        "label": "Confirmed",
+        "required": true
+      },
+      {
+        "id": "created",
+        "type": "datetime",
+        "label": "Created",
+        "readOnly": true
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "new_task",
+    "entity": "task",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "list",
+        "label": "List",
+        "type": "reference",
+        "entity": "list"
+      }
+    ],
+    "initial": [
+      {
+        "field": "list",
+        "value": {
+          "param": "list"
+        }
+      },
+      {
+        "field": "status",
+        "value": "open"
+      },
+      {
+        "field": "points",
+        "value": 1
+      },
+      {
+        "field": "due",
+        "value": {
+          "daysFromToday": 0
+        }
+      },
+      {
+        "field": "at",
+        "value": {
+          "hoursFromNow": 1
+        }
+      },
+      {
+        "field": "slot",
+        "value": "09:30"
+      },
+      {
+        "field": "labels",
+        "value": [
+          "new"
+        ]
+      },
+      {
+        "field": "confirmed",
+        "value": true
+      }
+    ],
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "title"
+          },
+          {
+            "field": "due"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "quick_task",
+    "entity": "task",
+    "revision": 1,
+    "dataSource": "default",
+    "initial": [
+      {
+        "field": "due",
+        "value": {
+          "startOf": "week"
+        }
+      },
+      {
+        "field": "at",
+        "value": {
+          "startOf": "day",
+          "offset": 1
+        }
+      }
+    ],
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "title"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "tasks",
+    "entity": "task",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "list",
+        "label": "List",
+        "type": "reference",
+        "entity": "list"
+      }
+    ],
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "filter": {
+      "op": "eq",
+      "field": "list",
+      "value": {
+        "param": "list"
+      }
+    },
+    "addForm": "new_task"
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "all_tasks",
+    "entity": "task",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "title"
+      }
+    ],
+    "editForm": "new_task"
+  }
+]

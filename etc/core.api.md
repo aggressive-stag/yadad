@@ -923,6 +923,12 @@ export class ForbiddenError extends AdapterError {
 // @public
 export const FORM_ITEM_LABEL_MAX = 120;
 
+// @public
+export interface FormInitial {
+    readonly field: string;
+    readonly value: InitialValue;
+}
+
 // @public (undocumented)
 export interface FormItem {
     readonly clearWhenHidden?: boolean;
@@ -949,6 +955,7 @@ export interface FormView {
     readonly entity: string;
     // (undocumented)
     readonly id: string;
+    readonly initial?: readonly FormInitial[];
     // (undocumented)
     readonly kind: "form";
     readonly params?: readonly ParamDeclaration[];
@@ -991,6 +998,9 @@ export const ID_HINT = "Use lowercase letters, digits and underscores, starting 
 
 // @public
 export const ID_PATTERN: RegExp;
+
+// @public
+export type InitialValue = string | number | boolean | readonly string[] | RelativeDate | RelativeInstant | PeriodStart | ParamRef;
 
 // @public (undocumented)
 export interface InputProps<F extends Field, V> {

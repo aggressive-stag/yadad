@@ -1,7 +1,7 @@
 // PRE-CONTRACT document shapes: entities with the five v0 field types and
 // form views. Table and dashboard views, and the frozen contract, come later.
 
-import type { Condition, ParamRef, RelativeDate, RelativeInstant, ViewerCondition } from "./condition.js";
+import type { Condition, ParamRef, PeriodStart, RelativeDate, RelativeInstant, ViewerCondition } from "./condition.js";
 
 /**
  * Engine document format version. Version 1 adds relative dates in conditions
@@ -346,6 +346,20 @@ export const PARAM_TEXT_MAX = 500;
 /** A reference param's record id is at most this many characters. */
 export const PARAM_REFERENCE_MAX = 200;
 
+/**
+ * What a new record's field starts with (RFC 0013 item 3): a fixed value (a list of strings for a tags
+ * field), `{ "daysFromToday" }`, `{ "hoursFromNow" }`, `{ "startOf" }` or `{ "param" }`.
+ */
+export type InitialValue = string | number | boolean | readonly string[] | RelativeDate | RelativeInstant | PeriodStart | ParamRef;
+
+/** One starting value of a form's `initial`. */
+export interface FormInitial {
+  /** Id of a writable field on the view's entity. It need not be on the form. */
+  readonly field: string;
+  /** What the field of a new record starts with. It must fit the field. */
+  readonly value: InitialValue;
+}
+
 /** Layout only: references entity fields by id. */
 export interface FormView {
   readonly kind: "form";
@@ -358,6 +372,11 @@ export interface FormView {
   /** Values chosen while the app runs (RFC 0013 item 1): at most PARAMS_MAX, each id once. The renderer reads these ids from its `params` prop. */
   readonly params?: readonly ParamDeclaration[];
   readonly sections: readonly FormSection[];
+  /**
+   * What a new record starts with (RFC 0013 item 3). Creating only: a form that edits a record ignores it.
+   * A field the form does not show is saved with the record all the same.
+   */
+  readonly initial?: readonly FormInitial[];
   /**
    * The host renders the field set N times and the write path creates N
    * records atomically via `batch create` (RFC 0009 item 4). The one legal value.

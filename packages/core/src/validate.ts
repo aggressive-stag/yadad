@@ -9,7 +9,7 @@ import { CONDITION_OPS, MAX_PERIOD_OFFSETS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOUR
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, PROTOCOL_LIMIT_MAX, TABLE_EMPTY_TEXT_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
 import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
-import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction } from "./document.js";
+import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, InitialValue, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
 import { jsonPointer } from "./errors.js";
 import type { DocumentError, ErrorCode } from "./errors.js";
@@ -288,8 +288,9 @@ const FIELD_KEYS: { readonly [K in FieldType]: { readonly required: readonly str
 };
 
 function validateForm(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat", "params"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat", "params", "initial"]);
   checkParams(errors, doc);
+  checkInitial(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
   checkId(errors, doc, [], "entity");
@@ -357,6 +358,38 @@ function validateForm(errors: Errors, doc: JsonObject): void {
         errors.warn(["sections", i, "items"], `Section ${JSON.stringify(section["id"])} has no fields.`, "Place a field in it or remove the section.");
       }
     });
+}
+
+const INITIAL_SHAPE = 'Use { "field": "<field id>", "value": <a fixed value, { "daysFromToday": 0 }, { "hoursFromNow": 0 }, { "startOf": "week" } or { "param": "<id>" }> }.';
+
+/** The shape of a form's `initial` (RFC 0013 item 3). Whether a value fits its field is the set pass's business. */
+function checkInitial(errors: Errors, doc: JsonObject): void {
+  const list = checkArray(errors, doc, [], "initial");
+  if (!list) return;
+  const fields: { id: string; path: Path }[] = [];
+  list.forEach((entry, i) => {
+    const path: Path = ["initial", i];
+    if (!isObject(entry)) {
+      errors.add(path, "type", "A starting value must be a JSON object.", INITIAL_SHAPE);
+      return;
+    }
+    checkKeys(errors, entry, path, ["field", "value"], []);
+    checkId(errors, entry, path, "field");
+    if (typeof entry["field"] === "string") fields.push({ id: entry["field"], path: [...path, "field"] });
+    const value: unknown = entry["value"];
+    if (value === undefined) return;
+    const vpath: Path = [...path, "value"];
+    if (value === null || (typeof value === "string" && value.trim() === "") || (Array.isArray(value) && value.length === 0)) {
+      errors.add(vpath, "invalid-value", "An empty starting value does nothing: a new field is empty already.", `Give a value or remove the entry. ${INITIAL_SHAPE}`);
+    } else if (Array.isArray(value)) {
+      if (value.some((t) => typeof t !== "string" || t.trim() === "")) errors.add(vpath, "type", "A list starting value is a list of non-empty tags.", 'Use ["urgent", "home"] on a tags field.');
+    } else if (isParamRef(value)) checkParamRef(errors, value, vpath);
+    else if (isRelativeDate(value)) checkRelativeDate(errors, value, vpath);
+    else if (isRelativeInstant(value)) checkRelativeInstant(errors, value, vpath);
+    else if (isPeriodStart(value)) checkPeriodStart(errors, value, vpath);
+    else if (!isScalar(value) || (typeof value === "number" && !Number.isFinite(value))) errors.add(vpath, "type", "This is not a starting value.", INITIAL_SHAPE);
+  });
+  reportDuplicates(errors, fields, "starting value for field", "a form (each field once)");
 }
 
 /** The keys that open a record in a form (cards 99, 106, 107), the same on a table, a calendar and a board. */
@@ -1538,6 +1571,9 @@ function checkParams(errors: Errors, doc: JsonObject): void {
     }
   };
 
+  // An unset optional param gives a new record no starting value, which has only one meaning.
+  if (Array.isArray(doc["initial"])) doc["initial"].forEach((entry: unknown, i) => isObject(entry) && isParamRef(entry["value"]) && read(entry["value"], ["initial", i, "value"], true, "as a starting value"));
+
   const filters: [unknown, Path][] = [[doc["filter"], ["filter"]]];
   if (Array.isArray(doc["filters"])) doc["filters"].forEach((f: unknown, i) => isObject(f) && filters.push([f["condition"], ["filters", i, "condition"]]));
   if (Array.isArray(doc["tabs"])) {
@@ -1754,6 +1790,7 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
     checkTimeTagsConditions(errors, view.id, entity, condition, base);
   };
   if (view.kind === "form") {
+    checkInitialFields(errors, view, entity, checkField);
     view.sections.forEach((section, i) => {
       const sub = section.subRecords;
       if (sub) {
@@ -1801,6 +1838,67 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
   checkRecordActionRefs(errors, view, entity);
   checkCompareFields(errors, view, entity);
   if (view.rowAction) checkRowActionTarget(errors, view, entity, idx);
+}
+
+/**
+ * Each starting value against its field (RFC 0013 item 3): what can never be saved is refused here. A param's
+ * type is checked with the other params; a relative date can fall outside a field's limits on some days only.
+ */
+function checkInitialFields(errors: DocumentError[], view: FormView, entity: EntityDocument, checkField: (fieldId: string, path: Path) => void): void {
+  const shown = new Set(view.sections.flatMap((s) => (s.items ?? []).map((i) => i.field)));
+  view.initial?.forEach((entry, i) => {
+    checkField(entry.field, ["initial", i, "field"]);
+    checkNotReadOnly(errors, view.id, entity, entry.field, ["initial", i, "field"], "a starting value");
+    const field = entity.fields.find((f) => f.id === entry.field);
+    if (!field || field.readOnly === true) return;
+    const problem = initialProblem(field, entry.value, shown.has(field.id));
+    if (problem !== undefined) {
+      errors.push({ path: jsonPointer(["initial", i, "value"]), code: "invalid-value", message: `"${field.id}" can never start with this value: ${problem}.`, hint: "Give a value the field accepts, or remove the entry.", document: view.id });
+    }
+  });
+}
+
+/** Why a field could never be saved with this starting value, or undefined when it can. */
+function initialProblem(field: Field, value: InitialValue, onForm: boolean): string | undefined {
+  if (isParamRef(value)) return undefined;
+  const only = (...types: FieldType[]): string | undefined => (types.includes(field.type) ? undefined : `it is a ${field.type} field`);
+  if (isRelativeDate(value)) return only("date");
+  if (isRelativeInstant(value)) return only("datetime");
+  if (isPeriodStart(value)) return only("date", "datetime");
+  if (Array.isArray(value)) return only("tags");
+  const limits = (min: number | string | undefined, max: number | string | undefined, v: number | string): string | undefined =>
+    min !== undefined && v < min ? `the field takes nothing below ${min}` : max !== undefined && v > max ? `the field takes nothing above ${max}` : undefined;
+  const expected = (what: string): string => `a ${field.type} field takes ${what}`;
+  switch (field.type) {
+    case "text":
+      if (typeof value !== "string") return expected("text");
+      return field.maxLength !== undefined && [...value].length > field.maxLength ? `the field takes at most ${field.maxLength} characters` : undefined;
+    case "number": {
+      if (typeof value !== "number") return expected("a number");
+      const steps = field.step === undefined ? 0 : (value - (field.min ?? 0)) / field.step;
+      return limits(field.min, field.max, value) ?? (Math.abs(steps - Math.round(steps)) < 1e-9 ? undefined : `the field moves in steps of ${field.step}`);
+    }
+    case "boolean":
+      if (typeof value !== "boolean") return expected("true or false");
+      return field.required === true && !value && !onForm ? "it must be checked, and the form does not show it" : undefined;
+    case "select": {
+      const choices = field.options.values.map(optionValue);
+      return typeof value === "string" && choices.includes(value) ? undefined : `it is not one of the choices (${choices.join(", ")})`;
+    }
+    case "reference":
+      return typeof value === "string" ? undefined : expected("the id of a record");
+    case "date":
+      return typeof value === "string" && isIsoDate(value) ? limits(field.min, field.max, value) : expected('a date (YYYY-MM-DD) or { "daysFromToday" }');
+    case "datetime":
+      return typeof value === "string" && isIsoDatetime(value) ? limits(field.min, field.max, value) : expected('an instant (YYYY-MM-DDTHH:MM:SS.sssZ) or { "hoursFromNow" }');
+    case "time": {
+      if (typeof value !== "string" || !isHhMm(value)) return expected("a time (HH:MM)");
+      const minutes = Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+      return limits(field.min, field.max, value) ?? (field.step !== undefined && minutes % field.step !== 0 ? `the field moves in steps of ${field.step} minutes` : undefined);
+    }
+    case "tags":
+      return "a tags field takes a list of tags";
+  }
 }
 
 /** Checks each `compare` column against its entity: both fields are text, and `compare.field` is another field than the column's (RFC 0007). */
@@ -3089,8 +3187,18 @@ function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs
       if (view.kind === "calendar" && view.anchor) used.add(view.anchor.param);
     }
 
-    // A form reads no params itself yet: one a row action fills is what the form is opened for.
+    // A form reads params in its starting values; one a row action fills is what the form is opened for.
     if (view.kind === "form") {
+      const entity = idx.entities.get(view.entity);
+      view.initial?.forEach((entry, i) => {
+        if (!isParamRef(entry.value)) return;
+        const param = declared.get(entry.value.param);
+        if (!param) return; // reported by checkParams
+        used.add(param.id);
+        const field = entity?.fields.find((f) => f.id === entry.field);
+        const problem = field && paramFieldProblem(param, field, "eq");
+        if (problem) errors.push({ path: jsonPointer(["initial", i, "value"]), code: "invalid-value", message: `Param "${param.id}" cannot start "${entry.field}": ${problem}.`, hint: "Use a param of the field's type, or another field.", document: view.id });
+      });
       for (const other of docs) {
         if ((other.kind !== "table" && other.kind !== "calendar" && other.kind !== "board") || other.rowAction?.open !== view.id) continue;
         for (const b of other.rowAction.bind) if (isRowParamBinding(b)) used.add(b.param);
@@ -3101,7 +3209,9 @@ function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs
       for (const inner of target.params ?? []) {
         if (bound?.has(inner.id)) continue; // the row fills it; checkRowActionParams checks its type
         const outer = declared.get(inner.id);
-        const required = inner.optional !== true && inner.default === undefined;
+        // Starting values are for new records, so an edit form needs nothing only they read.
+        const startingOnly = path[0] === "editForm" && target.kind === "form" && (target.initial ?? []).some((e) => isParamRef(e.value) && e.value.param === inner.id);
+        const required = !startingOnly && inner.optional !== true && inner.default === undefined;
         const orBind = bound ? `bind a field to it ({ "field": "<field>", "param": "${inner.id}" }), ` : "";
         if (!outer) {
           if (required) {
