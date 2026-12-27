@@ -1,6 +1,6 @@
 import type { BatchOperations, BatchResult, DataAdapter, DataRecord, DocumentError } from "@yadad/core";
 import { RecordConflictError, RecordNotFoundError, RecordValidationError } from "@yadad/core";
-import { assertPermitted, withPermissions, assertActionRunnable, actEffect } from "./adapter-guards.js";
+import { assertPermitted, checkBatchUpdates, withPermissions, assertActionRunnable, actEffect } from "./adapter-guards.js";
 import { runQuery, validateFieldIds } from "./memory-adapter.js";
 import type { AdapterOptions } from "./memory-adapter.js";
 
@@ -116,12 +116,7 @@ export function createKeyValueAdapter(store: KeyValueStore, prefix: string, opti
       const records = load(entity);
       const creates = ops.create ?? [];
       const deletes = ops.delete ?? [];
-      // Validate everything before writing anything: atomic all-or-nothing.
-      const issues: DocumentError[] = [];
-      creates.forEach((values, i) => {
-        issues.push(...validateFieldIds(options?.fields, entity, values, ["create", i, "values"]));
-      });
-      if (issues.length > 0) throw new RecordValidationError("Some values were rejected.", issues);
+      // Validate everything before writing anything: atomic all-or-nothing. Deletes, updates, then creates.
       for (const del of deletes) {
         const existing = records.find((r) => r.id === del.id);
         if (!existing) throw new RecordNotFoundError(`No "${entity}" record with id "${del.id}".`);
@@ -130,14 +125,31 @@ export function createKeyValueAdapter(store: KeyValueStore, prefix: string, opti
           throw new RecordConflictError(`The "${entity}" record was changed since you loaded it.`, withPermissions(options, existing));
         }
       }
-      const remaining = records.filter((r) => !deletes.some((d) => d.id === r.id));
+      const updates = ops.update ?? [];
+      const existingUpdates = checkBatchUpdates(options, entity, (id) => records.find((r) => r.id === id), ops);
+      const issues: DocumentError[] = [];
+      creates.forEach((values, i) => {
+        issues.push(...validateFieldIds(options?.fields, entity, values, ["create", i, "values"]));
+      });
+      if (issues.length > 0) throw new RecordValidationError("Some values were rejected.", issues);
+      const updated = new Map(
+        updates.map((u, i) => {
+          const existing = existingUpdates[i]!;
+          const record: DataRecord =
+            Object.keys(u.values).length === 0
+              ? existing
+              : { ...existing, entityRevision: meta.entityRevision, version: newToken(), values: { ...existing.values, ...u.values } };
+          return [u.id, record] as const;
+        }),
+      );
+      const remaining = records.filter((r) => !deletes.some((d) => d.id === r.id)).map((r) => updated.get(r.id) ?? r);
       const created: DataRecord[] = [];
       for (const values of creates) {
         const record: DataRecord = { id: newToken(), entityId: entity, entityRevision: meta.entityRevision, version: newToken(), values: { ...values } };
         created.push(record);
       }
       save(entity, [...remaining, ...created]);
-      return { created: created.map((r) => withPermissions(options, r)), deleted: deletes.map((d) => d.id) };
+      return { created: created.map((r) => withPermissions(options, r)), deleted: deletes.map((d) => d.id), updated: [...updated.values()].map((r) => withPermissions(options, r)) };
     },
   };
 }

@@ -145,11 +145,15 @@ function makeFakeServer(options?: AdapterOptions): { adapter: DataAdapter; reque
         return json(201, await db.create(entity, payload.values, { entityRevision: payload.entityRevision }));
       }
       if (method === "POST" && id === "_batch") {
-        const payload = body as { entityRevision: number; create?: { values: RecordValues }[]; delete?: { id: string; baseVersion?: string }[] };
+        const payload = body as { entityRevision: number; create?: { values: RecordValues }[]; delete?: { id: string; baseVersion?: string }[]; update?: NonNullable<BatchOperations["update"]> };
         const ops: BatchOperations = {
+          ...(payload.update !== undefined ? { update: payload.update } : {}),
           ...(payload.create !== undefined ? { create: payload.create.map((item) => item.values) } : {}),
           ...(payload.delete !== undefined ? { delete: payload.delete } : {}),
         };
+        for (const [i, u] of (payload.update ?? []).entries()) {
+          if ((await db.findOne(entity, u.id)) === null) return json(404, errorBody([{ path: `/update/${i}/id`, code: "not-found", message: "No such record.", hint: "Reload." }]));
+        }
         return json(200, await db.batch(entity, ops, { entityRevision: payload.entityRevision }));
       }
       if (method === "PATCH" && id !== undefined) {
@@ -423,6 +427,59 @@ function runConformance(label: string, make: () => DataAdapter): void {
       expect(all.total).toBe(1);
       expect(all.items.some((r) => r.id === keep.id)).toBe(true);
     });
+
+    const seed = async (db: DataAdapter) => {
+      const a = await db.create(ENTITY, { exercise: "Squat", weight: 1 }, { entityRevision: REVISION });
+      const b = await db.create(ENTITY, { exercise: "Bench", weight: 2 }, { entityRevision: REVISION });
+      return { a, b };
+    };
+    const weights = async (db: DataAdapter) => Object.fromEntries((await db.find(ENTITY, {})).items.map((r) => [r.id, r.values["weight"]]));
+
+    test("batch updates several records at once and answers each as left", async () => {
+      const db = make();
+      const { a, b } = await seed(db);
+      const result = await db.batch(
+        ENTITY,
+        { update: [{ id: a.id, values: { weight: 2 }, baseVersion: a.version }, { id: b.id, values: {}, baseVersion: b.version }] },
+        { entityRevision: REVISION + 1 },
+      );
+      expect(result.created).toEqual([]);
+      expect(result.deleted).toEqual([]);
+      expect(result.updated?.map((r) => r.id)).toEqual([a.id, b.id]);
+      expect(result.updated?.[0]?.values).toEqual({ exercise: "Squat", weight: 2 });
+      expect(result.updated?.[0]?.version).not.toBe(a.version);
+      expect(result.updated?.[0]?.entityRevision).toBe(REVISION + 1);
+      expect(result.updated?.[1]?.version).toBe(b.version); // an empty patch only checks the version
+      expect(await weights(db)).toEqual({ [a.id]: 2, [b.id]: 2 });
+    });
+
+    test.each([
+      ["a stale baseVersion", { baseVersion: "stale" }, RecordConflictError],
+      ["a missing record", { id: "nope" }, RecordNotFoundError],
+      ["an unknown field", { values: { bogus: 1 } }, RecordValidationError],
+    ])("batch writes nothing when the second update has %s", async (_what, patch, error) => {
+      const db = make();
+      const { a, b } = await seed(db);
+      const second = { id: b.id, values: { weight: 1 }, baseVersion: b.version, ...patch };
+      expect(await expectError(db.batch(ENTITY, { update: [{ id: a.id, values: { weight: 2 }, baseVersion: a.version }, second] }, { entityRevision: REVISION }))).toBeInstanceOf(error);
+      expect(await weights(db)).toEqual({ [a.id]: 1, [b.id]: 2 });
+    });
+
+    test("batch refuses an id that appears twice, in update or also in delete", async () => {
+      const db = make();
+      const { a } = await seed(db);
+      const up = { id: a.id, values: { weight: 9 }, baseVersion: a.version };
+      expect(await expectError(db.batch(ENTITY, { update: [up, up] }, { entityRevision: REVISION }))).toBeInstanceOf(RecordValidationError);
+      expect(await expectError(db.batch(ENTITY, { update: [up], delete: [{ id: a.id }] }, { entityRevision: REVISION }))).toBeInstanceOf(RecordValidationError);
+      expect((await db.findOne(ENTITY, a.id))?.values["weight"]).toBe(1);
+    });
+
+    test("batch leaves a failing update's deletes and creates unwritten", async () => {
+      const db = make();
+      const { a, b } = await seed(db);
+      await expectError(db.batch(ENTITY, { delete: [{ id: a.id }], update: [{ id: b.id, values: {}, baseVersion: "stale" }], create: [{ exercise: "Row" }] }, { entityRevision: REVISION }));
+      expect((await db.find(ENTITY, {})).total).toBe(2);
+    });
   });
 }
 
@@ -557,6 +614,9 @@ function runPermissionConformance(label: string, make: (options: AdapterOptions)
       expect(await expectError(db.delete(ENTITY, locked.id, { entityRevision: REVISION }))).toBeInstanceOf(ForbiddenError);
       expect(await expectError(db.batch(ENTITY, { delete: [{ id: locked.id }, { id: open.id }] }, { entityRevision: REVISION }))).toBeInstanceOf(ForbiddenError);
       expect((await db.find(ENTITY, {})).total).toBe(2);
+      const moves = [open, locked].map((r) => ({ id: r.id, values: { weight: 7 }, baseVersion: r.version }));
+      expect(await expectError(db.batch(ENTITY, { update: moves }, { entityRevision: REVISION }))).toBeInstanceOf(ForbiddenError);
+      expect((await db.findOne(ENTITY, open.id))?.values["weight"]).toBeUndefined();
       const saved = await db.update(ENTITY, open.id, { weight: 5 }, { entityRevision: REVISION, baseVersion: open.version });
       expect(saved.values["weight"]).toBe(5);
       await db.delete(ENTITY, open.id, { entityRevision: REVISION });

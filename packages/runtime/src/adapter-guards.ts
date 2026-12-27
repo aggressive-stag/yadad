@@ -1,6 +1,7 @@
 import { ForbiddenError, RecordConflictError, RecordNotFoundError, RecordValidationError } from "@yadad/core";
 import type { AdapterOptions } from "./memory-adapter.js";
-import type { ActionRequest, Condition, DataRecord, Query, RecordPermissions, RecordValues } from "@yadad/core";
+import { validateFieldIds } from "./memory-adapter.js";
+import type { ActionRequest, BatchOperations, Condition, DataRecord, Query, RecordPermissions, RecordValues } from "@yadad/core";
 import type { ActionHandler, ActionOutcome } from "./actions.js";
 
 /** The record as the adapter returns it: with `can` when `recordPermissions` states any. */
@@ -14,6 +15,34 @@ export function assertPermitted(options: AdapterOptions | undefined, record: Dat
   if (options?.recordPermissions?.(record)?.[action] === false) {
     throw new ForbiddenError(`You are not allowed to ${action} the "${record.entityId}" record "${record.id}".`);
   }
+}
+
+/**
+ * The `update` items of a batch (RFC 0013 item 6), checked against the records as they were before it, so
+ * records sharing a version do not conflict with each other. Per item: it exists, it may be updated, its
+ * `baseVersion` is current, its fields are known. Returns the stored records, in order; writes nothing.
+ */
+export function checkBatchUpdates(options: AdapterOptions | undefined, entity: string, find: (id: string) => DataRecord | undefined, ops: BatchOperations): readonly DataRecord[] {
+  const seen = new Set((ops.delete ?? []).map((d) => d.id));
+  const updates = ops.update ?? [];
+  updates.forEach((u, i) => {
+    if (seen.has(u.id)) {
+      throw new RecordValidationError("Some values were rejected.", [{ path: `/update/${i}/id`, code: "invalid-value", message: `The record "${u.id}" appears twice in the batch.`, hint: "Name each record once." }]);
+    }
+    seen.add(u.id);
+  });
+  return updates.map((u, i) => {
+    const existing = find(u.id);
+    if (!existing) throw new RecordNotFoundError(`No "${entity}" record with id "${u.id}".`);
+    assertPermitted(options, existing, "update");
+    if (typeof u.baseVersion !== "string") {
+      throw new RecordValidationError("Some values were rejected.", [{ path: `/update/${i}/baseVersion`, code: "required", message: "baseVersion is required on an update.", hint: "Send the version you loaded." }]);
+    }
+    if (existing.version !== u.baseVersion) throw new RecordConflictError(`The "${entity}" record was changed since you loaded it.`, withPermissions(options, existing));
+    const issues = validateFieldIds(options?.fields, entity, u.values, ["update", i, "values"]);
+    if (issues.length > 0) throw new RecordValidationError("Some values were rejected.", issues);
+    return existing;
+  });
 }
 
 /** True when a condition reads the viewer anywhere. */

@@ -12,7 +12,7 @@ import type {
   SortSpec,
 } from "@yadad/core";
 import { jsonPointer, RecordConflictError, RecordNotFoundError, RecordValidationError } from "@yadad/core";
-import { assertQueryHasNoViewer, withPermissions, assertPermitted, assertActionRunnable, actEffect } from "./adapter-guards.js";
+import { assertQueryHasNoViewer, withPermissions, assertPermitted, checkBatchUpdates, assertActionRunnable, actEffect } from "./adapter-guards.js";
 import { evaluateCondition } from "./condition.js";
 import type { ActionHandler } from "./actions.js";
 
@@ -141,12 +141,7 @@ export function createMemoryAdapter(options?: AdapterOptions): DataAdapter {
       const t = table(entity);
       const creates = ops.create ?? [];
       const deletes = ops.delete ?? [];
-      // Validate everything before writing anything: atomic all-or-nothing.
-      const issues: DocumentError[] = [];
-      creates.forEach((values, i) => {
-        issues.push(...validateFieldIds(options?.fields, entity, values, ["create", i, "values"]));
-      });
-      if (issues.length > 0) throw new RecordValidationError("Some values were rejected.", issues);
+      // Validate everything before writing anything: atomic all-or-nothing. Deletes, updates, then creates.
       for (const del of deletes) {
         const existing = t.get(del.id);
         if (!existing) throw new RecordNotFoundError(`No "${entity}" record with id "${del.id}".`);
@@ -155,11 +150,27 @@ export function createMemoryAdapter(options?: AdapterOptions): DataAdapter {
           throw new RecordConflictError(`The "${entity}" record was changed since you loaded it.`, withPermissions(options, existing));
         }
       }
+      const updates = ops.update ?? [];
+      const existingUpdates = checkBatchUpdates(options, entity, (id) => t.get(id), ops);
+      const issues: DocumentError[] = [];
+      creates.forEach((values, i) => {
+        issues.push(...validateFieldIds(options?.fields, entity, values, ["create", i, "values"]));
+      });
+      if (issues.length > 0) throw new RecordValidationError("Some values were rejected.", issues);
       const deleted: string[] = [];
       for (const del of deletes) {
         t.delete(del.id);
         deleted.push(del.id);
       }
+      const updated = updates.map((u, i) => {
+        const existing = existingUpdates[i]!;
+        const record: DataRecord =
+          Object.keys(u.values).length === 0
+            ? existing
+            : { ...existing, entityRevision: meta.entityRevision, version: newVersion(), values: { ...existing.values, ...u.values } };
+        t.set(u.id, record);
+        return withPermissions(options, record);
+      });
       const created: DataRecord[] = [];
       for (const values of creates) {
         const record: DataRecord = {
@@ -172,7 +183,7 @@ export function createMemoryAdapter(options?: AdapterOptions): DataAdapter {
         t.set(record.id, record);
         created.push(withPermissions(options, record));
       }
-      return { created, deleted };
+      return { created, deleted, updated };
     },
   };
 }

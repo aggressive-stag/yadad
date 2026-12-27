@@ -218,8 +218,18 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
       const payload: Record<string, unknown> = { entityRevision: meta.entityRevision };
       if (ops.create && ops.create.length > 0) payload.create = ops.create.map((values) => ({ values }));
       if (ops.delete && ops.delete.length > 0) payload.delete = ops.delete;
-      const result = await post<BatchResult>(`${base}/${entity}/_batch`, payload);
-      return Array.isArray(result?.created) ? { ...result, created: result.created.map(readRecord) } : result;
+      const updates = ops.update !== undefined && ops.update.length > 0;
+      if (updates) payload.update = ops.update;
+      const { status, body } = await send("POST", `${base}/${entity}/_batch`, JSON.stringify(payload));
+      // A server from before `update`, or with no `_batch`, answers as if the path were not there. That is
+      // not "a record is gone", which a server that knows `update` reports at the item's path.
+      if (updates && (status === 405 || status === 501 || (status === 404 && !namesAnItem(body)))) {
+        throw new Error(`The server cannot update several records in one step (it answered ${status}).`);
+      }
+      if (status < 200 || status >= 300) throwForStatus(status, body);
+      const result = body as BatchResult;
+      if (!Array.isArray(result?.created)) return result;
+      return { ...result, created: result.created.map(readRecord), ...(Array.isArray(result.updated) ? { updated: result.updated.map(readRecord) } : {}) };
     },
     // The HTTP adapter speaks the protocol, so act is always available: an
     // unknown entity, record or action is the server's 404, not a missing
@@ -236,6 +246,12 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
     },
   };
 }
+
+/** Whether a batch's error body points at one of its items. */
+const namesAnItem = (body: unknown): boolean => {
+  const path = isObject(body) && Array.isArray(body.errors) ? (body.errors[0] as ErrorItem | undefined)?.path : undefined;
+  return typeof path === "string" && /^\/(create|delete|update)\/\d/.test(path);
+};
 
 const errorName = (error: unknown): unknown => (isObject(error) ? error.name : undefined);
 
