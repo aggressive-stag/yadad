@@ -235,7 +235,28 @@ interface Candidate {
 const EMPTY_ID = "empty";
 const SAMPLE_TEXT = "Sample text";
 const SAMPLE_REFERENCE = "ref-1";
-const LONG_TEXT = `${"A long line of text that keeps going and wraps onto further lines. ".repeat(4)}${"Unbroken".repeat(10)}`;
+const LONG_PROSE = "A long line of text that keeps going and wraps onto further lines. ";
+const LONG_UNBROKEN = "Unbroken".repeat(10);
+const LONG_TEXT = `${LONG_PROSE.repeat(4)}${LONG_UNBROKEN}`;
+/** The most characters the long sample is grown to for a field with a larger `maxLength`. */
+const LONG_TEXT_MAX = 10_000;
+
+/** `head` + `suffix`, cut to the field's `maxLength`. The head gives way first, so numbered samples stay different. */
+function fitText(field: Field | undefined, head: string, suffix = ""): string {
+  const max = field?.type === "text" ? field.maxLength : undefined;
+  const full = `${head}${suffix}`;
+  if (max === undefined || full.length <= max) return full;
+  return suffix.length >= max ? suffix.slice(-max) : `${head.slice(0, max - suffix.length)}${suffix}`;
+}
+
+/** The long sample: exactly `maxLength` characters when there is one, ending in an unbroken run as the unlimited sample does. */
+function longText(maxLength: number | undefined): string {
+  if (maxLength === undefined) return LONG_TEXT;
+  const length = Math.min(maxLength, LONG_TEXT_MAX);
+  const tail = LONG_UNBROKEN.slice(0, Math.floor(length / 2));
+  const head = length - tail.length;
+  return `${LONG_PROSE.repeat(Math.ceil(head / LONG_PROSE.length)).slice(0, head)}${tail}`;
+}
 
 function problemOf(field: Field, value: FieldValue): string | undefined {
   const entity: EntityDocument = { kind: "entity", specVersion: 4, id: "check", revision: 1, fields: [field] };
@@ -289,10 +310,12 @@ function typicalDatetime(now: Date, timeZone: string): string {
 function typicalValue(field: Field, today: string, datetime?: string): FieldValue {
   switch (field.type) {
     case "text":
-      return SAMPLE_TEXT;
+      return fitText(field, SAMPLE_TEXT);
     case "number": {
       const lowStep = field.min !== undefined && field.step !== undefined ? field.min + field.step : undefined;
-      return firstValid(field, [field.min, lowStep, 1, 0, field.max].filter((v): v is number => v !== undefined));
+      // Without a `min`, steps count from 0 and `max` itself may be off them: the last step under it.
+      const lastStep = field.max !== undefined && field.step !== undefined && field.min === undefined ? roundTo(Math.floor(field.max / field.step) * field.step) : undefined;
+      return firstValid(field, [field.min, lowStep, 1, 0, field.max, lastStep].filter((v): v is number => v !== undefined));
     }
     case "boolean":
       return true;
@@ -306,10 +329,25 @@ function typicalValue(field: Field, today: string, datetime?: string): FieldValu
     case "reference":
       return SAMPLE_REFERENCE;
     case "time": // RFC 0008: card 47k
-      return firstValid(field, [field.min, "09:30", field.max].filter((v): v is string => v !== undefined));
+      return firstValid(field, [field.min, "09:30", field.max, ...stepTimes(field.min, field.max, field.step)].filter((v): v is string => v !== undefined));
     case "tags": // RFC 0008: card 47k
       return firstValid(field, [["alpha"], ["beta", "gamma"]]);
   }
+}
+
+/** Times on the field's step, for when neither a bound nor 09:30 is one: the first from `min`, the last up to `max`. */
+function stepTimes(min: string | undefined, max: string | undefined, step: number | undefined): string[] {
+  if (step === undefined) return [];
+  const minutes = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const clock = (total: number): string => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  return [Math.ceil(minutes(min ?? "00:00") / step) * step, Math.floor(minutes(max ?? "23:59") / step) * step].filter((m) => m >= 0 && m < 24 * 60).map(clock);
+}
+
+/** `day`, moved inside a date field's `min` and `max`. */
+function withinDates(field: Field | undefined, day: string): string {
+  if (field?.type !== "date") return day;
+  if (field.min !== undefined && day < field.min) return field.min;
+  return field.max !== undefined && day > field.max ? field.max : day;
 }
 
 /** The value of the i-th record of a "many records" load: varied, so every select option, both booleans and several references appear. */
@@ -317,7 +355,7 @@ function variedValue(field: Field, index: number, today: string, datetime?: stri
   const base = typicalValue(field, today, datetime);
   switch (field.type) {
     case "text":
-      return `${SAMPLE_TEXT} ${index + 1}`;
+      return fitText(field, SAMPLE_TEXT, ` ${index + 1}`);
     case "boolean":
       return validFor(field, index % 2 === 0) ? index % 2 === 0 : base;
     case "select":
@@ -332,7 +370,7 @@ function variedValue(field: Field, index: number, today: string, datetime?: stri
 }
 
 function longValue(field: Field, today: string, datetime?: string): FieldValue {
-  if (field.type === "text") return LONG_TEXT;
+  if (field.type === "text") return longText(field.maxLength);
   if (field.type === "select") { const vs = field.options.values.map(optionValue); return vs.sort((a, b) => b.length - a.length)[0] ?? typicalValue(field, today, datetime); } // RFC 0008: card 47a
   return typicalValue(field, today, datetime);
 }
@@ -494,8 +532,9 @@ function fieldCandidates(field: Field, probes: Probes, ctx: CandidateContext): F
     }
     case "text": {
       const compared = unique([...strings(probes.thresholds), ...strings(probes.members), ...probes.contains].filter((v) => v.trim() !== ""));
-      all.push(emptyCandidate, { id: "filled", label: `${name} filled`, value: SAMPLE_TEXT });
-      for (const v of compared) if (v !== SAMPLE_TEXT) all.push(valued(v, `${name} = ${v.length > 24 ? `${v.slice(0, 24)}…` : v}`));
+      const filled = fitText(field, SAMPLE_TEXT);
+      all.push(emptyCandidate, { id: "filled", label: `${name} filled`, value: filled });
+      for (const v of compared) if (v !== filled) all.push(valued(v, `${name} = ${v.length > 24 ? `${v.slice(0, 24)}…` : v}`));
       break;
     }
     case "reference": {
@@ -713,6 +752,8 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
   }
 
   const dateFieldId = view.kind === "calendar" ? view.dateField : undefined;
+  const dateField = entity.fields.find((f) => f.id === dateFieldId);
+  const onDay = (day: string): string => withinDates(dateField, day);
 
   // RFC 0007: one axis per action the view offers, each varying the first record's can.actions.
   const offered = (view.recordActions ?? [])
@@ -830,7 +871,7 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
       const varied = (index: number): RecordValues => {
         const values: Record<string, FieldValue> = {};
         for (const field of entity.fields) values[field.id] = variedValue(field, index, ctx.today, ctx.datetime);
-        if (dateFieldId !== undefined && days.length > 0) values[dateFieldId] = days[index % days.length] ?? ctx.today;
+        if (dateFieldId !== undefined && days.length > 0) values[dateFieldId] = onDay(days[index % days.length] ?? ctx.today);
         return values;
       };
 
@@ -839,7 +880,7 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
       else if (choice === "empty") valueList = [subject("empty")];
       else if (choice === "long") valueList = [subject("long")];
       else if (choice === "edges" && dateFieldId !== undefined) {
-        valueList = [{ ...subject("typical"), [dateFieldId]: range.first }, { ...subject("typical"), [dateFieldId]: range.last }];
+        valueList = [{ ...subject("typical"), [dateFieldId]: onDay(range.first) }, { ...subject("typical"), [dateFieldId]: onDay(range.last) }];
       } else if (choice === "many") {
         valueList = [subject("typical")];
         for (let i = 1; i < manyCount; i++) valueList.push(varied(i));
@@ -889,7 +930,7 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
             if (typeof value === "string" && value !== "") ids.add(value);
           }
           for (const id of ids)
-            if (!targets.has(`${rf.target.id}/${id}`)) targets.set(`${rf.target.id}/${id}`, { id, entityId: rf.target.id, entityRevision: rf.target.revision, version: "1", values: { [rf.displayField]: `Option ${id}` } });
+            if (!targets.has(`${rf.target.id}/${id}`)) targets.set(`${rf.target.id}/${id}`, { id, entityId: rf.target.id, entityRevision: rf.target.revision, version: "1", values: { [rf.displayField]: fitText(rf.target.fields.find((f) => f.id === rf.displayField), "Option ", id) } });
         }
         withTargets = [...marked, ...targets.values()];
       }
@@ -923,13 +964,14 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
         // One target record per reference value the cards carry (the id IS the value, so a card lands
         // in its column), plus — in the empty-column state — one target no card references.
         const seeded = new Map<string, DataRecord>();
+        const columnDisplay = columnsTarget.target.fields.find((f) => f.id === columnsTarget.displayField);
         for (const record of marked) {
           const value = record.values[groupBy];
           if (typeof value === "string" && value !== "" && !seeded.has(value))
-            seeded.set(value, { id: value, entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: `Column ${value}` } });
+            seeded.set(value, { id: value, entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: fitText(columnDisplay, "Column ", value) } });
         }
         if (selection[COLUMNS_AXIS] === "empty-column")
-          seeded.set("ref-uncovered", { id: "ref-uncovered", entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: "No cards" } });
+          seeded.set("ref-uncovered", { id: "ref-uncovered", entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: fitText(columnDisplay, "No cards") } });
         boardRecords = [...marked, ...seeded.values()];
       }
       return { ok: true, render: { kind: "board", ...base, records: boardRecords, groupBy } };
@@ -989,7 +1031,7 @@ function paramSample(param: ParamDeclaration, field: Field | undefined, ctx: Con
     case "text": {
       if (fixed !== undefined) return fixed;
       const first = field?.type === "select" ? field.options.values[0] : undefined;
-      return first === undefined ? SAMPLE_TEXT : optionValue(first);
+      return first === undefined ? fitText(field, SAMPLE_TEXT) : optionValue(first);
     }
   }
 }
@@ -1214,10 +1256,14 @@ function candidateGroupValues(field: Field, bucket: SeriesBucket | undefined, ct
       return [true, false];
     case "reference":
       return [1, 2, 3].map((i) => `ref-${i}`);
-    case "date":
-      return bucket === "month" ? [0, 31, 62].map((d) => dateFromToday(d - 1, ctx.now)) : [0, 1, 2].map((d) => dateFromToday(d - 1, ctx.now));
+    case "date": {
+      const apart = bucket === "month" ? [0, 31, 62] : [0, 1, 2];
+      // The days around today come first; a field bounded away from them groups by days next to its bounds.
+      const bounded = [...apart.map((d) => (field.min === undefined ? undefined : shiftDate(field.min, d))), ...apart.map((d) => (field.max === undefined ? undefined : shiftDate(field.max, -d)))];
+      return unique([...apart.map((d) => dateFromToday(d - 1, ctx.now)), ...bounded.filter((v): v is string => v !== undefined)]);
+    }
     default:
-      return [1, 2, 3].map((i) => `${SAMPLE_TEXT} ${i}`);
+      return [1, 2, 3].map((i) => fitText(field, SAMPLE_TEXT, ` ${i}`));
   }
 }
 

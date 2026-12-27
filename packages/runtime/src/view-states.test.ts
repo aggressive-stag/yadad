@@ -973,3 +973,99 @@ describe("viewStates and params (RFC 0013 item 1)", () => {
     expect(result.states.every((s) => s.render.params === undefined)).toBe(true);
   });
 });
+
+describe("samples inside the field limits", () => {
+  const limited: EntityDocument = {
+    kind: "entity",
+    specVersion: 4,
+    id: "list",
+    revision: 1,
+    fields: [
+      { id: "name", label: "Name", type: "text", required: true, maxLength: 100 },
+      { id: "emoji", label: "Emoji", type: "text", maxLength: 8 },
+      { id: "code", label: "Code", type: "text", maxLength: 1 },
+      { id: "essay", label: "Essay", type: "text", maxLength: 2000 },
+      { id: "count", label: "Count", type: "number", required: true, max: -5, step: 2 },
+      { id: "at", label: "At", type: "time", required: true, step: 60 },
+      { id: "until", label: "Until", type: "time", required: true, max: "08:50", step: 45 },
+      { id: "day", label: "Day", type: "date", required: true, min: "2031-03-01", max: "2031-03-20" },
+      { id: "owner", label: "Owner", type: "reference", entity: "person", display: "nick" },
+    ],
+  };
+  const person: EntityDocument = { kind: "entity", specVersion: 4, id: "person", revision: 1, fields: [{ id: "nick", label: "Nick", type: "text", maxLength: 8 }] };
+  const listTable: TableView = { ...base, kind: "table", id: "list-table", entity: "list", columns: [{ field: "name" }], quickFilters: [{ field: "owner" }] };
+  const listForm: FormView = { ...base, kind: "form", id: "list-form", entity: "list", sections: [{ id: "s", items: limited.fields.map((f) => ({ field: f.id })) }] };
+  const listCalendar: CalendarView = { ...base, kind: "calendar", id: "list-cal", entity: "list", dateField: "day" };
+  const listBoard: BoardView = { ...base, kind: "board", id: "list-board", entity: "list", groupBy: [{ field: "owner" }], columnsFrom: "options" };
+  const all: Document[] = [limited, person, listTable, listForm, listCalendar, listBoard];
+  const recordsOf = (r: ViewStatesResult): DataRecord[] => r.states.flatMap((s) => (s.render.kind === "form" || s.render.kind === "dashboard" ? [] : [...s.render.records]));
+  const own = (r: ViewStatesResult): DataRecord[] => recordsOf(r).filter((x) => x.entityId === "list");
+
+  it.each([listTable, listCalendar, listBoard])("$kind: no fault, and every record is valid", (view) => {
+    const r = viewStates(view, all, { now: NOW });
+    expect(r.skipped).toEqual([]);
+    for (const record of recordsOf(r)) {
+      const target = record.entityId === "list" ? limited : person;
+      // Picker and column records carry only the display field.
+      expect(validateRecord(target, record.values, { mode: "stored" })).toEqual([]);
+    }
+  });
+
+  it("a filled form holds valid values", () => {
+    const r = viewStates(listForm, all, { now: NOW });
+    const filled = r.states.find((s) => s.values["fill"] === "filled")!;
+    if (filled.render.kind !== "form") throw new Error("not a form");
+    expect(validateRecord(limited, filled.render.values)).toEqual([]);
+    expect(filled.render.values).toMatchObject({ emoji: "Sample t", code: "S", count: -6, at: "00:00", until: "00:00", day: "2031-03-01" });
+  });
+
+  it("long text is exactly maxLength characters, ending in an unbroken run", () => {
+    const r = viewStates(listTable, all, { now: NOW });
+    const long = r.states.find((s) => s.values["records"] === "long")!;
+    if (long.render.kind !== "table") throw new Error("not a table");
+    const values = long.render.records[0]!.values;
+    expect([values["name"], values["emoji"], values["code"], values["essay"]].map((v) => String(v).length)).toEqual([100, 8, 1, 2000]);
+    expect(values["name"]).toMatch(/^A long.*UnbrokenUnbroken/);
+    expect(values["emoji"]).toBe("A loUnbr");
+  });
+
+  it("numbered samples stay different when cut", () => {
+    const r = viewStates(listTable, all, { now: NOW, manyRecords: 4 });
+    const many = r.states.find((s) => s.values["records"] === "many")!;
+    if (many.render.kind !== "table") throw new Error("not a table");
+    expect(many.render.records.filter((x) => x.entityId === "list").map((x) => x.values["emoji"])).toEqual(["Sample t", "Sample 2", "Sample 3", "Sample 4"]);
+  });
+
+  it("picker options and board columns fit the target field's maxLength and stay different", () => {
+    for (const view of [listTable, listBoard]) {
+      const nicks = new Set(recordsOf(viewStates(view, all, { now: NOW })).filter((x) => x.entityId === "person").map((x) => String(x.values["nick"])));
+      expect([...nicks].filter((n) => n.length > 8)).toEqual([]);
+      expect(nicks.size).toBeGreaterThan(2);
+    }
+  });
+
+  it("a calendar's records stay inside the date field's min and max", () => {
+    const days = new Set(own(viewStates(listCalendar, all, { now: NOW })).map((x) => x.values["day"]));
+    expect([...days]).toEqual(["2031-03-01"]);
+  });
+
+  it("a condition value longer than maxLength is a declared skip, and a param sample fits", () => {
+    const filtered: TableView = { ...listTable, filter: eq("emoji", "much too long") };
+    expect(viewStates(filtered, all, { now: NOW }).skipped.map((s) => s.kind)).toEqual(["limit"]);
+    const scoped: TableView = { ...listTable, params: [{ id: "tag", type: "text", label: "Tag" }], filter: { op: "eq", field: "emoji", value: { param: "tag" } } };
+    const r = viewStates(scoped, all, { now: NOW });
+    expect(r.skipped).toEqual([]);
+    expect(r.states.map((s) => (s.render.kind === "table" ? s.render.params?.["tag"] : undefined)).filter((v) => v !== undefined)).toContain("Sample t");
+  });
+
+  it("a series groups a limited text field, and a date field bounded away from today", () => {
+    const series = (field: string): SeriesStateWidget | undefined => {
+      const dashboard: DashboardView = { specVersion: 4, revision: 1, kind: "dashboard", id: "d", tabs: [{ id: "t", title: "T", items: [{ id: "w", widget: "series", view: "list-table", groupBy: { field }, measure: { op: "count" }, at: { column: 1, row: 1, width: 1, height: 1 } } as never] }] };
+      const plain: TableView = { ...base, kind: "table", id: "list-table", entity: "list", columns: [{ field: "name" }] };
+      const r = viewStates(dashboard, [limited, plain, dashboard], { now: NOW });
+      expect(r.skipped).toEqual([]);
+      return r.states.flatMap((s) => (s.render.kind === "dashboard" ? (s.render.series ?? []) : [])).find((w) => w.groups === "many");
+    };
+    for (const field of ["emoji", "code", "day"]) expect(new Set(series(field)?.records.map((x) => x.values[field])).size).toBe(3);
+  });
+});
