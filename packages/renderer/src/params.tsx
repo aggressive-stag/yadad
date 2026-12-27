@@ -1,0 +1,81 @@
+// RFC 0013 item 1: the renderer half of params. A view resolves the host's `params` object before anything else
+// happens; a required param with no value shows one message and runs no query.
+
+import type { ParamValues } from "@yadad/core";
+import { NO_PARAMS, resolveParams } from "@yadad/runtime";
+import type { ParamsHolder, ReadyParams, ResolvedParams } from "@yadad/runtime";
+import { Activity, useEffect, useMemo, useRef } from "react";
+import type { ReactNode } from "react";
+import { useContentStable } from "./use-stable.js";
+
+export interface ParamScope {
+  readonly resolved: ResolvedParams;
+  /**
+   * What the views this one embeds or opens are given: the host's object with this view's resolved values over
+   * it, because values pass by id (a default declared here reaches the inner view).
+   */
+  readonly pass: ParamValues | undefined;
+}
+
+const readyKey = (ready: ReadyParams): string => JSON.stringify([[...ready.values], [...ready.unset]]);
+
+/**
+ * Resolves `view`'s params. A ready result stays the **same object** while its values are the same, whatever the
+ * host rebuilt, so effects and memos may depend on it. A relative default ("today") is worked out when the view
+ * opens and when a given value or `now` changes, never on an unrelated render.
+ */
+export function useParamScope(view: ParamsHolder & { readonly id: string }, params: ParamValues | undefined, now?: Date): ParamScope {
+  const declared = view.params;
+  const given = useContentStable(params);
+  // Only the declared ids: a host may keep one object for the whole page.
+  const raw = useContentStable((declared ?? []).map((p) => (given !== undefined && Object.hasOwn(given, p.id) ? given[p.id] : undefined)));
+  const nowMs = now?.getTime();
+  const fresh = useMemo(() => resolveParams(view, given, nowMs === undefined ? undefined : new Date(nowMs)), [declared, raw, nowMs]);
+  const last = useRef<{ readonly key: string; readonly ready: ReadyParams } | undefined>(undefined);
+  let resolved = fresh;
+  if (fresh.status === "ready" && fresh !== NO_PARAMS) {
+    const key = readyKey(fresh);
+    if (last.current?.key !== key) last.current = { key, ready: fresh };
+    resolved = last.current.ready;
+  }
+  const pass = useContentStable(resolved.status === "ready" && resolved !== NO_PARAMS ? { ...given, ...Object.fromEntries(resolved.values) } : given);
+
+  const warned = useRef(new Set<string>());
+  useEffect(() => {
+    if (resolved.status !== "missing") return;
+    for (const id of resolved.rejected) {
+      if (warned.current.has(id)) continue;
+      warned.current.add(id);
+      console.warn(`yadad: view "${view.id}" was given a value it cannot use for param "${id}" (wrong type, too long, or not a real date), so it shows nothing until it gets one it can.`);
+    }
+  }, [resolved, view.id]);
+
+  return { resolved, pass };
+}
+
+/** The "nothing chosen yet" state: the message the runtime worded from the params' labels. */
+export function ParamsMissingNote({ message }: { readonly message: string }): ReactNode {
+  return (
+    <p role="status" data-yadad-params-missing="">
+      {message}
+    </p>
+  );
+}
+
+/**
+ * Draws a view once every required param has a value. A view that was never ready is not mounted at all, so it
+ * cannot read anything. One that goes back to missing stays mounted but hidden: its effects are stopped (no
+ * query runs, and an answer still on its way is dropped), and what the person typed into it is still there when
+ * the value comes back. A view with no params is drawn as it always was.
+ */
+export function ParamsGate({ resolved, children }: { readonly resolved: ResolvedParams; readonly children: (ready: ReadyParams) => ReactNode }): ReactNode {
+  const last = useRef<ReadyParams | undefined>(undefined);
+  if (resolved.status === "ready") last.current = resolved;
+  if (resolved === NO_PARAMS) return children(resolved);
+  return (
+    <>
+      {resolved.status === "missing" && <ParamsMissingNote message={resolved.message} />}
+      {last.current !== undefined && <Activity mode={resolved.status === "ready" ? "visible" : "hidden"}>{children(last.current)}</Activity>}
+    </>
+  );
+}

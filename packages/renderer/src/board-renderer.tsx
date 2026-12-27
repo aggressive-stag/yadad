@@ -1,7 +1,7 @@
 import { AdapterError, RecordValidationError, conditionFields, optionLabel, optionValue } from "@yadad/core";
-import type { FormView, RecordActionItem, BoardCard, BoardColumn, BoardView, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, ReferenceField, ReferenceOption, Registry, ResolvedViewer, TableView } from "@yadad/core";
+import type { FormView, RecordActionItem, BoardCard, BoardColumn, BoardView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, FieldValue, ReferenceField, ReferenceOption, Registry, ResolvedViewer, TableView } from "@yadad/core";
 import { BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, rowActionVisible, viewEditable } from "@yadad/runtime";
-import type { BoardColumnDef, BoardLoad } from "@yadad/runtime";
+import type { BoardColumnDef, BoardLoad, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { loadFailure } from "./load-state.js";
@@ -18,6 +18,7 @@ import { TableRenderer } from "./table-renderer.js";
 import { EDIT_ACTION_ID, EditFormPanel, resolveEditForm } from "./edit-form-panel.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
+import { ParamsGate, useParamScope } from "./params.js";
 
 const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const OTHER_COLUMN_DEF: BoardColumnDef = { id: "other", kind: "other", label: BOARD_OTHER_LABEL, value: null };
@@ -35,6 +36,11 @@ export interface BoardRendererProps {
   readonly reloadKey?: unknown;
   /** The other documents in the set. Needed when the view has a `rowAction`. */
   readonly documents?: DocumentSet;
+  /**
+   * The values of the view's `params` (RFC 0013 item 1), by id. The view reads the ids it declares and ignores
+   * the rest. While a required one is missing it shows "<label>: nothing chosen yet." and sends no query.
+   */
+  readonly params?: ParamValues;
   /** The clock for relative dates in the view's filter. */
   readonly now?: Date;
   /**
@@ -73,9 +79,11 @@ export interface BoardRendererProps {
   readonly onChanged?: () => void;
 }
 
-type CardState =
+/** `for`: the params the cards were read for. */
+type CardState = { readonly for: ReadyParams } & (
   | ({ readonly status: "loaded"; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean } & Pick<BoardLoad, "records" | "total" | "truncated">)
-  | { readonly status: "failed"; readonly message: string };
+  | { readonly status: "failed"; readonly message: string }
+);
 
 type TargetState =
   | { readonly status: "loaded"; readonly options: readonly ReferenceOption[]; readonly more: boolean; readonly total: number }
@@ -103,7 +111,13 @@ interface Opened {
  * container, with the target table filtered by that card and a Back button.
  * The board stays mounted (hidden), so Back returns to the same grouping.
  */
-export function BoardRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, groupBy, initialGroupBy, onGroupByChange, viewer: viewerProp, formatting, drafts, onChanged }: BoardRendererProps): ReactNode {
+export function BoardRenderer({ params, ...props }: BoardRendererProps): ReactNode {
+  const { resolved, pass } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved}>{(ready) => <BoardLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+}
+
+/** The board and the table opened from it. */
+function BoardLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, groupBy, initialGroupBy, onGroupByChange, viewer: viewerProp, formatting, drafts, onChanged }: BoardRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -165,6 +179,8 @@ export function BoardRenderer({ entity: entityProp, view: viewProp, registry, da
     <div ref={containerRef} data-yadad-drill={view.id}>
       <div data-yadad-drill-level={0} {...(opened ? { hidden: true } : {})}>
         <BoardBody
+          ready={ready}
+          params={params}
           entity={entity}
           view={view}
           registry={registry}
@@ -193,7 +209,7 @@ export function BoardRenderer({ entity: entityProp, view: viewProp, registry, da
               {opened.heading}
             </h2>
           </div>
-          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
+          <TableRenderer entity={targetEntity} view={opened.view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
         </div>
       )}
     </div>
@@ -201,6 +217,9 @@ export function BoardRenderer({ entity: entityProp, view: viewProp, registry, da
 }
 
 interface BoardBodyProps {
+  readonly ready: ReadyParams;
+  /** What the edit form is given. */
+  readonly params: ParamValues | undefined;
   readonly entity: EntityDocument;
   readonly view: BoardView;
   readonly registry: Registry<ReactNode>;
@@ -234,7 +253,7 @@ function moveErrors(error: unknown): DocumentError[] {
   return [{ path: "", code, message: failureMessage(error), hint: "The card is back in its column. Reload if the problem stays." }];
 }
 
-function BoardBody({ entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, formatting, drafts, onChanged }: BoardBodyProps): ReactNode {
+function BoardBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, formatting, drafts, onChanged }: BoardBodyProps): ReactNode {
   const clock = (): Date => now ?? new Date();
 
   // The grouping choice: uncontrolled state by default, host-controlled when `groupBy` is set.
@@ -246,7 +265,9 @@ function BoardBody({ entity, view, registry, dataSources, entities, reloadKey, n
   const activeId = controlled ? (groupBy !== undefined && ids.includes(groupBy) ? groupBy : defaultId) : ids.includes(choice) ? choice : defaultId;
   const groupField = boardGroupField(view, entity, activeId);
 
-  const [cards, setCards] = useState<CardState | undefined>(undefined);
+  const [loadedCards, setCards] = useState<CardState | undefined>(undefined);
+  // Cards read for other param values are never shown: until the new ones are here it is loading.
+  const cards = loadedCards?.for === ready ? loadedCards : undefined;
   const [targets, setTargets] = useState<ReadonlyMap<string, TargetState>>(new Map());
   const [reloads, setReloads] = useState(0);
   /** Card 107: the record open in the edit form, and the focus hold that returns the viewer to its place. */
@@ -270,15 +291,15 @@ function BoardBody({ entity, view, registry, dataSources, entities, reloadKey, n
     if (!adapter) return;
     let current = true;
     setCards(undefined);
-    loadBoardCards(adapter, view, { entity, now: clock() }).then(
-      (load: BoardLoad) => current && setCards({ status: "loaded", records: load.records, total: load.total, truncated: load.truncated }),
-      (error: unknown) => current && setCards({ status: "failed", message: failureMessage(error) }),
+    loadBoardCards(adapter, view, { entity, now: clock(), params: ready }).then(
+      (load: BoardLoad) => current && setCards({ status: "loaded", for: ready, records: load.records, total: load.total, truncated: load.truncated }),
+      (error: unknown) => current && setCards({ status: "failed", for: ready, message: failureMessage(error) }),
     );
     return () => {
       current = false;
     };
     // `clock` reads `now`, which is a stable input in practice.
-  }, [adapter, entity, view, reloadKey, reloads]);
+  }, [adapter, entity, view, ready, reloadKey, reloads]);
 
   const isReference = groupField.type === "reference";
   const targetEntity = isReference ? entities?.get(groupField.entity) : undefined;
@@ -598,6 +619,7 @@ function BoardBody({ entity, view, registry, dataSources, entities, reloadKey, n
           viewer={viewer}
           formatting={formatting}
           drafts={drafts}
+          params={params}
           onClose={closeEdit}
         />
       )}

@@ -16,6 +16,7 @@ import type { DraftStore } from '@yadad/runtime';
 import type { EntityDocument } from '@yadad/core';
 import type { FormView } from '@yadad/core';
 import type { Measure } from '@yadad/core';
+import type { ParamValues } from '@yadad/core';
 import type { ReactNode } from 'react';
 import type { Registry } from '@yadad/core';
 import type { ResolvedViewer } from '@yadad/core';
@@ -44,6 +45,7 @@ export interface BoardRendererProps {
     readonly now?: Date;
     readonly onChanged?: () => void;
     readonly onGroupByChange?: (field: string) => void;
+    readonly params?: ParamValues;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
     readonly reloadKey?: unknown;
@@ -68,6 +70,7 @@ export interface CalendarRendererProps {
     readonly initialMode?: CalendarMode;
     readonly now?: Date;
     readonly onChanged?: () => void;
+    readonly params?: ParamValues;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
     readonly reloadKey?: unknown;
@@ -95,6 +98,7 @@ export interface DashboardRendererProps {
     readonly onDrillChange?: (itemId: string, drill: readonly DrillStep[]) => void;
     readonly onSaved?: (itemId: string, record: DataRecord) => void;
     readonly onTabChange?: (tab: string) => void;
+    readonly params?: ParamValues;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
     readonly stackBelow?: number;
@@ -140,6 +144,7 @@ export interface FormRendererProps {
     readonly initialRows?: number;
     // (undocumented)
     readonly onSaved?: (record: DataRecord) => void;
+    readonly params?: ParamValues;
     readonly parent?: DataRecord;
     readonly record?: DataRecord;
     // (undocumented)
@@ -198,6 +203,7 @@ export interface TableRendererProps {
     readonly onChanged?: () => void;
     readonly onDrillChange?: (drill: readonly DrillStep[]) => void;
     readonly onSavedFilterChange?: (id: string | undefined) => void;
+    readonly params?: ParamValues;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
     readonly reloadKey?: unknown;

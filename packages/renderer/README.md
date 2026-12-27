@@ -38,6 +38,10 @@ const documents: DocumentSet = documentSet([entity, form, table]);
 - **Dashboard options.** `initialTab` opens the dashboard on a named tab (a states preview's choice); only the first render reads it, the viewer's own click wins from then on, and an id naming no tab — or a tab this viewer may not see — falls back to the first visible one.
 - **Writes.** `TableRenderer`, `BoardRenderer` and `CalendarRenderer` take an optional `onChanged`, called once after each successful user-initiated write inside them (an edit, a move, a record action) — never on a load or a reload, so a dashboard can pass a reload bump down without looping.
 
+## Params
+
+All five renderers take `params?: ParamValues` (RFC 0013): the values a view declares in `params`, such as a chosen day. Pass one object for the whole page. While a required one is missing nothing is read, and the view says "<Label>: nothing chosen yet.". See [params in the reference](../../docs/reference.md#params).
+
 ## What each renderer draws
 
 One document per renderer, all five from the showcase over the reference component set — the same documents the [repo README](../../README.md#what-you-write-what-you-get) shows in JSON.

@@ -1,5 +1,5 @@
 import { conditionFields, jsonPointer, sectionItems } from "@yadad/core";
-import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormItem, FormSection, FormView, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
+import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormItem, FormSection, FormView, ParamValues, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
 import { applyFormRules, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, setFieldValue, submitBatchCreate, submitEdit, submitForm } from "@yadad/runtime";
 import type { DraftStore, FormState, RestoredDraft } from "@yadad/runtime";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import { useReferences } from "./references.js";
 import { SubRecordChecklist } from "./sub-records.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
+import { ParamsGate, useParamScope } from "./params.js";
 
 /** The most rows the batch composer holds; `initialRows` is clamped to it and "+ another" stops there. */
 export const BATCH_ROW_CAP = 50;
@@ -29,6 +30,13 @@ export interface FormRendererProps {
    */
   readonly entities?: ReadonlyMap<string, EntityDocument>;
   readonly onSaved?: (record: DataRecord) => void;
+  /**
+   * The values of the view's `params` (RFC 0013 item 1), by id. The view reads the ids it declares and ignores
+   * the rest, so one object can serve a whole page. While a required one is missing the view shows
+   * "<label>: nothing chosen yet." and sends no query.
+   * What was typed stays when a value changes or goes missing.
+   */
+  readonly params?: ParamValues;
   /**
    * How many empty rows a batch composer (`repeat: "batch"`) starts with.
    * Default 1, clamped to 1..`BATCH_ROW_CAP`; read once, and ignored when the
@@ -99,7 +107,12 @@ function clampRows(n: number | undefined): number {
  * the Save button) comes from the injected registry; saving goes through
  * runtime and the data adapter.
  */
-export function FormRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, onSaved, drafts, viewer: viewerProp, documents: documentsProp, formatting, parent, reloadKey, initialRows, record: recordProp }: FormRendererProps): ReactNode {
+export function FormRenderer({ params, ...props }: FormRendererProps): ReactNode {
+  const { resolved } = useParamScope(props.view, params);
+  return <ParamsGate resolved={resolved}>{() => <FormBody {...props} />}</ParamsGate>;
+}
+
+function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, onSaved, drafts, viewer: viewerProp, documents: documentsProp, formatting, parent, reloadKey, initialRows, record: recordProp }: FormRendererProps): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);

@@ -1,7 +1,7 @@
 import { MAX_ROW_ACTION_DEPTH, conditionFields, jsonPointer } from "@yadad/core";
-import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableView } from "@yadad/core";
-import { bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, setFieldValue, submitEdit, visibleColumns } from "@yadad/runtime";
-import type { CompareCell, CompareEdge, DraftStore, FormState, RestoredDraft } from "@yadad/runtime";
+import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableView } from "@yadad/core";
+import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, setFieldValue, submitEdit, visibleColumns } from "@yadad/runtime";
+import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { FormRenderer } from "./form-renderer.js";
@@ -16,6 +16,8 @@ import type { ReferenceFilterChoicesState } from "./references.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
 import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
+import { ParamsGate, useParamScope } from "./params.js";
+import { sameContent } from "./use-stable.js";
 import { replaceSavedRecord } from "./saved-record.js";
 
 export interface TableRendererProps {
@@ -29,6 +31,12 @@ export interface TableRendererProps {
    * by id. Labels and picker options are loaded from the table's own data source.
    */
   readonly entities?: ReadonlyMap<string, EntityDocument>;
+  /**
+   * The values of the view's `params` (RFC 0013 item 1), by id. The view reads the ids it declares and ignores
+   * the rest, so one object can serve a whole page. While a required one is missing the view shows
+   * "<label>: nothing chosen yet." and sends no query.
+   */
+  readonly params?: ParamValues;
   /** Change this to reload rows, e.g. after a form saves a record. */
   readonly reloadKey?: unknown;
   /**
@@ -104,6 +112,8 @@ interface RowActionHandle {
 }
 
 interface TableBodyProps extends Omit<TableRendererProps, "documents" | "viewer"> {
+  /** The view's resolved params; `params` is what the add and edit forms are given. */
+  readonly ready: ReadyParams;
   /** RFC 0008 item 4: the "Add" control for the view's `addForm` (top level only); the panel opens under the table. */
   readonly add?: ReactNode;
   /** The add form's panel, when open. */
@@ -146,9 +156,17 @@ const ACTIONS_COLUMN = "_actions";
 interface Editing {
   readonly record: DataRecord;
   readonly state: FormState;
+  /** The params the edit was last seen listed under. */
+  readonly at: ReadyParams;
 }
 
-type Rows = { readonly status: "loading" } | { readonly status: "loaded"; readonly items: readonly DataRecord[]; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice } | { readonly status: "failed"; readonly message: string };
+/** `for`: the params the rows were read for. Rows of other params are never shown. */
+type Rows =
+  | { readonly status: "loading" }
+  | { readonly status: "loaded"; readonly for: ReadyParams; readonly items: readonly DataRecord[]; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice }
+  | { readonly status: "failed"; readonly for: ReadyParams; readonly message: string };
+
+const LOADING: Rows = { status: "loading" };
 
 /**
  * Renders a table view: rows from the data adapter, sortable column headers,
@@ -160,7 +178,13 @@ type Rows = { readonly status: "loading" } | { readonly status: "loaded"; readon
  * and a Back button. Earlier tables stay mounted (hidden), so Back restores
  * their page, sort and quick filters.
  */
-export function TableRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange }: TableRendererProps): ReactNode {
+export function TableRenderer({ params, ...props }: TableRendererProps): ReactNode {
+  const { resolved, pass } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved}>{(ready) => <TableLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+}
+
+/** The table and the drill levels opened from it; `ready` is the top table's params. */
+function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -348,6 +372,7 @@ export function TableRenderer({ entity: entityProp, view: viewProp, registry, da
                 <FormRenderer
                   entity={entity}
                   view={formView}
+                  {...(params ? { params } : {})}
                   registry={registry}
                   dataSources={dataSources}
                   {...(refEntities ? { entities: refEntities } : {})}
@@ -382,7 +407,9 @@ export function TableRenderer({ entity: entityProp, view: viewProp, registry, da
               </h2>
             </div>
           )}
-          <TableBody
+          <TableLevel
+            topReady={i === 0 ? ready : undefined}
+            params={params}
             entity={level.entity}
             view={level.view}
             registry={registry}
@@ -407,13 +434,23 @@ export function TableRenderer({ entity: entityProp, view: viewProp, registry, da
   );
 }
 
+/** One level's table. The top one's params are already resolved; an opened one resolves its own from what the top passes down. */
+function TableLevel({ topReady, params, ...props }: Omit<TableBodyProps, "ready" | "params"> & { readonly topReady: ReadyParams | undefined; readonly params: ParamValues | undefined }): ReactNode {
+  return topReady !== undefined ? <TableBody {...props} ready={topReady} {...(params ? { params } : {})} /> : <OpenedLevel {...props} params={params} />;
+}
+
+function OpenedLevel({ params, ...props }: Omit<TableBodyProps, "ready" | "params"> & { readonly params: ParamValues | undefined }): ReactNode {
+  const { resolved, pass } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved}>{(ready) => <TableBody {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+}
+
 /** Both resolutions can report a problem; keep every one. */
 function mergeResolved(a: Pick<TableBodyProps, "rowAction" | "extraErrors">, b: Pick<TableBodyProps, "editForm" | "extraErrors" | "formDocuments">): Pick<TableBodyProps, "rowAction" | "extraErrors" | "editForm" | "formDocuments"> {
   const errors = [...(a.extraErrors ?? []), ...(b.extraErrors ?? [])];
   return { ...a, ...b, ...(errors.length > 0 ? { extraErrors: errors } : {}) };
 }
 
-function TableBody({ entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange }: TableBodyProps): ReactNode {
+function TableBody({ ready, params, entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange }: TableBodyProps): ReactNode {
   const tableId = useId();
   const [sort, setSort] = useState<readonly SortSpec[]>(view.sort ?? []);
   const [page, setPage] = useState(0);
@@ -423,7 +460,9 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
   // Read in the load effect without re-triggering it: the stack updates after every load.
   const pagingRef = useRef(paging);
   pagingRef.current = paging;
-  const [rows, setRows] = useState<Rows>({ status: "loading" });
+  const [loaded, setRows] = useState<Rows>(LOADING);
+  // Rows read for other params are not this view's rows: until the new ones are here it is loading.
+  const rows = loaded.status !== "loading" && loaded.for !== ready ? LOADING : loaded;
   // One extra row beyond the page edge per `to` compare column (RFC 0007), loaded beside the page and never displayed.
   const [edges, setEdges] = useState<Readonly<Record<string, CompareEdge | undefined>>>({});
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
@@ -440,34 +479,67 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
   const formHeadingRef = useRef<HTMLHeadingElement>(null);
   const returnFocusTo = useRef<string | undefined>(undefined);
   const formOpen = formRecord !== undefined;
+  const headingFocused = useRef(false);
   useEffect(() => {
     if (formOpen) {
-      formHeadingRef.current?.focus();
+      // Once per opening: a view shown again after a missing param must not take focus from the host's control.
+      if (!headingFocused.current) formHeadingRef.current?.focus();
+      headingFocused.current = true;
       return;
     }
+    headingFocused.current = false;
     const id = returnFocusTo.current;
     returnFocusTo.current = undefined;
     if (id === undefined) return;
     const rows = rootRef.current?.querySelectorAll<HTMLElement>("[data-yadad-row-edit]") ?? [];
     for (const row of rows) if (row.getAttribute("data-yadad-row-edit") === id) row.querySelector<HTMLElement>("button")?.focus();
   }, [formOpen]);
-  const [quick, setQuick] = useState<RecordValues>(() => initialQuickFilters(view, entity, viewerZone(formatting)));
+  // A quick filter's default may read a param: it says where the filter starts.
+  const quickDefaults = useMemo(() => applyParamsToQuickFilters(view.quickFilters, ready), [view.quickFilters, ready]);
+  const startView = useMemo((): TableView => (quickDefaults === view.quickFilters ? view : { ...view, quickFilters: quickDefaults ?? [] }), [view, quickDefaults]);
+  const [quick, setQuick] = useState<RecordValues>(() => initialQuickFilters(startView, entity, viewerZone(formatting)));
   // The document's own starting point changed under a mounted table (an editor's preview): start from the new one.
   const startsFrom = JSON.stringify([view.sort ?? [], view.quickFilters ?? []]);
   const [startedFrom, setStartedFrom] = useState(startsFrom);
   if (startsFrom !== startedFrom) {
     setStartedFrom(startsFrom);
     setSort(view.sort ?? []);
-    setQuick(initialQuickFilters(view, entity, viewerZone(formatting)));
+    setQuick(initialQuickFilters(startView, entity, viewerZone(formatting)));
     setPage(0);
   }
   // RFC 0010 item 10: a text quick filter shows what the viewer types at once but commits (and reloads) only after a pause.
   const [typedQuick, setTypedQuick] = useState<Readonly<RecordValues>>({});
   const typedTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const typedRef = useRef(typedQuick);
+  typedRef.current = typedQuick;
   useEffect(() => {
     const timers = typedTimers.current;
+    // Shown again after a missing param, with text whose pause was cut short: commit it now.
+    const waiting = typedRef.current;
+    if (Object.keys(waiting).length > 0) {
+      setQuick((q) => ({ ...q, ...waiting }));
+      setTypedQuick({});
+    }
     return () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); };
   }, []);
+  // A new param value (RFC 0013 item 1): back to page 1 with no cursors, and the quick filters that start from a
+  // param start from the new one. The viewer's sort and other quick filters stay. Done while rendering, so the
+  // one load that follows already asks for page 1.
+  const [seen, setSeen] = useState({ ready, quickDefaults });
+  if (seen.ready !== ready) {
+    setSeen({ ready, quickDefaults });
+    setPage(0);
+    setPaging((p) => ({ sig: "", cursors: [undefined], mode: p.mode }));
+    const starts = (filters: typeof quickDefaults): RecordValues => initialQuickFilters({ ...view, quickFilters: filters ?? [] }, entity, viewerZone(formatting));
+    const before = starts(seen.quickDefaults);
+    const after = starts(quickDefaults);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !sameContent(before[k], after[k]));
+    if (changed.length > 0) {
+      for (const k of changed) clearTimeout(typedTimers.current.get(k));
+      setTypedQuick((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !changed.includes(k))));
+      setQuick((q) => ({ ...q, ...Object.fromEntries(changed.map((k) => [k, after[k] ?? null])) }));
+    }
+  }
   const changeTextQuick = (id: string, v: FieldValue | undefined): void => {
     const timers = typedTimers.current;
     const pending = timers.get(id);
@@ -494,15 +566,20 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
   // RFC 0009 item 5: the lit named filter joins the base before the quick filters do —
   // one `and` over the view's fixed filter and the saved condition, then combineFilters as-is.
   const savedCondition = savedFilter === undefined ? undefined : view.filters?.find((x) => x.id === savedFilter)?.condition;
+  // Params become values before anything is joined or sent: no adapter ever sees a `{ param }`.
+  const fixedBase = useMemo(() => applyParams(baseFilter, ready), [baseFilter, ready]);
+  const fixedSaved = useMemo(() => applyParams(savedCondition, ready), [savedCondition, ready]);
   // Memoized: this is a dependency of `filter`, and `filter` of the load, so a new object each render reloads for ever.
   const joinedBase = useMemo((): Condition | undefined =>
-    savedCondition === undefined ? baseFilter
-      : baseFilter === undefined ? savedCondition
-        : { op: "and", conditions: [baseFilter, savedCondition] },
-  [baseFilter, savedCondition]);
-  const filter = useMemo(() => combineFilters(view, entity, quick, joinedBase, zone), [view, entity, quick, joinedBase, zone]);
+    fixedSaved === undefined ? fixedBase
+      : fixedBase === undefined ? fixedSaved
+        : { op: "and", conditions: [fixedBase, fixedSaved] },
+  [fixedBase, fixedSaved]);
+  const filter = useMemo(() => combineFilters(startView, entity, quick, joinedBase, zone), [startView, entity, quick, joinedBase, zone]);
+  // An optional param with a value narrows like a filter the viewer set (a search box outside the view).
+  const narrowedByParam = view.params?.some((p) => p.optional === true && ready.values.has(p.id)) === true;
   // The view's own fixed filter is not the viewer's doing: only a quick filter with a value, a lit saved filter or a drill makes "match the filters" true.
-  const viewerFiltered = savedCondition !== undefined || lockedFields.length > 0 || combineFilters(view, entity, quick, undefined, zone) !== undefined;
+  const viewerFiltered = narrowedByParam || savedCondition !== undefined || lockedFields.length > 0 || combineFilters(startView, entity, quick, undefined, zone) !== undefined;
   // The query signature: sort, filter and page size. A change is a new question — the cursor stack is cleared (RFC 0007).
   const sig = JSON.stringify([sort, filter, pageSize]);
 
@@ -531,7 +608,7 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
           setPage(result.total === undefined ? page - 1 : Math.min(page - 1, Math.max(0, Math.ceil(result.total / pageSize) - 1)));
           return;
         }
-        setRows({ status: "loaded", items: result.items, ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
+        setRows({ status: "loaded", for: ready, items: result.items, ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
         // The response decides: total keeps offset paging; next with no total switches to cursors (RFC 0007).
         setPaging((prev) => {
           const base = prev.sig === sig ? prev : { sig, cursors: [undefined] as (string | undefined)[], mode: "offset" as "offset" | "cursor" };
@@ -547,12 +624,12 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
           ...(nextCol !== undefined ? { [nextCol.field]: nextEdgeRow !== undefined ? { items: [nextEdgeRow] } : undefined } : {}),
         });
       },
-      (error: unknown) => current && setRows({ status: "failed", message: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => current && setRows({ status: "failed", for: ready, message: error instanceof Error ? error.message : String(error) }),
     );
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, sort, page, pageSize, filter, nowMs, reloadKey, reloadSignal, reloads, shownColumns]);
+  }, [adapter, entity.id, sort, page, pageSize, filter, ready, nowMs, reloadKey, reloadSignal, reloads, shownColumns]);
 
   // Labels for the references on the loaded page; picker options only while a row is being edited.
   const referenceColumns = shownColumns.flatMap((c) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === c.field));
@@ -566,9 +643,15 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
   const referenceFilters = (view.quickFilters ?? []).flatMap((f) => entity.fields.filter((x): x is ReferenceField => x.type === "reference" && x.id === f.field && !lockedFields.includes(x.id)));
   const filterChoices = useReferenceFilterChoices(adapter, entities, referenceFilters, reloadKey);
 
+  // An edit a changed param took off the list, by record id: kept until that record is listed again.
+  const [setAside, setSetAside] = useState<ReadonlyMap<string, Editing>>(new Map());
+
   // Entering edit mode moves focus to the row's first editable input.
   const editingId = editing?.record.id;
+  const focusedEdit = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (editingId === focusedEdit.current) return;
+    focusedEdit.current = editingId;
     if (editingId === undefined) return;
     const first = shownColumns.find((c) => columnEditable(c, viewer) && entity.fields.find((f) => f.id === c.field)?.readOnly !== true);
     if (!first) return;
@@ -684,11 +767,55 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
   /** Open a row's in-place edit, restoring its unsaved draft when one is stored. */
   const openEdit = (record: DataRecord): void => {
     typed.current = false;
+    const kept = setAside.get(record.id);
+    if (kept !== undefined) {
+      takeBack(kept);
+      return;
+    }
     const draft = store?.load(view.id, record.id);
     const restoredDraft = draft ? restoreDraft(entity, draft, record.version) : null;
     setRestored(restoredDraft ?? undefined);
-    setEditing({ record, state: restoredDraft ? { values: restoredDraft.values, errors: restoredDraft.invalidFields } : emptyFormState });
+    setEditing({ record, at: ready, state: restoredDraft ? { values: restoredDraft.values, errors: restoredDraft.invalidFields } : emptyFormState });
   };
+
+  const forget = (recordId: string): void =>
+    setSetAside((m) => {
+      const next = new Map(m);
+      next.delete(recordId);
+      return next;
+    });
+  function takeBack(kept: Editing): void {
+    forget(kept.record.id);
+    typed.current = false;
+    setRestored(undefined);
+    setEditing({ ...kept, at: ready });
+  }
+
+  // After a param change (RFC 0013 item 1) an open edit stays if its record is still listed. If not, it is
+  // closed and what was typed is set aside for that record: never lost, and never shown against another one.
+  useEffect(() => {
+    if (rows.status !== "loaded" || saving) return;
+    if (editing !== undefined) {
+      if (editing.at === ready) return;
+      if (rows.items.some((r) => r.id === editing.record.id)) {
+        setEditing({ ...editing, at: ready });
+        return;
+      }
+      if (Object.keys(editing.state.values).length > 0) {
+        // Written now: the debounced write below is dropped when the edit closes.
+        store?.save(view.id, editing.record.id, { values: editing.state.values, entityRevision: entity.revision, savedAt: Date.now(), recordVersion: editing.record.version });
+        setSetAside((m) => new Map(m).set(editing.record.id, editing));
+      }
+      typed.current = false;
+      setRestored(undefined);
+      setEditing(undefined);
+      return;
+    }
+    const back = rows.items.find((r) => setAside.has(r.id) && canUpdate(r));
+    if (back === undefined) return;
+    focusedEdit.current = back.id; // it comes back by itself: focus stays where the person is
+    takeBack(setAside.get(back.id)!);
+  }, [rows, ready, editing, saving, setAside]);
 
   const cancelEdit = (): void => {
     typed.current = false;
@@ -847,6 +974,7 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
           key={formRecord.id}
           entity={entity}
           view={editForm}
+          {...(params ? { params } : {})}
           registry={registry}
           dataSources={dataSources}
           {...(entities ? { entities } : {})}
@@ -890,6 +1018,27 @@ function TableBody({ entity, view, viewer, registry, dataSources, entities, relo
           </Section>
         </div>
       )}
+      {[...setAside.values()].map(({ record, state }) => {
+        const name = recordName(record) || entity.id;
+        return (
+          <div key={record.id} role="status" data-yadad-set-aside={record.id}>
+            <p>
+              {state.errors.length > 0 ? `Saving ${name} did not work: ${state.errors[0]!.message} ` : ""}
+              Unsaved changes to {name} are kept. They come back when it is listed again.
+            </p>
+            <Button
+              label={`Discard changes to ${name}`}
+              type="button"
+              variant="secondary"
+              disabled={false}
+              onPress={() => {
+                store?.clear(view.id, record.id);
+                forget(record.id);
+              }}
+            />
+          </div>
+        );
+      })}
       {quickFields.length > 0 && (
         <Section id={`${view.id}-filters`} title="Filter">
           {quickFields.map(({ field, filter }) =>

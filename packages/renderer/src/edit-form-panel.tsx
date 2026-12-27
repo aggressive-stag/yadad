@@ -1,4 +1,4 @@
-import type { DataAdapter, DataRecord, DocumentError, EntityDocument, FormView, Registry, ResolvedViewer } from "@yadad/core";
+import type { DataAdapter, DataRecord, DocumentError, EntityDocument, FormView, ParamValues, Registry, ResolvedViewer } from "@yadad/core";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
@@ -43,6 +43,7 @@ export interface EditFormPanelProps {
   readonly viewer: ResolvedViewer;
   readonly formatting?: FieldFormatting | undefined;
   readonly drafts?: FormRendererProps["drafts"] | undefined;
+  readonly params?: ParamValues | undefined;
   /** Back was pressed, or a save went through (`saved` is the record the server answered with). */
   readonly onClose: (saved?: DataRecord) => void;
 }
@@ -52,10 +53,15 @@ export interface EditFormPanelProps {
  * panel opens, and the ordinary `FormRenderer` with `record`, so the save is the one card 99 built
  * (changed fields only, `baseVersion`, the conflict message in the form).
  */
-export function EditFormPanel({ entity, form, record, name, registry, dataSources, entities, documents, viewer, formatting, drafts, onClose }: EditFormPanelProps): ReactNode {
+export function EditFormPanel({ entity, form, record, name, registry, dataSources, entities, documents, viewer, formatting, drafts, params, onClose }: EditFormPanelProps): ReactNode {
   const { Button } = registry.layout;
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  const focused = useRef(false);
+  // Once: a view shown again after a missing param must not take focus from the host's control.
+  useEffect(() => {
+    if (!focused.current) heading.current?.focus();
+    focused.current = true;
+  }, []);
   return (
     <div data-yadad-edit-form={form.id} data-yadad-edit-record={record.id}>
       <div data-yadad-edit-header="">
@@ -75,6 +81,7 @@ export function EditFormPanel({ entity, form, record, name, registry, dataSource
         viewer={viewer}
         {...(formatting ? { formatting } : {})}
         {...(drafts !== undefined ? { drafts } : {})}
+        {...(params ? { params } : {})}
         record={record}
         onSaved={(saved) => onClose(saved)}
       />

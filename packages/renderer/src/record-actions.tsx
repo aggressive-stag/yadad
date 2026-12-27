@@ -166,7 +166,6 @@ export function useRecordActions(options: {
   const [failures, setFailures] = useState<readonly DocumentError[] | undefined>(undefined);
   const [announcement, setAnnouncement] = useState<{ readonly seq: number; readonly text: string } | undefined>(undefined);
   const [dialog, setDialog] = useState<OpenDialog | undefined>(undefined);
-  const mounted = useRef(true);
   const viewKey = useId();
   // Focus return after a press (todo-app F9:227, F11 row 7): a browser takes focus away the
   // moment `pending` disables the pressed button, and nothing gives it back when the flight
@@ -216,12 +215,6 @@ export function useRecordActions(options: {
   // different record sitting at the old path can have a button with the same text.
   const shown = useRef(new Map<string, Place>());
   shown.current = new Map();
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(() => {
     // Once a restore is confirmed it stays armed for a late rebuild (card 57b); any key or pointer press by
     // the viewer ends it, so a click on empty page (focus on body) is never "repaired" afterwards.
@@ -380,14 +373,12 @@ export function useRecordActions(options: {
       try {
         // The guard is the version the client last read: a stale action is a conflict (RFC 0007).
         const saved = await act(entity.id, record.id, action.id, { ...(input === undefined ? {} : { input }), meta: { entityRevision: entity.revision, baseVersion: record.version } });
-        if (!mounted.current) return;
         if (mine !== undefined && pressed.current === mine) follow(mine, saved);
         setDialog(undefined);
         announce(`${action.label} done`);
         reload();
         options.onChanged?.(); // neighbours (a dashboard's counts and stats) refresh too
       } catch (error) {
-        if (!mounted.current) return;
         if (fromDialog !== undefined && !(error instanceof ForbiddenError) && !(error instanceof RecordConflictError) && !(error instanceof RecordNotFoundError)) {
           // 400 or any other failure: the dialog stays open with the message (400 issues go to their fields) so the viewer can fix and retry.
           setDialog((d) => (d === undefined ? d : { ...d, working: false, errors: error instanceof RecordValidationError ? error.issues : actionFailure(error) }));
@@ -402,13 +393,11 @@ export function useRecordActions(options: {
           pressed.current.ended = true;
           reloadBase.current = { data: dataRef.current, since: Date.now() };
         }
-        if (mounted.current) {
-          setPending((s) => {
-            const next = new Set(s);
-            next.delete(record.id);
-            return next;
-          });
-        }
+        setPending((s) => {
+          const next = new Set(s);
+          next.delete(record.id);
+          return next;
+        });
       }
     })();
   };

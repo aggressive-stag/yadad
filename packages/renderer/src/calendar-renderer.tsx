@@ -1,7 +1,7 @@
 import { AdapterError, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, RecordValidationError, conditionFields, optionLabel, optionValue } from "@yadad/core";
-import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { bindFilter, bindingValues, calendarToday, canEditField, canMoveColumn, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
-import type { CalendarLoad, DateRange } from "@yadad/runtime";
+import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
+import { applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
+import type { CalendarLoad, DateRange, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { loadFailure } from "./load-state.js";
@@ -18,6 +18,7 @@ import { TableRenderer } from "./table-renderer.js";
 import { EDIT_ACTION_ID, EditFormPanel, resolveEditForm } from "./edit-form-panel.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
+import { ParamsGate, useParamScope } from "./params.js";
 
 export interface CalendarRendererProps {
   readonly entity: EntityDocument;
@@ -40,6 +41,11 @@ export interface CalendarRendererProps {
    * fact and cannot find the document shows an error.
    */
   readonly viewer?: ResolvedViewer;
+  /**
+   * The values of the view's `params` (RFC 0013 item 1), by id. The view reads the ids it declares and ignores
+   * the rest. While a required one is missing it shows "<label>: nothing chosen yet." and sends no query.
+   */
+  readonly params?: ParamValues;
   /**
    * The mode the calendar opens on. Only the first render reads it: after
    * that the viewer's choice (the mode switcher) wins. A mode that is not one
@@ -71,7 +77,7 @@ const UNTITLED = "(untitled)";
 
 type Loaded = { readonly status: "loaded"; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean };
 /** The state of one range load; `key` names the range it is for, so a stale one is never shown on another range. */
-type RangeState = ({ readonly status: "failed"; readonly message: string } | Loaded) & { readonly key: string };
+type RangeState = ({ readonly status: "failed"; readonly message: string } | Loaded) & { readonly key: string; readonly for: ReadyParams };
 
 /** An open entry: the target table, with the clicked record's bindings applied, replacing the calendar. */
 interface Opened {
@@ -92,7 +98,13 @@ interface Opened {
  * container, with the target table filtered by that record and a Back button.
  * The calendar stays mounted (hidden), so Back returns to the same period.
  */
-export function CalendarRenderer({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarRendererProps): ReactNode {
+export function CalendarRenderer({ params, ...props }: CalendarRendererProps): ReactNode {
+  const { resolved, pass } = useParamScope(props.view, params, props.now);
+  return <ParamsGate resolved={resolved}>{(ready) => <CalendarLevels {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+}
+
+/** The calendar and the table opened from it. */
+function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -155,6 +167,8 @@ export function CalendarRenderer({ entity: entityProp, view: viewProp, registry,
     <div ref={containerRef} data-yadad-drill={view.id}>
       <div data-yadad-drill-level={0} {...(opened ? { hidden: true } : {})}>
         <CalendarBody
+          ready={ready}
+          params={params}
           entity={entity}
           view={view}
           registry={registry}
@@ -182,7 +196,7 @@ export function CalendarRenderer({ entity: entityProp, view: viewProp, registry,
               {opened.heading}
             </h2>
           </div>
-          <TableRenderer entity={targetEntity} view={opened.view} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
+          <TableRenderer entity={targetEntity} view={opened.view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
         </div>
       )}
     </div>
@@ -190,6 +204,9 @@ export function CalendarRenderer({ entity: entityProp, view: viewProp, registry,
 }
 
 interface CalendarBodyProps {
+  readonly ready: ReadyParams;
+  /** What the edit form is given. */
+  readonly params: ParamValues | undefined;
   readonly entity: EntityDocument;
   readonly view: CalendarView;
   readonly registry: Registry<ReactNode>;
@@ -224,13 +241,16 @@ function moveErrors(error: unknown): DocumentError[] {
   return [{ path: "", code, message: failureMessage(error), hint: "The entry is back on its day. Reload if the problem stays." }];
 }
 
-function CalendarBody({ entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarBodyProps): ReactNode {
+function CalendarBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarBodyProps): ReactNode {
   const clock = (): Date => now ?? new Date();
   const modes = view.modes ?? DEFAULT_MODES;
   const weekStartsOn = view.weekStartsOn ?? 1;
   const [mode, setMode] = useState<CalendarMode>(() => (initialMode && modes.includes(initialMode) ? initialMode : (modes[0] ?? "month")));
+  // RFC 0013 item 1: the day a param names. The calendar opens on it and moves there when it changes;
+  // Previous and Next stay the viewer's.
+  const paramDay = calendarAnchor(view, ready);
   const [anchor, setAnchor] = useState(() => {
-    const today = calendarToday(clock());
+    const today = paramDay ?? calendarToday(clock());
     if (initialAnchor === undefined) return today;
     try {
       visibleRange(initialAnchor, "month", 1);
@@ -239,6 +259,18 @@ function CalendarBody({ entity, view, registry, dataSources, entities, reloadKey
       return today;
     }
   });
+  const [seenDay, setSeenDay] = useState(paramDay);
+  if (paramDay !== seenDay) {
+    setSeenDay(paramDay);
+    if (paramDay !== undefined) setAnchor(paramDay);
+  }
+  // The filter as it is sent: params become values first.
+  const queried = useMemo((): CalendarView => {
+    const filter = applyParams(view.filter, ready);
+    if (filter === view.filter) return view;
+    const { filter: _filter, ...rest } = view;
+    return filter === undefined ? rest : { ...rest, filter };
+  }, [view, ready]);
   const [state, setState] = useState<RangeState | undefined>(undefined);
   const [reloads, setReloads] = useState(0);
   /** Card 107: the record open in the edit form, and the focus hold that returns the viewer to its place. */
@@ -260,18 +292,18 @@ function CalendarBody({ entity, view, registry, dataSources, entities, reloadKey
   useEffect(() => {
     if (!adapter) return;
     let current = true;
-    loadCalendarRange(adapter, view, range, { entity, now: clock() }).then(
-      (load: CalendarLoad) => current && setState({ status: "loaded", key, records: load.records, total: load.total, truncated: load.truncated }),
-      (error: unknown) => current && setState({ status: "failed", key, message: failureMessage(error) }),
+    loadCalendarRange(adapter, queried, range, { entity, now: clock() }).then(
+      (load: CalendarLoad) => current && setState({ status: "loaded", key, for: ready, records: load.records, total: load.total, truncated: load.truncated }),
+      (error: unknown) => current && setState({ status: "failed", key, for: ready, message: failureMessage(error) }),
     );
     return () => {
       current = false;
     };
     // `clock` reads `now`, which is a stable input in practice; the range key stands for `range`.
-  }, [adapter, entity, view, key, reloadKey, reloads]);
+  }, [adapter, entity, queried, ready, key, reloadKey, reloads]);
 
   // Only a load for the range on screen counts; anything else is "still loading" and shows no entries.
-  const here = state && state.key === key ? state : undefined;
+  const here = state && state.key === key && state.for === ready ? state : undefined;
   const loadedRecords = here?.status === "loaded" ? here.records : undefined;
   const records = useMemo(
     () =>
@@ -558,6 +590,7 @@ function CalendarBody({ entity, view, registry, dataSources, entities, reloadKey
           viewer={viewer}
           formatting={formatting}
           drafts={drafts}
+          params={params}
           onClose={closeEdit}
         />
       )}

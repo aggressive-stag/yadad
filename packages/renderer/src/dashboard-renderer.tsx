@@ -8,6 +8,7 @@ import type {
   EntityDocument,
   GridItem,
   Measure,
+  ParamValues,
   Registry,
   ResolvedViewer,
   SeriesWidget,
@@ -15,8 +16,8 @@ import type {
   TableView,
 } from "@yadad/core";
 import { conditionFields, jsonPointer } from "@yadad/core";
-import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, visibleItems, visibleTabs } from "@yadad/runtime";
-import type { AggregateResult, SeriesResult, SeriesSpec } from "@yadad/runtime";
+import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, visibleItems, visibleTabs } from "@yadad/runtime";
+import type { AggregateResult, ReadyParams, SeriesResult, SeriesSpec } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { loadFailure } from "./load-state.js";
 import type { ReactNode, RefObject } from "react";
@@ -31,6 +32,7 @@ import type { DrillStep } from "./table-renderer.js";
 import { TableRenderer } from "./table-renderer.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
+import { ParamsGate, useParamScope } from "./params.js";
 
 export interface DashboardRendererProps {
   readonly dashboard: DashboardView;
@@ -38,6 +40,11 @@ export interface DashboardRendererProps {
   readonly registry: Registry<ReactNode>;
   /** Host-provided adapters, looked up by each view's `dataSource` key. */
   readonly dataSources: ReadonlyMap<string, DataAdapter>;
+  /**
+   * The values of the dashboard's `params` (RFC 0013 item 1), by id, passed on to every view it embeds. While a
+   * required one is missing the dashboard shows "<label>: nothing chosen yet." once and sends no query.
+   */
+  readonly params?: ParamValues;
   /** Below this width in pixels the grid stacks into one full-width column. Defaults to 640. */
   readonly stackBelow?: number;
   /** Passed to every embedded form: opt-in drafts of unsaved input. */
@@ -131,7 +138,12 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number | undefined] {
  * full-width column in reading order. Saving a form anywhere on the
  * dashboard reloads its tables, counts and stats.
  */
-export function DashboardRenderer({ dashboard: dashboardProp, documents: documentsProp, registry, dataSources: dataSourcesProp, stackBelow = DEFAULT_STACK_BELOW, drafts, viewer: viewerProp, formatting, now, initialTab, tab: tabProp, onTabChange, drills: drillsProp, onDrillChange, onSaved, onChanged }: DashboardRendererProps): ReactNode {
+export function DashboardRenderer({ params, ...props }: DashboardRendererProps): ReactNode {
+  const { resolved, pass } = useParamScope(props.dashboard, params, props.now);
+  return <ParamsGate resolved={resolved}>{(ready) => <DashboardBody {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
+}
+
+function DashboardBody({ ready, params, dashboard: dashboardProp, documents: documentsProp, registry, dataSources: dataSourcesProp, stackBelow = DEFAULT_STACK_BELOW, drafts, viewer: viewerProp, formatting, now, initialTab, tab: tabProp, onTabChange, drills: drillsProp, onDrillChange, onSaved, onChanged }: DashboardRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const dashboard = useContentStable(dashboardProp);
   const documents = useContentStable(documentsProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -183,25 +195,31 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
     const entity = view && view.kind !== "dashboard" ? documents.entities.get(view.entity) : undefined;
     if (!view || !entity) return null; // reported by checkDashboard
     if (item.widget === "count" || item.widget === "stat") {
-      return view.kind === "table" ? <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} formatting={formatting} now={now} /> : null;
+      return view.kind === "table" ? (
+        <WidgetParams view={view} params={params} now={now}>
+          {(tableReady) => <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} formatting={formatting} now={now} ready={ready} tableReady={tableReady} />}
+        </WidgetParams>
+      ) : null;
     }
     if (item.widget === "series") {
       return view.kind === "table" ? (
-        <SeriesLoader widget={item} itemId={item.id} view={view} entity={entity} registry={registry} dataSources={dataSources} entities={documents.entities} reloadKey={reloadKey} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} />
+        <WidgetParams view={view} params={params} now={now}>
+          {(tableReady) => <SeriesLoader widget={item} itemId={item.id} view={view} entity={entity} registry={registry} dataSources={dataSources} entities={documents.entities} reloadKey={reloadKey} ready={ready} tableReady={tableReady} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} />}
+        </WidgetParams>
       ) : null;
     }
     if (view.kind === "form") {
-      return <FormRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
+      return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
     }
     if (view.kind === "table") {
-      return <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
+      return <TableRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
     }
     if (view.kind === "calendar") {
-      return <CalendarRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
+      return <CalendarRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     if (view.kind === "board") {
       // The group-by choice is uncontrolled inside a cell (RFC 0005).
-      return <BoardRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
+      return <BoardRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     return null;
   };
@@ -247,6 +265,20 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
   );
 }
 
+/** A count, stat or series reads its table's filter, whose params are the table's own. */
+function WidgetParams({ view, params, now, children }: { readonly view: TableView; readonly params: ParamValues | undefined; readonly now: Date | undefined; readonly children: (ready: ReadyParams) => ReactNode }): ReactNode {
+  const { resolved } = useParamScope(view, params, now);
+  return <ParamsGate resolved={resolved}>{children}</ParamsGate>;
+}
+
+/** The table's filter and the widget's own (which reads the dashboard's params), as they are sent. */
+function useFigureFilter(tableFilter: Condition | undefined, widgetFilter: Condition | undefined, tableReady: ReadyParams, ready: ReadyParams): Condition | undefined {
+  return useMemo((): Condition | undefined => {
+    const parts = [applyParams(tableFilter, tableReady), applyParams(widgetFilter, ready)].filter((c): c is Condition => c !== undefined);
+    return parts.length === 0 ? undefined : parts.length === 1 ? parts[0] : { op: "and", conditions: parts };
+  }, [tableFilter, widgetFilter, tableReady, ready]);
+}
+
 /** Grouped digits and at most two decimals, in the viewer's locale. */
 const numberText = (n: number, formatting: FieldFormatting | undefined): string => new Intl.NumberFormat(formatting?.locale, { maximumFractionDigits: 2 }).format(n);
 const NO_VALUE = "\u2014";
@@ -267,7 +299,11 @@ function CountLoader({
   reloadKey,
   formatting,
   now,
+  ready,
+  tableReady,
 }: {
+  ready: ReadyParams;
+  tableReady: ReadyParams;
   widget: CountWidget | StatWidget;
   view: TableView;
   entity: EntityDocument;
@@ -277,13 +313,9 @@ function CountLoader({
   formatting?: FieldFormatting | undefined;
   now?: Date | undefined;
 }): ReactNode {
-  const [result, setResult] = useState<AggregateResult | undefined>(undefined);
-  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [answer, setAnswer] = useState<Answer<AggregateResult>>({});
   const adapter = dataSources.get(view.dataSource);
-  const filter = useMemo((): Condition | undefined => {
-    const parts = [view.filter, widget.filter].filter((c): c is Condition => c !== undefined);
-    return parts.length === 0 ? undefined : parts.length === 1 ? parts[0] : { op: "and", conditions: parts };
-  }, [view.filter, widget.filter]);
+  const filter = useFigureFilter(view.filter, widget.filter, tableReady, ready);
   const measure: Measure = widget.widget === "stat" ? widget.measure : COUNT;
   // Stable across renders while the document is unchanged.
   const measureKey = JSON.stringify(measure);
@@ -295,19 +327,16 @@ function CountLoader({
     // aggregate() turns relative dates into fixed ones, so the adapter (and any server) never sees them.
     aggregate(adapter, entity.id, JSON.parse(measureKey) as Measure, { ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
-        if (!current) return;
-        setFailure(undefined);
-        setResult(next);
+        if (current) setAnswer({ for: filter, result: next });
       })
       .catch((error: unknown) => {
-        if (!current) return;
-        setResult(undefined);
-        setFailure(error instanceof Error ? error.message : String(error));
+        if (current) setAnswer({ for: filter, failure: error instanceof Error ? error.message : String(error) });
       });
     return () => {
       current = false;
     };
   }, [adapter, entity.id, filter, measureKey, nowMs, reloadKey]);
+  const { result, failure } = answer.for === filter ? answer : NO_ANSWER;
 
   const Count = registry.widgets.count;
   if (failure !== undefined) {
@@ -333,6 +362,14 @@ function CountLoader({
 }
 
 const COUNT: Measure = { op: "count" };
+
+/** A figure with the filter it answers: after a param change the old number is not shown as the new one's. */
+interface Answer<T> {
+  readonly for?: Condition | undefined;
+  readonly result?: T | undefined;
+  readonly failure?: string | undefined;
+}
+const NO_ANSWER: Answer<never> = {};
 
 /** A date series' group label, formatted for the viewer (card 43f): short day, "Week of <date>", "<Month YYYY>". */
 function seriesDateLabel(key: string, bucket: "day" | "week" | "month", formatting: FieldFormatting | undefined): string {
@@ -384,7 +421,11 @@ function SeriesLoader({
   formatting,
   reloadKey,
   now,
+  ready,
+  tableReady,
 }: {
+  ready: ReadyParams;
+  tableReady: ReadyParams;
   widget: SeriesWidget;
   /** The grid item's id, for error paths. */
   itemId: string;
@@ -398,13 +439,9 @@ function SeriesLoader({
   now?: Date;
 }): ReactNode {
   const nowMs = now?.getTime();
-  const [result, setResult] = useState<SeriesResult | undefined>(undefined);
-  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [answer, setAnswer] = useState<Answer<SeriesResult>>({});
   const adapter = dataSources.get(view.dataSource);
-  const filter = useMemo((): Condition | undefined => {
-    const parts = [view.filter, widget.filter].filter((c): c is Condition => c !== undefined);
-    return parts.length === 0 ? undefined : parts.length === 1 ? parts[0] : { op: "and", conditions: parts };
-  }, [view.filter, widget.filter]);
+  const filter = useFigureFilter(view.filter, widget.filter, tableReady, ready);
   const groupField = entity.fields.find((f) => f.id === widget.groupBy.field);
   const spec: SeriesSpec = useMemo(
     () => ({
@@ -422,19 +459,16 @@ function SeriesLoader({
     let current = true;
     aggregateSeries(adapter, entity.id, spec, { ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
-        if (!current) return;
-        setFailure(undefined);
-        setResult(next);
+        if (current) setAnswer({ for: filter, result: next });
       })
       .catch((error: unknown) => {
-        if (!current) return;
-        setResult(undefined);
-        setFailure(error instanceof Error ? error.message : String(error));
+        if (current) setAnswer({ for: filter, failure: error instanceof Error ? error.message : String(error) });
       });
     return () => {
       current = false;
     };
   }, [adapter, entity.id, spec, filter, nowMs, reloadKey]);
+  const { result, failure } = answer.for === filter ? answer : NO_ANSWER;
 
   // Reference groups label through the same hook the tables use, so the 39b
   // unwired-target warning fires the same way when the host forgot an entity.
