@@ -58,6 +58,10 @@ instantRangeBounds("2026-10-21T10:00", "2026-10-21T10:30", "America/Chicago"); /
 
 `LOCAL_DATETIME_PATTERN` matches the `YYYY-MM-DDTHH:MM` a local picker shows. A bad zone, instant or local string throws `RangeError`.
 
+## Params
+
+A view's `params` are values chosen while the app runs (RFC 0013). `resolveParams(view, given)` returns `ready` (typed values) or `missing` (with the "Exercise: nothing chosen yet." message: run no query). `resolveFilter(filter, params)` applies params, then relative dates; do this before any query. `applyParamsToQuickFilters` and `calendarAnchor` read quick filter defaults and a calendar's anchor. `parseParams(view, text)` and `formatParams(values)` go from and to an address. A `{ "param" }` that reaches a query unresolved matches nothing.
+
 ## Actions and compare
 
 - `availableActions(entity, view, record, viewer?)` is the one answer to "may this row offer this action": the view's `recordActions` order, kept only where the action exists, its `visibleWhen` holds for the record and viewer, and `can.actions` does not say false. The renderer and the state grid both call this, so they cannot disagree.
