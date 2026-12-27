@@ -1,3 +1,4 @@
+import { formatNumberValue } from "./number-format.js";
 import { isHhMm, isIsoDate, isIsoDatetime, jsonPointer, optionValue } from "@yadad/core";
 import type { DocumentError, EntityDocument, Field, FieldValue, RecordValues } from "@yadad/core";
 
@@ -85,10 +86,12 @@ function checkValue(field: Field, value: FieldValue): Problem | undefined {
 
     case "number": {
       if (typeof value !== "number" || !Number.isFinite(value)) return wrongType(name, "a number");
-      if (field.min !== undefined && value < field.min) return outOfRange(name, `at least ${field.min}`);
-      if (field.max !== undefined && value > field.max) return outOfRange(name, `at most ${field.max}`);
+      // RFC 0013 item 7: a duration's limits are times, so they are said as times.
+      const say = (n: number): string => (field.format?.duration === undefined ? String(n) : formatNumberValue(n, field.format, "en-US"));
+      if (field.min !== undefined && value < field.min) return outOfRange(name, `at least ${say(field.min)}`);
+      if (field.max !== undefined && value > field.max) return outOfRange(name, `at most ${say(field.max)}`);
       if (field.step !== undefined && !isOnStep(value, field.min ?? 0, field.step)) {
-        return outOfRange(name, `a multiple of ${field.step}${field.min ? ` from ${field.min}` : ""}`);
+        return outOfRange(name, `a multiple of ${say(field.step)}${field.min ? ` from ${say(field.min)}` : ""}`);
       }
       return undefined;
     }
