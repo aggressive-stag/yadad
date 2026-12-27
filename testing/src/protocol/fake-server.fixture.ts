@@ -1,0 +1,473 @@
+// An in-process records server for the suite's own tests. It follows docs/records-protocol.md, and each named
+// FAULT makes it wrong in exactly one way, so a test can show that the check meant to catch that fault does.
+// It is a test fixture: it is not exported and not published.
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Condition, EntityDocument, FieldValue, SortSpec } from "@yadad/core";
+import { compareFieldValues, evaluateCondition, validateRecord } from "@yadad/runtime";
+
+type Values = Record<string, FieldValue>;
+interface Row { id: string; entity: string; seq: number; version: number; revision: number; values: Values; refuse: Set<string> }
+interface Err { path: string; code: string; message: string; hint: string }
+
+class Problem extends Error {
+  constructor(readonly status: number, readonly errors: Err[], readonly extra: object = {}) {
+    super(errors[0]?.message ?? "error");
+  }
+}
+const problem = (status: number, path: string, code: string, message = "Something is wrong.", extra: object = {}): never => {
+  throw new Problem(status, [{ path, code, message, hint: "Fix the request." }], extra);
+};
+
+export interface FakeOptions {
+  readonly entities: readonly EntityDocument[];
+  /** Fault ids; `name:arg` for a fault that applies to one field type or action. */
+  readonly faults?: readonly string[];
+  readonly credential?: { header: string; value: string };
+  readonly cursor?: boolean;
+  readonly batch?: boolean;
+  /** Names the entity ids whose records exist before the run (rows made by hand). */
+  readonly preload?: { entity: string; values: Values }[];
+}
+
+export interface Fake {
+  readonly baseUrl: string;
+  readonly close: () => Promise<void>;
+  /** Records of an entity, as stored. */
+  readonly rows: (entity: string) => Row[];
+  /** Makes a record the credential may not change, in the way a backend would on its own. */
+  readonly refused: (entity: string, values: Values, refuses: string[]) => string;
+  /** Every body the server answered, for scanning. */
+  readonly sent: string[];
+  /** The number of requests, by "METHOD path". */
+  readonly requests: string[];
+}
+
+const isEmpty = (v: unknown): boolean => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
+const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export async function startFake(o: FakeOptions): Promise<Fake> {
+  const F = new Set(o.faults ?? []);
+  const entities = new Map(o.entities.map((e) => [e.id, e]));
+  const rows = new Map<string, Row[]>();
+  let seq = 0;
+  let calls = 0;
+  const sent: string[] = [];
+  const requests: string[] = [];
+  const list = (entity: string): Row[] => {
+    if (!rows.has(entity)) rows.set(entity, []);
+    return rows.get(entity)!;
+  };
+  const add = (entity: string, values: Values, revision = 1, refuse: string[] = []): Row => {
+    seq += 1;
+    const r: Row = { id: `r${seq}`, entity, seq, version: 1, revision, values: { ...values }, refuse: new Set(refuse) };
+    list(entity).push(r);
+    return r;
+  };
+  for (const p of o.preload ?? []) add(p.entity, p.values);
+  const fieldType = (e: EntityDocument, id: string | undefined): string => e.fields.find((f) => f.id === id)?.type ?? "text";
+  const has = (name: string, arg?: string): boolean => F.has(arg === undefined ? name : `${name}:${arg}`);
+
+  const versionOf = (r: Row): string => (has("version-by-length") ? String(JSON.stringify(r.values).length) : String(r.version));
+  const canOf = (r: Row): object => (has("can-malformed") ? { update: "no" } : { update: !r.refuse.has("update"), delete: !r.refuse.has("delete"), actions: Object.fromEntries([...r.refuse].filter((x) => x.startsWith("action:")).map((x) => [x.slice(7), false])) });
+  const out = (r: Row): object => {
+    const rec: Record<string, unknown> = { id: r.id, entityId: r.entity, entityRevision: r.revision, version: versionOf(r), values: r.values, can: canOf(r) };
+    if (has("create-no-version")) delete rec["version"];
+    return rec;
+  };
+
+  const validate = (e: EntityDocument, values: Values, prefix: string, o2: { skipRequired?: boolean } = {}): void => {
+    if (has("no-type-check")) return;
+    const errors = validateRecord(e, values, { mode: "write" })
+      .filter((x) => !(o2.skipRequired === true && x.code === "required"))
+      .map((x) => ({ path: prefix + x.path, code: x.code, message: x.message, hint: x.hint ?? "Fix it." }));
+    for (const f of e.fields) {
+      const v = values[f.id];
+      if (f.type === "reference" && typeof v === "string" && !list(f.entity).some((r) => r.id === v)) errors.push({ path: `${prefix}/${f.id}`, code: "invalid-value", message: "No such record.", hint: "Pick one." });
+    }
+    if (errors.length > 0) throw new Problem(400, errors);
+  };
+
+  // ---- filters
+  const checkCond = (e: EntityDocument, c: Condition, path: string): void => {
+    const op = (c as { op: string }).op;
+    if (["and", "or"].includes(op)) (c as { conditions: Condition[] }).conditions.forEach((x, i) => checkCond(e, x, `${path}/conditions/${i}`));
+    else if (op === "not") checkCond(e, (c as { condition: Condition }).condition, `${path}/condition`);
+    else {
+      if (!["eq", "neq", "gt", "gte", "lt", "lte", "in", "contains", "empty", "notEmpty"].includes(op) && !(has("viewerin-accepted") && op === "viewerIn") && !has("unknown-op-200")) problem(400, `${path}/op`, "invalid-value", `No operator ${op}.`);
+      const field = (c as { field?: string }).field;
+      if (field !== undefined && !e.fields.some((f) => f.id === field) && !has("unknown-field-filter-ignored")) problem(400, `${path}/field`, "invalid-value", `No field ${field}.`);
+    }
+  };
+  const test = (e: EntityDocument, c: Condition, v: Values): boolean => {
+    const op = (c as { op: string }).op;
+    if (op === "and") return has("and-as-or") ? (c as { conditions: Condition[] }).conditions.some((x) => test(e, x, v)) : (c as { conditions: Condition[] }).conditions.every((x) => test(e, x, v));
+    if (op === "or") return has("or-as-and") ? (c as { conditions: Condition[] }).conditions.every((x) => test(e, x, v)) : (c as { conditions: Condition[] }).conditions.some((x) => test(e, x, v));
+    if (op === "not") {
+      const inner = (c as { condition: Condition }).condition;
+      if (has("not-ignored")) return test(e, inner, v);
+      if (has("nested-not-dropped") && ((inner as { op: string }).op === "and" || (inner as { op: string }).op === "or")) return test(e, inner, v);
+      if (has("not-skips-empty")) {
+        const f = (inner as { field?: string }).field;
+        if (f !== undefined && isEmpty(v[f])) return false;
+      }
+      return !test(e, inner, v);
+    }
+    const field = (c as { field: string }).field;
+    const type = fieldType(e, field);
+    const val = v[field];
+    const x = c as unknown as { value: FieldValue & unknown; values: unknown[] };
+    const f = (name: string): boolean => has(name, type);
+    switch (op) {
+      case "eq":
+        if (f("eq-never")) return false;
+        if (f("eq-ci") && typeof val === "string" && typeof x.value === "string") return plain(val) === plain(x.value);
+        if (has("eq-false-matches-empty") && x.value === false && isEmpty(val)) return true;
+        if (has("zero-is-empty") && x.value === 0 && isEmpty(val)) return true;
+        if (has("eq-true-never") && x.value === true) return false;
+        break;
+      case "neq":
+        if (f("neq-skips-empty") && isEmpty(val)) return false;
+        if (has("neq-true-skips-false") && x.value === true && val === false) return false;
+        break;
+      case "in":
+        if (f("in-first-only")) return Array.isArray(val) ? val[0] === x.values[0] : val === x.values[0];
+        if (has("in-first-element", type) && Array.isArray(val)) return x.values.includes(val[0]);
+        break;
+      case "contains":
+        if (f("contains-case") && typeof val === "string") return val.includes(String(x.value));
+        if (has("contains-accent-blind") && typeof val === "string") return plain(val).includes(plain(String(x.value)));
+        if (has("contains-ascii-lower") && typeof val === "string") return val.replace(/[A-Z]/g, (m) => m.toLowerCase()).includes(String(x.value).replace(/[A-Z]/g, (m) => m.toLowerCase()));
+        if (has("tags-contains-ci") && Array.isArray(val)) return val.some((t) => t.toLowerCase() === String(x.value).toLowerCase());
+        if (has("tags-contains-substring") && Array.isArray(val)) return val.some((t) => t.includes(String(x.value)));
+        break;
+      case "empty":
+        if (f("empty-never")) return false;
+        if (f("empty-is-falsy")) return isEmpty(val) || val === 0 || val === false;
+        break;
+      case "notEmpty":
+        if (f("empty-never")) return true;
+        if (f("empty-is-falsy")) return !(isEmpty(val) || val === 0 || val === false);
+        break;
+      case "gt":
+      case "gte":
+      case "lt":
+      case "lte": {
+        if (has("number-as-text") && typeof val === "number") {
+          const a = String(val);
+          const b = String(x.value);
+          return op === "gt" ? a > b : op === "gte" ? a >= b : op === "lt" ? a < b : a <= b;
+        }
+        const swap: Record<string, string> = { gt: "gte", gte: "gt", lt: "lte", lte: "lt" };
+        if (has(`${op}-off-by-one`, type)) return evaluateCondition({ ...(c as object), op: swap[op]! } as Condition, v);
+        break;
+      }
+      default:
+        if (op === "viewerIn" || has("unknown-op-200")) return true;
+    }
+    return evaluateCondition(c, v);
+  };
+
+  // ---- sorting
+  const collator = new Intl.Collator(undefined, { numeric: !has("sort-no-numeric"), sensitivity: "base" });
+  const cmpKey = (e: EntityDocument, a: Row, b: Row, s: SortSpec): number => {
+    const type = fieldType(e, s.field);
+    const va = a.values[s.field];
+    const vb = b.values[s.field];
+    const ea = isEmpty(va);
+    const eb = isEmpty(vb);
+    if (ea || eb) {
+      if (ea === eb) return 0;
+      const emptyFirst = has("sort-empty-first", type) && s.dir === "desc";
+      return ea ? (emptyFirst ? -1 : 1) : emptyFirst ? 1 : -1;
+    }
+    let o2: number;
+    if (typeof va === "number" && typeof vb === "number") o2 = has("number-as-text") ? (String(va) < String(vb) ? -1 : String(va) > String(vb) ? 1 : 0) : va - vb;
+    else if (has("sort-code-unit") && typeof va === "string" && typeof vb === "string") o2 = va < vb ? -1 : va > vb ? 1 : 0;
+    else if (typeof va === "string" && typeof vb === "string") o2 = collator.compare(va, vb);
+    else o2 = compareFieldValues(va, vb, "asc");
+    if (has("sort-reversed", type)) o2 = -o2;
+    return s.dir === "asc" ? o2 : -o2;
+  };
+  const order = (e: EntityDocument, items: Row[], sort: SortSpec[], offset: number): Row[] => {
+    const keys = has("sort-first-key-only") ? sort.slice(0, 1) : sort;
+    return [...items].sort((a, b) => {
+      for (const s of keys) {
+        const r = cmpKey(e, a, b, s);
+        if (r !== 0) return r;
+      }
+      if (has("order-unstable")) return ((a.seq * 31 + calls) % 7) - ((b.seq * 31 + calls) % 7);
+      if (has("ties-unstable") && keys.length > 0) return ((a.seq * 7 + offset) % 13) - ((b.seq * 7 + offset) % 13) || a.seq - b.seq;
+      return a.seq - b.seq;
+    });
+  };
+
+  const json = (q: URLSearchParams, name: string): unknown => {
+    if (!q.has(name)) return undefined;
+    try {
+      return JSON.parse(q.get(name)!);
+    } catch {
+      if (has(`${name}-json-500`)) throw new Error("boom");
+      return problem(400, `/${name}`, "type", `${name} is not JSON.`);
+    }
+  };
+
+  const listing = (e: EntityDocument, q: URLSearchParams): object => {
+    calls += 1;
+    const int = (name: string, dflt: number, max: number): number => {
+      const raw = q.get(name);
+      if (raw === null) return dflt;
+      const n = Number(raw);
+      if (!/^-?\d+$/.test(raw) || n < 0) {
+        if (has("bad-paging-ignored")) return dflt;
+        problem(400, `/${name}`, "invalid-value", `${name} must be a whole number.`);
+      }
+      if (n > max) {
+        if (has("limit-clamped")) return max;
+        problem(400, `/${name}`, "invalid-value", `${name} is too large.`);
+      }
+      if (name === "limit" && n === 500 && has("limit-500-refused")) problem(400, "/limit", "invalid-value", "too large");
+      return n;
+    };
+    const cursorMode = o.cursor === true;
+    if (q.has("cursor") && !cursorMode && !has("cursor-ignored")) problem(400, "/cursor", "invalid-value", "This server pages with offset.");
+    if (q.has("cursor") && q.has("offset") && cursorMode && !has("cursor-offset-ok")) problem(400, "/cursor", "invalid-value", "cursor and offset do not mix.");
+    let offset = int("offset", 0, Number.MAX_SAFE_INTEGER);
+    const limit = int("limit", 50, 500);
+    if (cursorMode && q.has("cursor")) offset = Number.parseInt(q.get("cursor")!.slice(1), 36) || 0;
+    let items = list(e.id);
+    const filter = json(q, "filter") as Condition | undefined;
+    if (filter !== undefined) {
+      checkCond(e, filter, "/filter");
+      items = items.filter((r) => test(e, filter, r.values));
+    }
+    const sort = (json(q, "sort") ?? []) as SortSpec[];
+    if (!Array.isArray(sort)) problem(400, "/sort", "type", "sort must be an array.");
+    sort.forEach((s, i) => {
+      if (!e.fields.some((f) => f.id === s.field) && !has("sort-unknown-ignored")) problem(400, `/sort/${i}`, "invalid-value", "No such field.");
+      if (s.dir !== "asc" && s.dir !== "desc" && !has("sort-dir-ignored")) problem(400, `/sort/${i}`, "invalid-value", "dir is asc or desc.");
+    });
+    const sorted = order(e, items, sort.filter((s) => e.fields.some((f) => f.id === s.field)).map((s) => ({ field: s.field, dir: s.dir === "desc" ? "desc" : "asc" })), offset);
+    let start = offset;
+    if (has("page-overlap") && offset > 0) start = offset - 1;
+    if (has("cursor-skips") && offset > 0) start = offset + 1;
+    let page = sorted.slice(start, start + limit);
+    if (has("cursor-ignores-filter") && cursorMode && filter !== undefined) page = order(e, list(e.id), sort, offset).slice(start, start + limit);
+    const body: Record<string, unknown> = { items: page.map(out) };
+    if (cursorMode) {
+      const more = start + page.length < sorted.length;
+      body["next"] = more || (has("cursor-last-next") && page.length > 0) ? `c${(start + page.length).toString(36)}` : null;
+      if (limit === 0 && !has("limit0-no-total")) body["total"] = sorted.length;
+    } else if (!has("total-missing")) {
+      body["total"] = has("total-ignores-filter") ? list(e.id).length : has("total-is-page-size") ? page.length : sorted.length;
+    }
+    if (limit === 0 && has("limit0-no-total")) delete body["total"];
+    if (has("offset-past-end-400") && offset > sorted.length) problem(400, "/offset", "invalid-value", "offset is past the end");
+    return body;
+  };
+
+  // ---- one request
+  const handle = (method: string, url: URL, body: Record<string, unknown>, headers: IncomingMessage["headers"]): { status: number; body?: unknown } => {
+    const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const [api, records, entityId, id, third, action] = parts;
+    const e = entities.get(entityId ?? "");
+    if (o.credential !== undefined) {
+      const given = headers[o.credential.header.toLowerCase()];
+      const open = has("auth-open-reads") && method === "GET";
+      if (given !== o.credential.value && !open) {
+        if (has("echo-credential")) problem(401, "", "unauthorized", `Not signed in: ${String(given ?? "")}`);
+        problem(401, "", "unauthorized", "Not signed in.");
+      }
+    }
+    if (api !== "api" || records !== "records" || e === undefined) return problem(has("batch-unknown-entity-400") && id === "_batch" ? 400 : has("get-unknown-entity-405") && id !== "_batch" ? 405 : 404, "", "not-found", "No such entity.");
+    const revision = typeof body["entityRevision"] === "number" ? body["entityRevision"] : e.revision;
+    if (revision !== e.revision && has("revision-strict")) problem(400, "/entityRevision", "invalid-value", "Wrong revision.");
+    const notFound = (what = "record"): never => problem(404, "", "not-found", `No such ${what}.`);
+    const stale = (r: Row | undefined): never => {
+      throw new Problem(409, [{ path: has("stale-wrong-path") ? "/values" : "/baseVersion", code: "conflict", message: "Changed since you loaded it.", hint: "Reload." }], has("stale-no-current") ? {} : { current: r === undefined ? null : out(r) });
+    };
+    const valuesOf = (b: Record<string, unknown>, path = "/values"): Values => {
+      const v = b["values"];
+      if (typeof v !== "object" || v === null || Array.isArray(v)) return problem(400, path, "type", "values must be an object.");
+      return v as Values;
+    };
+    const dropUnknown = (v: Values, fault = "unknown-field-dropped"): Values => (has(fault) ? Object.fromEntries(Object.entries(v).filter(([k]) => e.fields.some((f) => f.id === k))) : v);
+    const clean = (v: Values): Values => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null));
+
+    if (id === undefined) {
+      if (method === "GET") return { status: 200, body: listing(e, url.searchParams) };
+      if (method === "POST") {
+        const v = clean(dropUnknown(valuesOf(body)));
+        if (has("required-stored-empty")) {
+          validate(e, v, "/values", { skipRequired: true });
+        } else if (has("required-filled")) {
+          for (const f of e.fields) if (f.required === true && v[f.id] === undefined && f.type === "text") v[f.id] = "filled";
+          validate(e, v, "/values");
+        } else validate(e, v, "/values");
+        const row = add(e.id, v, revision);
+        if (has("body-can-honoured") && typeof body["can"] === "object") row.refuse.add("update");
+        return { status: 201, body: out(row) };
+      }
+      return problem(405, "", "invalid-value", "Method not allowed.");
+    }
+
+    if (id === "_batch" && method === "POST") {
+      if (o.batch === false) return problem(404, "", "not-found", "No batch here.");
+      const del = (Array.isArray(body["delete"]) ? body["delete"] : []) as { id: string; baseVersion?: string }[];
+      const crt = (Array.isArray(body["create"]) ? body["create"] : []) as { values: Values }[];
+      const targets = new Map<string, Row>();
+      del.forEach((d, i) => {
+        if (has("batch-409-partial")) for (const t of targets.values()) if (d.baseVersion === "zz-stale") rows.set(e.id, list(e.id).filter((x) => x !== t));
+        const r = list(e.id).find((x) => x.id === d.id);
+        if (r === undefined) return void problem(404, `/delete/${i}`, "not-found", "No such record.");
+        if (d.baseVersion !== undefined && d.baseVersion !== versionOf(r)) {
+          if (has("batch-stale-path-old")) throw new Problem(409, [{ path: `/delete/${i}`, code: "conflict", message: "Stale", hint: "Reload" }], { current: out(r) });
+          throw new Problem(409, [{ path: `/delete/${i}/baseVersion`, code: "conflict", message: "Stale", hint: "Reload" }], { current: out(r) });
+        }
+        if (d.baseVersion === undefined && has("batch-delete-needs-base")) problem(400, `/delete/${i}/baseVersion`, "required", "baseVersion needed");
+        targets.set(d.id, r);
+      });
+      const made: Values[] = [];
+      let failAt: Problem | undefined;
+      crt.forEach((c, i) => {
+        try {
+          const v = clean(c.values);
+          validate(e, v, has("batch-path-no-index") ? "/create/values" : `/create/${i}/values`);
+          made.push(v);
+        } catch (x) {
+          if (!(x instanceof Problem)) throw x;
+          failAt ??= x;
+          if (has("batch-partial-write")) return;
+        }
+      });
+      if (failAt !== undefined) {
+        if (has("batch-partial-write")) for (const v of made) add(e.id, v, revision);
+        throw failAt;
+      }
+      if (!has("batch-skips-delete")) for (const r of targets.values()) rows.set(e.id, list(e.id).filter((x) => x !== r));
+      const created = made.map((v) => add(e.id, v, revision));
+      return { status: 200, body: has("batch-answer-shape") ? { created: created.map(out) } : { created: created.map(out), deleted: [...targets.keys()] } };
+    }
+
+    const row = list(e.id).find((r) => r.id === id);
+    if (third === "actions" && method === "POST") {
+      if (row === undefined) return has("action-unknown-record-200") ? { status: 200, body: {} } : notFound();
+      const a = e.actions?.find((x) => x.id === action);
+      if (a === undefined) {
+        if (has("action-unknown-405")) throw new Problem(405, []);
+        return notFound("action");
+      }
+      const inputFault = (n: string): boolean => has(n, a.id);
+      const base = body["baseVersion"];
+      const input = (body["input"] ?? {}) as Values;
+      const checkInput = (): void => {
+        const known = new Set((a.input ?? []).map((f) => f.id));
+        for (const k of Object.keys(input)) if (!known.has(k) && !inputFault("action-unknown-input-runs")) problem(400, `/input/${k}`, "unknown-property", "Unknown input.");
+        for (const f of a.input ?? []) if (f.required === true && isEmpty(input[f.id]) && !inputFault("action-input-required-skipped")) problem(400, `/input/${f.id}`, "required", "Required.");
+      };
+      if (inputFault("action-input-before-version")) checkInput();
+      if (typeof base !== "string") {
+        if (!inputFault("action-no-base-ok")) problem(400, "/baseVersion", "required", "baseVersion is required.");
+      } else if (base !== versionOf(row)) return stale(row);
+      if (!inputFault("action-input-before-version")) checkInput();
+      if (row.refuse.has(`action:${a.id}`) && !inputFault("refused-action-200")) problem(403, "", "forbidden", "Not allowed.");
+      if (a.id === "archive") {
+        if (!inputFault("action-archive-keeps-record")) rows.set(e.id, list(e.id).filter((x) => x !== row));
+        return { status: 204 };
+      }
+      if (a.id === "copy") {
+        const copy = add(e.id, { ...row.values }, revision);
+        return { status: 200, body: out(inputFault("action-answers-copy") ? copy : row) };
+      }
+      row.version += 1;
+      return { status: inputFault("action-runs-500") ? 500 : 200, body: out(row) };
+    }
+    if (third !== undefined) return problem(404, "", "not-found", "No such route.");
+
+    if (method === "GET") return row === undefined ? (has("get-unknown-bare-404") ? { status: 404, body: { detail: "Not Found" } } : notFound()) : { status: 200, body: has("get-wrong-version") ? { ...out(row), version: "zz" } : out(row) };
+    if (method === "PATCH") {
+      if (row === undefined) {
+        if (has("deleted-409-with-record")) return stale(list(e.id)[0]);
+        if (has("update-unknown-bare-404")) return { status: 404, body: { detail: "Not Found" } };
+        return notFound();
+      }
+      const base = body["baseVersion"];
+      const patch = valuesOf(body);
+      if (typeof base !== "string") {
+        if (!has("patch-no-basever-ok")) problem(400, "/baseVersion", "required", "baseVersion is required.");
+      } else if (base !== versionOf(row)) {
+        if (has("stale-ignored")) { /* applies anyway */ }
+        else if (has("validate-before-version") && Object.keys(patch).some((k) => !e.fields.some((f) => f.id === k))) problem(400, `/values/zz_unknown`, "unknown-property", "Unknown.");
+        else if (has("typecheck-before-version") && Object.keys(patch).length > 0 && !Object.keys(patch).some((k) => !e.fields.some((f) => f.id === k))) validate(e, { ...row.values, ...patch }, "/values");
+        else if (has("empty-before-version") && Object.keys(patch).length === 0) return { status: 200, body: out(row) };
+        else return stale(row);
+      }
+      if (row.refuse.has("update") && !has("refused-update-200")) problem(403, "", "forbidden", "Not allowed.");
+      if (Object.keys(patch).length === 0) {
+        if (has("empty-patch-bumps")) row.version += 1;
+        return { status: 200, body: out(row) };
+      }
+      const merged: Values = has("patch-clobbers") ? { ...patch } : { ...row.values, ...dropUnknown(patch, "patch-unknown-dropped") };
+      if (has("null-ignored")) for (const k of Object.keys(merged)) if (merged[k] === null) merged[k] = row.values[k]!;
+      for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
+      if (has("patch-type-unchecked")) {
+        if (Object.keys(patch).some((k) => !e.fields.some((f) => f.id === k) && !has("unknown-field-dropped"))) validate(e, merged, "/values");
+      } else validate(e, merged, "/values");
+      row.values = merged;
+      if (!has("update-version-same")) row.version += 1;
+      row.revision = revision;
+      return { status: 200, body: out(row) };
+    }
+    if (method === "DELETE") {
+      if (row === undefined) return has("delete-unknown-204") ? { status: 204 } : notFound();
+      const base = url.searchParams.get("baseVersion");
+      if (base !== null && base !== versionOf(row) && !has("delete-stale-ignored")) return stale(row);
+      if (base === null && has("delete-requires-base")) problem(400, "/baseVersion", "required", "baseVersion is required.");
+      if (row.refuse.has("delete") && !has("refused-delete-204")) problem(403, "", "forbidden", "Not allowed.");
+      if (!has("delete-is-noop")) rows.set(e.id, list(e.id).filter((x) => x !== row));
+      return has("delete-body-200") ? { status: 200, body: {} } : { status: 204 };
+    }
+    if (has("put-bare-405")) return { status: 405, body: { detail: "Method Not Allowed" } };
+    return problem(405, "", "invalid-value", "Method not allowed.");
+  };
+
+  const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    void (async () => {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      requests.push(`${req.method} ${req.url}`);
+      if (has("socket-hangup") && (req.url ?? "").includes("zz_no_such_entity")) return void req.socket.destroy();
+      const send = (status: number, body?: unknown): void => {
+        const payload = status === 204 || body === undefined ? "" : JSON.stringify(body);
+        sent.push(payload);
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(payload);
+      };
+      try {
+        let parsed: Record<string, unknown> = {};
+        if (text !== "") {
+          try {
+            parsed = JSON.parse(text) as Record<string, unknown>;
+          } catch {
+            if (has("bad-json-500")) throw new Error("boom");
+            problem(400, "", "type", "The body is not JSON.");
+          }
+        }
+        const r = handle(req.method ?? "GET", new URL(req.url ?? "/", "http://x"), parsed, req.headers);
+        send(r.status, r.body);
+      } catch (e) {
+        if (e instanceof Problem) return send(e.status, e.errors.length === 0 ? { detail: "Method Not Allowed" } : { errors: e.errors, ...e.extra });
+        send(500, { detail: "boom" });
+      }
+    })();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return {
+    baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/records`,
+    close: () => new Promise((r) => server.close(() => r())),
+    rows: (entity) => list(entity),
+    refused: (entity, values, refuses) => add(entity, values, 1, refuses).id,
+    sent,
+    requests,
+  };
+}
