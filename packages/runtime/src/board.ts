@@ -1,6 +1,7 @@
 import { defaultTitleField, optionColor, optionLabel, optionValue } from "@yadad/core";
 import type { BoardView, DataAdapter, DataRecord, EntityDocument, Field, FieldValue, Query, ReferenceField, ReferenceOption } from "@yadad/core";
-import { resolveRelativeDates } from "./condition.js";
+import { resolveFilter } from "./params.js";
+import type { ReadyParams } from "./params.js";
 import { walkWithNext } from "./memory-adapter.js";
 import type { MovePlan } from "./move-plan.js";
 import { loadReferenceOptions } from "./reference.js";
@@ -146,6 +147,8 @@ export interface BoardQueryOptions {
   readonly entity?: EntityDocument;
   /** The clock for relative dates in the view's filter. */
   readonly now?: Date;
+  /** The view's resolved params (`resolveParams`, ready): applied to the filter before it is sent. Left out, a filter that reads a param matches nothing. */
+  readonly params?: ReadyParams;
   readonly offset?: number;
   readonly limit?: number;
 }
@@ -163,8 +166,9 @@ function titleFieldOf(view: BoardView, entity: EntityDocument | undefined): stri
 export function boardQuery(view: BoardView, options: BoardQueryOptions = {}): Query {
   const title = titleFieldOf(view, options.entity);
   const sort = view.sort ?? (title ? [{ field: title, dir: "asc" as const }] : []);
+  const filter = resolveFilter(view.filter, options.params, options.now);
   return {
-    ...(view.filter ? { filter: resolveRelativeDates(view.filter, options.now) } : {}),
+    ...(filter ? { filter } : {}),
     sort,
     page: { offset: options.offset ?? 0, limit: options.limit ?? BOARD_PAGE_SIZE },
   };

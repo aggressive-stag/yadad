@@ -1,4 +1,4 @@
-import { isHhMm, isIsoDate, jsonPointer, optionValue, sectionItems } from "@yadad/core"; // RFC 0008: card 47a (optionValue keeps compiling; 47d reviews)
+import { isHhMm, isIsoDate, isParamRef, jsonPointer, optionValue, sectionItems } from "@yadad/core"; // RFC 0008: card 47a (optionValue keeps compiling; 47d reviews)
 import type {
   BoardView,
   CalendarMode,
@@ -388,7 +388,9 @@ function collectProbes(conditions: readonly Condition[], now: Date, into: Map<st
         probesOf(condition.field).members.push(...condition.values);
         return;
       case "contains":
-        probesOf(condition.field).contains.push(condition.value);
+        // RFC 0013 item 1: a param's value is not known here (card 110b gives the grid its param axis); probe the field only.
+        if (typeof condition.value === "string") probesOf(condition.field).contains.push(condition.value);
+        else probesOf(condition.field);
         return;
       case "viewerIn":
         // A viewer leaf compares no record field, so it adds no probes; its fact becomes a viewer axis (buildViewerPlan).
@@ -401,7 +403,8 @@ function collectProbes(conditions: readonly Condition[], now: Date, into: Map<st
         return;
       }
       default:
-        probesOf(condition.field).thresholds.push(resolveComparisonValue(condition.value, now));
+        if (isParamRef(condition.value)) probesOf(condition.field); // see "contains": the value is the param's, not the document's
+        else probesOf(condition.field).thresholds.push(resolveComparisonValue(condition.value, now));
     }
   };
   conditions.forEach(walk);

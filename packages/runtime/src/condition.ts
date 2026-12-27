@@ -1,4 +1,4 @@
-import { isRelativeDate, isRelativeInstant, sectionItems } from "@yadad/core";
+import { conditionParams, isParamRef, isRelativeDate, isRelativeInstant, sectionItems } from "@yadad/core";
 import type { ComparisonValue, Condition, EntityDocument, FieldValue, FormView, RecordValues, ResolvedViewer, Scalar, ViewerCondition } from "@yadad/core";
 
 const isEmpty = (v: FieldValue | undefined): boolean => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
@@ -27,7 +27,24 @@ export function instantFromNow(hours: number, now: Date = new Date()): string {
   return new Date(now.getTime() + hours * 3600e3).toISOString();
 }
 
+/** Thrown inside this module when a `{ param }` is met where a value must be: the public functions turn it into "matches nothing". */
+class UnresolvedParam extends Error {}
+
+/**
+ * The condition that matches no record (an empty `or`). What a filter becomes when it still holds a `{ param }`
+ * nothing resolved: never a wider query than the document asked for (RFC 0013 item 1).
+ */
+export const MATCHES_NOTHING: Condition = Object.freeze({ op: "or", conditions: Object.freeze([]) as readonly Condition[] });
+
+let warned = false;
+function warnUnresolved(): void {
+  if (warned) return;
+  warned = true;
+  (globalThis as { console?: { warn?: (m: string) => void } }).console?.warn?.("A filter reads a param that was never resolved (this renderer does not read params yet, or the host skipped resolveParams). It matches nothing.");
+}
+
 export function resolveComparisonValue(value: ComparisonValue, now: Date | undefined): Scalar {
+  if (isParamRef(value)) throw new UnresolvedParam(`Param "${value.param}" was never resolved.`);
   if (isRelativeInstant(value)) return instantFromNow(value.hoursFromNow, now);
   return isRelativeDate(value) ? dateFromToday(value.daysFromToday, now) : value;
 }
@@ -43,15 +60,26 @@ export function resolveComparisonValue(value: ComparisonValue, now: Date | undef
 export function resolveRelativeDates(condition: Condition, now?: Date): Condition;
 export function resolveRelativeDates(condition: Condition | undefined, now?: Date): Condition | undefined;
 export function resolveRelativeDates(condition: Condition | undefined, now?: Date): Condition | undefined {
+  try {
+    return resolveRelative(condition, now);
+  } catch (error) {
+    // An unresolved param anywhere makes the WHOLE filter match nothing: dropping just the leaf could widen it (under a `not`, or an `or`).
+    if (!(error instanceof UnresolvedParam)) throw error;
+    warnUnresolved();
+    return MATCHES_NOTHING;
+  }
+}
+
+function resolveRelative(condition: Condition | undefined, now: Date | undefined): Condition | undefined {
   if (!condition) return condition;
   switch (condition.op) {
     case "and":
     case "or": {
-      const conditions = condition.conditions.map((c) => resolveRelativeDates(c, now));
+      const conditions = condition.conditions.map((c) => resolveRelative(c, now) as Condition);
       return conditions.some((c, i) => c !== condition.conditions[i]) ? { op: condition.op, conditions } : condition;
     }
     case "not": {
-      const inner = resolveRelativeDates(condition.condition, now);
+      const inner = resolveRelative(condition.condition, now) as Condition;
       return inner === condition.condition ? condition : { op: "not", condition: inner };
     }
     case "eq":
@@ -60,7 +88,11 @@ export function resolveRelativeDates(condition: Condition | undefined, now?: Dat
     case "gte":
     case "lt":
     case "lte":
+      if (isParamRef(condition.value)) throw new UnresolvedParam(`Param "${condition.value.param}" was never resolved.`);
       return isRelativeDate(condition.value) || isRelativeInstant(condition.value) ? { op: condition.op, field: condition.field, value: resolveComparisonValue(condition.value, now) } : condition;
+    case "contains":
+      if (isParamRef(condition.value)) throw new UnresolvedParam(`Param "${condition.value.param}" was never resolved.`);
+      return condition;
     default:
       return condition;
   }
@@ -73,13 +105,37 @@ export function resolveRelativeDates(condition: Condition | undefined, now?: Dat
  * not have, it is false (RFC 0006).
  */
 export function evaluateCondition(condition: Condition, values: RecordValues, now?: Date, viewer?: ResolvedViewer): boolean {
+  // A condition that still reads a param never matches: not even an `or` whose other branch holds.
+  if (readsParam(condition)) return false;
+  try {
+    return evaluate(condition, values, now, viewer);
+  } catch (error) {
+    // A `{ param }` nobody resolved never matches, whatever wraps it (a `not` included).
+    if (error instanceof UnresolvedParam) return false;
+    throw error;
+  }
+}
+
+const readsParamCache = new WeakMap<object, boolean>();
+
+/** True when a condition holds a `{ param }` anywhere. Cached per condition object, so the walk is paid once, not per record. */
+function readsParam(condition: Condition): boolean {
+  let found = readsParamCache.get(condition);
+  if (found === undefined) {
+    found = conditionParams(condition).length > 0;
+    readsParamCache.set(condition, found);
+  }
+  return found;
+}
+
+function evaluate(condition: Condition, values: RecordValues, now: Date | undefined, viewer: ResolvedViewer | undefined): boolean {
   switch (condition.op) {
     case "and":
-      return condition.conditions.every((c) => evaluateCondition(c, values, now, viewer));
+      return condition.conditions.every((c) => evaluate(c, values, now, viewer));
     case "or":
-      return condition.conditions.some((c) => evaluateCondition(c, values, now, viewer));
+      return condition.conditions.some((c) => evaluate(c, values, now, viewer));
     case "not":
-      return !evaluateCondition(condition.condition, values, now, viewer);
+      return !evaluate(condition.condition, values, now, viewer);
     case "empty":
       return isEmpty(values[condition.field]);
     case "notEmpty":
@@ -91,6 +147,7 @@ export function evaluateCondition(condition: Condition, values: RecordValues, no
       return condition.values.some((x) => x === v);
     }
     case "contains": {
+      if (isParamRef(condition.value)) throw new UnresolvedParam(`Param "${condition.value.param}" was never resolved.`);
       const v = values[condition.field];
       // RFC 0008 item 15: on a tags field `contains` is element membership, not substring.
       if (Array.isArray(v)) return v.includes(condition.value);
