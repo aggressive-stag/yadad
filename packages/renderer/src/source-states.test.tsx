@@ -230,7 +230,7 @@ describe("form in each source state", () => {
     await waitFor(() => expect(titleInput.getAttribute("aria-invalid")).toBe("true"));
     const fieldAlert = [...document.querySelectorAll("[data-testid='field-error']")].find((el) => el.textContent?.includes("Title is taken."));
     expect(fieldAlert).toBeTruthy(); // the server's message is under the field (the mock Frame shows messages; the hint rides on the error object, pinned in runtime tests)
-    expect(document.body.textContent).not.toContain("Reload and try again.");
+    expect(document.body.textContent).not.toContain("Try again.");
   });
 
   test("a 400 at path \"\" shows the server's hint at form level, with no reload advice", async () => {
@@ -239,7 +239,7 @@ describe("form in each source state", () => {
     const shown = await alert();
     expect(shown.textContent).toContain("due_time must be a 'HH:MM' time");
     expect(shown.textContent).toContain("fix the value and retry");
-    expect(shown.textContent).not.toContain("Reload and try again.");
+    expect(shown.textContent).not.toContain("Try again.");
     expect(screen.getByRole("textbox", { name: /Title/ }).getAttribute("aria-invalid")).not.toBe("true");
   });
 
@@ -249,7 +249,7 @@ describe("form in each source state", () => {
     submit();
     const shown = await alert();
     expect(shown.textContent).toContain("Failed to fetch");
-    expect(shown.textContent).toContain("Reload and try again.");
+    expect(shown.textContent).toContain("Try again.");
   });
 });
 

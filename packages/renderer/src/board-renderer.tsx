@@ -14,7 +14,7 @@ import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js
 import type { OpenTarget } from "./row-open.js";
 import { checkViewSetup } from "./setup.js";
 import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
-import { replaceSavedRecord } from "./saved-record.js";
+import { applyWrite, useRecordWrites } from "./record-writes.js";
 import { TableRenderer } from "./table-renderer.js";
 import { EDIT_ACTION_ID, EditFormPanel, resolveEditForm } from "./edit-form-panel.js";
 import { useViewerSetup } from "./viewer.js";
@@ -87,7 +87,7 @@ export interface BoardRendererProps {
 
 /** `for`: the params the cards were read for. */
 type CardState = { readonly for: ReadyParams } & (
-  | ({ readonly status: "loaded"; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean } & Pick<BoardLoad, "records" | "total" | "truncated">)
+  | ({ readonly status: "loaded"; readonly read: unknown; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean } & Pick<BoardLoad, "records" | "total" | "truncated">)
   | { readonly status: "failed"; readonly message: string }
 );
 
@@ -271,7 +271,7 @@ function failureMessage(error: unknown): string {
 function moveErrors(error: unknown): DocumentError[] {
   if (error instanceof RecordValidationError) return [...error.issues];
   const code = error instanceof AdapterError ? (error.code === "validation" ? "invalid-value" : error.code) : "invalid-value";
-  return [{ path: "", code, message: failureMessage(error), hint: "The card is back in its column. Reload if the problem stays." }];
+  return [{ path: "", code, message: failureMessage(error), hint: "The card is back in its column. Try again." }];
 }
 
 function BoardBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, opens, formatting, drafts, onChanged }: BoardBodyProps): ReactNode {
@@ -305,6 +305,11 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
   const adapter = dataSources.get(view.dataSource);
   const editable = viewEditable(view, viewer);
 
+  // Every write through this data source puts its answer on screen at once; the re-read follows (card 110o).
+  const writes = useRecordWrites(adapter, (write) => {
+    if (write.entity !== entity.id) return;
+    setCards((s) => (s?.status === "loaded" ? { ...s, records: applyWrite(s.records, write) } : s));
+  });
   // One card load per (view, data source, reloadKey, reload). The query carries
   // no grouping, so switching the grouping never refetches. A reload starts
   // from scratch: the previous cards are not kept (RFC 0005).
@@ -312,8 +317,9 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     if (!adapter) return;
     let current = true;
     setCards(undefined);
+    const since = writes.mark(); // writes answered while this read is out are put into what it brings
     loadBoardCards(adapter, view, { entity, now: clock(), params: ready }).then(
-      (load: BoardLoad) => current && setCards({ status: "loaded", for: ready, records: load.records, total: load.total, truncated: load.truncated }),
+      (load: BoardLoad) => current && setCards({ status: "loaded", for: ready, read: load, records: writes.apply(entity.id, since, load.records), total: load.total, truncated: load.truncated }),
       (error: unknown) => current && setCards({ status: "failed", for: ready, message: failureMessage(error) }),
     );
     return () => {
@@ -432,7 +438,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     });
   }
   const announce = (text: string): void => setAnnouncement((a) => ({ seq: (a?.seq ?? 0) + 1, text }));
-  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), announce, ...(onChanged ? { onChanged } : {}), data: loadedRecords });
+  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), announce, ...(onChanged ? { onChanged } : {}), data: cards?.status === "loaded" ? cards.read : undefined, shownFields: [...(titleField === undefined ? [] : [titleField]), ...(view.cardFields ?? []), ...view.groupBy.map((g) => g.field), ...(view.doneField === undefined ? [] : [view.doneField])] });
   if (setupErrors.length > 0 || !Board) return <ErrorSummary errors={setupErrors} />;
 
   const cardsLoading = cards === undefined;
@@ -457,14 +463,14 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
   /** The Edit control of a card: an item in its record actions, which the component draws like any other. */
   const editItems = (record: DataRecord): readonly RecordActionItem[] =>
     editForm !== undefined && editFormOffered(view, record, viewer)
-      ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: false, onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
+      ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: writes.busy(entity.id, record.id), onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
       : [];
 
   const plain = (field: Field, record: DataRecord): string => plainText(field, record.values[field.id], references);
 
   const doneDef = view.doneField === undefined ? undefined : entity.fields.find((f) => f.id === view.doneField && f.type === "boolean");
   const toggleDone = (record: DataRecord): void => {
-    if (!doneDef || !adapter || !editable || inFlight.current.has(record.id)) return;
+    if (!doneDef || !adapter || !editable || inFlight.current.has(record.id) || writes.busy(entity.id, record.id)) return;
     const title = recordTitle(record);
     const next = record.values[doneDef.id] !== true;
     if (!canEditField(record, doneDef.id)) return; // the server withheld this field (can.fields)
@@ -472,8 +478,9 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     const endHold = recordActions.holdFocus(record); // the checkbox is disabled while the save runs: give focus back after
     setErrors([]);
     setToggling((t) => new Map(t).set(record.id, next));
-    const settle = (saved?: DataRecord): void => {
-      endHold(saved);
+    const flight = writes.start(entity.id, record);
+    const settle = (saved?: DataRecord, reloads = true): void => {
+      endHold(saved, reloads);
       inFlight.current.delete(record.id);
       setToggling((t) => {
         const m = new Map(t);
@@ -485,12 +492,13 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
       .update(view.entity, record.id, { [doneDef.id]: next }, { entityRevision: entity.revision, baseVersion: record.version })
       .then(
         (saved) => {
-          setCards((s) => (s?.status === "loaded" ? { ...s, records: replaceSavedRecord(s.records, record.id, saved) } : s));
-          settle();
+          flight.answered(saved);
+          settle(saved, false);
           announce(`${title} marked ${next ? "done" : "not done"}`);
           onChanged?.();
         },
         (error: unknown) => {
+          flight.failed();
           settle();
           setErrors(moveErrors(error));
           announce(`Could not update ${title}: ${failureMessage(error)}`);
@@ -531,7 +539,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
         pending: isPending,
         ...(doneDef === undefined
           ? {}
-          : { done: { checked: record.values[doneDef.id] === true, disabled: !editable || !canEditField(record, doneDef.id) || toggling.has(record.id), toggle: () => toggleDone(record) } }),
+          : { done: { checked: record.values[doneDef.id] === true, disabled: !editable || !canEditField(record, doneDef.id) || toggling.has(record.id) || writes.busy(entity.id, record.id), toggle: () => toggleDone(record) } }),
         actions: [...editItems(record), ...recordActions.items(record, columnId)],
       };
     });
@@ -578,6 +586,10 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
       return;
     }
     if (plan.kind === "none") return;
+    if (writes.busy(entity.id, recordId)) {
+      announce(`Could not move ${title}: it is still being saved. Try again.`);
+      return;
+    }
     if (plan.kind === "blocked") {
       announce(`Could not move ${title}: ${plan.message}`);
       return;
@@ -586,8 +598,9 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     setErrors([]);
     setPending((p) => new Map(p).set(recordId, def.value));
     const endHold = recordActions.holdFocus(record, { moved: true }); // a deliberate move: focus follows the card to its new place
-    const settle = (saved?: DataRecord): void => {
-      endHold(saved);
+    const flight = writes.start(entity.id, record);
+    const settle = (saved?: DataRecord, reloads = true): void => {
+      endHold(saved, reloads);
       inFlight.current.delete(recordId);
       setPending((p) => {
         const next = new Map(p);
@@ -597,12 +610,13 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     };
     adapter.update(plan.entity, plan.id, plan.patch, plan.meta).then(
       (saved) => {
-        setCards((s) => (s?.status === "loaded" ? { ...s, records: replaceSavedRecord(s.records, recordId, saved) } : s));
-        settle(saved);
+        flight.answered(saved);
+        settle(saved, false);
         announce(`Moved ${title} to ${def.label}`);
         onChanged?.(); // neighbours (a dashboard's counts and stats) refresh too
       },
       (error: unknown) => {
+        flight.failed();
         settle();
         setErrors(moveErrors(error));
         announce(`Could not move ${title}: ${failureMessage(error)}`);

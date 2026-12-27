@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { renderDisplay, renderInput } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
+import { rebaseHeld, useRecordWrites } from "./record-writes.js";
 import { useReferences } from "./references.js";
 import type { ReferenceSupport, ReferenceWant } from "./references.js";
 
@@ -111,16 +112,22 @@ export interface RecordActions {
    * function when the save has settled, before the view's own state update. The focus-return effect then
    * puts focus back on the same record's control in the rebuilt view (or leaves it alone when the record is gone).
    */
-  readonly holdFocus: (record: DataRecord, options?: { readonly moved?: boolean; readonly landing?: () => HTMLElement | null }) => (saved?: DataRecord) => void;
+  readonly holdFocus: (record: DataRecord, options?: { readonly moved?: boolean; readonly landing?: () => HTMLElement | null }) => (saved?: DataRecord, reloads?: boolean) => void;
 }
 
-/** The open dialog: the record, the action, what has been typed, what was refused, whether act is in flight. */
+/**
+ * The open dialog: the record it will be written against, the action, what has been typed, what was
+ * refused, whether act is in flight. `conflict` holds the server's record after a 409 (null: deleted), and
+ * `changed` the fields that differed once the person asked for that record.
+ */
 interface OpenDialog {
   readonly record: DataRecord;
   readonly action: RecordAction;
   readonly values: RecordValues;
   readonly errors: readonly DocumentError[];
   readonly working: boolean;
+  readonly conflict?: { readonly latest: DataRecord | null } | undefined;
+  readonly changed?: readonly string[] | undefined;
 }
 
 /** Action inputs are never references (the validator says so), so the picker support is never consulted. */
@@ -134,7 +141,8 @@ const noReferences: ReferenceSupport = {
  * `availableActions`, runs them with `adapter.act` (the record's last-read
  * `version` as `baseVersion`, the entity's revision as the guard), tracks the
  * in-flight record, announces "<label> done" and reloads on success, and
- * shows the failure with an ErrorSummary and reloads on a refusal. Actions
+ * shows the failure with an ErrorSummary and reloads on a refusal (a
+ * conflict from the dialog stays in the dialog, with what was typed). Actions
  * with `confirm` or `input` go through the dialog this hook builds for
  * `layout.Dialog` — the component only provides the modal behaviour. Tables,
  * boards and calendars all draw the returned items with their own buttons.
@@ -160,6 +168,8 @@ export function useRecordActions(options: {
    * focus return stays armed until then, however long the host's adapter takes, and its short window runs from the landing.
    */
   readonly data?: unknown;
+  /** The fields this view shows: after a conflict the dialog names which of them changed. */
+  readonly shownFields?: readonly string[];
 }): RecordActions {
   const { entity, view, viewer, registry, adapter, reload, entities, formatting } = options;
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -167,6 +177,24 @@ export function useRecordActions(options: {
   const [announcement, setAnnouncement] = useState<{ readonly seq: number; readonly text: string } | undefined>(undefined);
   const [dialog, setDialog] = useState<OpenDialog | undefined>(undefined);
   const viewKey = useId();
+  // An answered write (this view's or a neighbour's) moves the open dialog on to the new version (card 110o),
+  // never past a field the action is about to write that the dialog has not shown.
+  const writes = useRecordWrites(adapter, (write) => {
+    setDialog((d) => {
+      if (d === undefined || d.working || d.conflict !== undefined) return d;
+      const overwrites = Object.fromEntries((d.action.input ?? []).filter((f) => entity.fields.some((x) => x.id === f.id)).map((f) => [f.id, d.values[f.id] ?? null]));
+      const record = rebaseHeld(entity.id, d.record, write, overwrites);
+      return record === d.record ? d : { ...d, record };
+    });
+  });
+  const dialogNotice = useRef<HTMLDivElement>(null);
+  // The dialog's buttons are disabled while the action runs, which drops focus: a conflict (and the record
+  // loaded after it) takes it back, on the button that continues or else on the message.
+  useEffect(() => {
+    if (dialog?.conflict === undefined && dialog?.changed === undefined) return;
+    const notice = dialogNotice.current;
+    (notice?.querySelector<HTMLElement>("button:not([disabled])") ?? notice)?.focus();
+  }, [dialog?.conflict, dialog?.changed]);
   // Focus return after a press (todo-app F9:227, F11 row 7): a browser takes focus away the
   // moment `pending` disables the pressed button, and nothing gives it back when the flight
   // ends — Tab then restarts from the nav. The press records the focused control and `act`
@@ -345,10 +373,11 @@ export function useRecordActions(options: {
     if (held === undefined) return () => {};
     pressed.current = held;
     flights.current.add(record.id);
-    return (saved) => {
+    return (saved, reloads = true) => {
       follow(held, saved);
       held.ended = true;
-      reloadBase.current = { data: dataRef.current, since: Date.now() };
+      // Without a re-read on the way (the answer itself is on screen) there is none to wait for.
+      if (reloads) reloadBase.current = { data: dataRef.current, since: Date.now() };
     };
   };
 
@@ -359,14 +388,15 @@ export function useRecordActions(options: {
 
   /** Run act and apply the outcome; the dialog path and the direct press share it (RFC 0007). */
   const run = (record: DataRecord, action: RecordAction, input: RecordValues | undefined, fromDialog: OpenDialog | undefined): void => {
-    if (adapter === undefined || adapter.act === undefined || pending.has(record.id)) return;
+    if (adapter === undefined || adapter.act === undefined || pending.has(record.id) || writes.busy(entity.id, record.id)) return;
     const act = adapter.act.bind(adapter);
     const mine = pressed.current?.recordId === record.id ? pressed.current : undefined; // the press this run belongs to
     flights.current.add(record.id); // a press started this flight; the focus-return effect waits for it to end
     setFailures(undefined);
     setPending((s) => new Set(s).add(record.id));
+    const flight = writes.start(entity.id, record);
     if (fromDialog !== undefined) {
-      setDialog((d) => (d === undefined ? d : { ...d, working: true }));
+      setDialog((d) => (d === undefined ? d : { ...d, working: true, errors: [], conflict: undefined }));
       announce("Working...");
     }
     void (async () => {
@@ -375,16 +405,33 @@ export function useRecordActions(options: {
         const saved = await act(entity.id, record.id, action.id, { ...(input === undefined ? {} : { input }), meta: { entityRevision: entity.revision, baseVersion: record.version } });
         if (mine !== undefined && pressed.current === mine) follow(mine, saved);
         setDialog(undefined);
+        // The views take the answered record now: the next press must not wait for the re-read.
+        flight.answered(saved);
         announce(`${action.label} done`);
         reload();
         options.onChanged?.(); // neighbours (a dashboard's counts and stats) refresh too
       } catch (error) {
-        if (fromDialog !== undefined && !(error instanceof ForbiddenError) && !(error instanceof RecordConflictError) && !(error instanceof RecordNotFoundError)) {
+        flight.failed();
+        if (fromDialog !== undefined && error instanceof RecordConflictError) {
+          // Refused: nothing was written. The dialog stays with what was typed, the view reads again.
+          const latest = error.current;
+          const hint =
+            latest === null
+              ? "This record no longer exists. Cancel to go back."
+              : latest.version !== record.version
+                ? "Nothing was changed. Load the latest version to see what is different; what you entered is kept."
+                : "Nothing was changed. Cancel to go back.";
+          setDialog((d) => (d === undefined ? d : { ...d, working: false, errors: [{ path: "", code: "conflict", message: error.message, hint }], conflict: { latest }, changed: undefined }));
+          announce(error.message);
+          reload();
+          return;
+        }
+        if (fromDialog !== undefined && !(error instanceof ForbiddenError) && !(error instanceof RecordNotFoundError)) {
           // 400 or any other failure: the dialog stays open with the message (400 issues go to their fields) so the viewer can fix and retry.
           setDialog((d) => (d === undefined ? d : { ...d, working: false, errors: error instanceof RecordValidationError ? error.issues : actionFailure(error) }));
           return;
         }
-        // 403/409/404 (and every direct press that fails): close the dialog, show the view's ErrorSummary, reload. Nothing is merged or retried.
+        // 403/404 (and every direct press that fails): close the dialog, show the view's ErrorSummary, reload. Nothing is merged or retried.
         setDialog(undefined);
         setFailures(actionFailure(error));
         reload();
@@ -407,6 +454,15 @@ export function useRecordActions(options: {
     const held = pressed.current;
     if (held !== undefined && !flights.current.has(held.recordId)) pressed.current = undefined;
     setDialog(undefined);
+  };
+
+  /** After a conflict: continue from the server's record, naming what differs. What was typed stays. */
+  const loadLatest = (): void => {
+    const latest = dialog?.conflict?.latest;
+    if (dialog === undefined || latest === undefined || latest === null) return;
+    const named = new Set([...(options.shownFields ?? []), ...(dialog.action.input ?? []).map((f) => f.id), ...(dialog.action.confirm?.subjectField === undefined ? [] : [dialog.action.confirm.subjectField])]);
+    const changed = entity.fields.filter((f) => named.has(f.id) && JSON.stringify(dialog.record.values[f.id] ?? null) !== JSON.stringify(latest.values[f.id] ?? null)).map((f) => f.id);
+    setDialog({ ...dialog, record: latest, errors: [], conflict: undefined, changed });
   };
 
   const openDialog = (record: DataRecord, action: RecordAction): void => {
@@ -435,7 +491,7 @@ export function useRecordActions(options: {
       id: action.id,
       label: action.label,
       tone: action.confirm?.tone ?? "neutral",
-      pending: pending.has(record.id),
+      pending: pending.has(record.id) || writes.busy(entity.id, record.id),
       onPress: () => {
         // The press is remembered for the focus return, a dialog action too (card 57d): the dialog's own
         // close-return goes to the pressed button, which lives in a panel that closed and was rebuilt. A
@@ -453,7 +509,14 @@ export function useRecordActions(options: {
   const subjectField = open?.action.confirm?.subjectField === undefined ? undefined : entity.fields.find((f) => f.id === open.action.confirm?.subjectField);
   const subjectId = subjectField?.type === "reference" ? open?.record.values[subjectField.id] : undefined;
   const subjectWants: readonly ReferenceWant[] = subjectField?.type === "reference" && typeof subjectId === "string" && subjectId !== "" ? [{ field: subjectField, id: subjectId }] : [];
-  const subjectReferences = useReferences(adapter, entities, [], subjectWants);
+  const changedFields = entity.fields.filter((f) => open?.changed?.includes(f.id) === true);
+  const changedWants: readonly ReferenceWant[] = changedFields.flatMap((field) => {
+    const id = open?.record.values[field.id];
+    return field.type === "reference" && typeof id === "string" && id !== "" ? [{ field, id }] : [];
+  });
+  const subjectReferences = useReferences(adapter, entities, [], [...subjectWants, ...changedWants]);
+  // The record the dialog now holds may no longer offer the action (it was done, or taken back).
+  const gone = open?.changed !== undefined && !availableActions(entity, view, open.record, viewer).some((a) => a.id === open.action.id);
   const fieldErrors = (field: Field): readonly DocumentError[] => (open?.errors ?? []).filter((e) => e.path === jsonPointer(["input", field.id]));
   const summaryErrors = (open?.errors ?? []).filter((e) => !open!.action.input?.some((f) => e.path === jsonPointer(["input", f.id])));
   const rendered: ReactNode =
@@ -478,13 +541,31 @@ export function useRecordActions(options: {
             </FieldFrame>
           );
         })}
-        {summaryErrors.length > 0 && <ErrorSummary errors={summaryErrors} />}
+        {open.conflict === undefined && summaryErrors.length > 0 && <ErrorSummary errors={summaryErrors} />}
+        {open.conflict !== undefined && (
+          <div ref={dialogNotice} tabIndex={-1} data-yadad-dialog-conflict="">
+            <ErrorSummary errors={open.errors} />
+            {open.conflict.latest !== null && open.conflict.latest.version !== open.record.version && <Button label="Load the latest version" type="button" variant="secondary" disabled={false} onPress={loadLatest} />}
+          </div>
+        )}
+        {open.changed !== undefined && (
+          <div ref={dialogNotice} tabIndex={-1} role="status" data-yadad-dialog-latest="">
+            <p>Loaded the latest version. What you entered is kept.</p>
+            {changedFields.map((field) => (
+              <p key={field.id} data-yadad-dialog-changed={field.id}>
+                {`${field.label} is now: `}
+                {renderDisplay(registry, field, open.record.values[field.id], subjectReferences, formatting)}
+              </p>
+            ))}
+            {gone && <p>This action is no longer available for this record.</p>}
+          </div>
+        )}
         <Button label="Cancel" type="button" variant="secondary" disabled={open.working} onPress={closeDialog} />
         <Button
           label={open.action.confirm?.confirmLabel ?? open.action.label}
           type="button"
           variant="primary"
-          disabled={open.working}
+          disabled={open.working || gone || writes.busy(entity.id, open.record.id)}
           {...(open.action.confirm?.tone !== undefined ? { tone: open.action.confirm.tone } : {})}
           onPress={confirmDialog}
         />
@@ -535,9 +616,9 @@ function actionFailure(error: unknown): readonly DocumentError[] {
   // nothing (a 400 with the server's own hint).
   const located = serverValidationIssues(error);
   if (located !== undefined) return located;
-  if (error instanceof ForbiddenError) return [{ path: "", code: "forbidden", message: error.message, hint: "Reload to refresh this record." }];
-  if (error instanceof RecordConflictError) return [{ path: "", code: "conflict", message: error.message, hint: "Reload to see the latest version, then try again." }];
-  if (error instanceof RecordNotFoundError) return [{ path: "", code: "not-found", message: error.message, hint: "Reload to refresh the list." }];
+  if (error instanceof ForbiddenError) return [{ path: "", code: "forbidden", message: error.message, hint: "Nothing was changed." }];
+  if (error instanceof RecordConflictError) return [{ path: "", code: "conflict", message: error.message, hint: "Nothing was changed. Check the record, then try again." }];
+  if (error instanceof RecordNotFoundError) return [{ path: "", code: "not-found", message: error.message, hint: "It may have been deleted." }];
   if (error instanceof UnauthorizedError) return [{ path: "", code: "unauthorized", message: error.message, hint: "Sign in and try again." }];
-  return [{ path: "", code: "invalid-value", message: error instanceof Error ? error.message : String(error), hint: "Reload and try again." }];
+  return [{ path: "", code: "invalid-value", message: error instanceof Error ? error.message : String(error), hint: "Try again." }];
 }

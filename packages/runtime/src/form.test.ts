@@ -216,14 +216,14 @@ describe("a refused save keeps the server's own hint and field", () => {
       expect(result.ok, label).toBe(false);
       if (result.ok) throw new Error("unreachable");
       expect(result.errors.length, label).toBe(1);
-      expect(result.errors[0], label).toMatchObject({ path: "", code: "invalid-value", hint: "Reload and try again." });
+      expect(result.errors[0], label).toMatchObject({ path: "", code: "invalid-value", hint: "Try again." });
     }
   });
 
   test("conflict, not-found, unauthorized and forbidden keep their own mappings", async () => {
     const cases: readonly (readonly [unknown, string, string])[] = [
-      [new RecordConflictError("changed", null), "conflict", "Reload to load the latest version, then re-apply your change."],
-      [new RecordNotFoundError("gone"), "not-found", "Reload to refresh the list."],
+      [new RecordConflictError("changed", null), "conflict", "Look at the latest version, then apply your change again."],
+      [new RecordNotFoundError("gone"), "not-found", "It may have been deleted."],
       [new UnauthorizedError("sign in"), "unauthorized", "Sign in and try again."],
       [new ForbiddenError("nope"), "forbidden", "You are not allowed to save this."],
     ];

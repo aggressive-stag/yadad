@@ -128,13 +128,13 @@ export function adapterFailure(error: unknown): readonly DocumentError[] {
       {
         path: "",
         code: "conflict",
-        message: "This record was changed elsewhere. Reload to see the latest version.",
-        hint: "Reload to load the latest version, then re-apply your change.",
+        message: "This record was changed elsewhere.",
+        hint: "Look at the latest version, then apply your change again.",
       },
     ];
   }
   if (error instanceof RecordNotFoundError) {
-    return [{ path: "", code: "not-found", message: "This record no longer exists.", hint: "Reload to refresh the list." }];
+    return [{ path: "", code: "not-found", message: "This record no longer exists.", hint: "It may have been deleted." }];
   }
   if (error instanceof UnauthorizedError) {
     return [{ path: "", code: "unauthorized", message: error.message, hint: "Sign in and try again." }];
@@ -143,5 +143,5 @@ export function adapterFailure(error: unknown): readonly DocumentError[] {
     return [{ path: "", code: "forbidden", message: error.message, hint: "You are not allowed to save this." }];
   }
   const message = error instanceof Error ? error.message : "Could not save this record.";
-  return [{ path: "", code: "invalid-value", message, hint: "Reload and try again." }];
+  return [{ path: "", code: "invalid-value", message, hint: "Try again." }];
 }

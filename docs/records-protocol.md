@@ -36,6 +36,7 @@ It is in flux like the documents (no freeze is planned): a change here is a chan
 
   A server needs no migration step for these, and no client reads `entityRevision`. A server that validates every write against the current entity, as this protocol asks, rejects a write that leaves such a record invalid.
 - `version` is concurrency control. The client sends it back as `baseVersion` on writes; the server rejects the write if the record changed since. Two different contents of a record never share a version, so a stale `baseVersion` is always caught. A version may repeat only when the record is back to exactly the same content as when it had that version, so a content hash is allowed: a record that goes from A to B and back to A may carry A's version again. Its format is the server's business (a counter, a hash, or a timestamp fine-grained enough that two writes close together differ). Several records may share a version if the server stores them together; a write to any of them changes all of their versions.
+- **The client uses what a write answers.** The `200` record of an update or an action takes the old one's place on screen at once, before anything is read again, and the next write goes under its `version`; a `204` removes the record from the view. So a write's answer is the record **as that write left it**. A client never compares versions for order: it puts an answer only in place of the version the write was sent under.
 
 ## Validating records on the server
 

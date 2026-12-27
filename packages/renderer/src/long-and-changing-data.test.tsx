@@ -125,6 +125,9 @@ describe("a checklist", () => {
     await waitFor(() => expect(find).toHaveBeenCalled());
     expect(box().value).toBe("Rewrite"); // what was typed is still there
     await find.mock.results[0]!.value;
+    // The save goes under the version the edit holds until the person asks for the newer one (card 110o).
+    fireEvent.click(await screen.findByRole("button", { name: "Load the latest version" }));
+    await screen.findByText(/Loaded the latest version/);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved Rewrite.");
   });

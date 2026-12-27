@@ -6,7 +6,7 @@ import type { DocumentSet } from "./document-set.js";
 import { renderInput } from "./fields.js";
 import type { CommonInputProps } from "./fields.js";
 import { useReferences } from "./references.js";
-import { replaceSavedRecord } from "./saved-record.js";
+import { applyWrite, rebaseHeld, useRecordWrites } from "./record-writes.js";
 
 /**
  * A declared sub-record section (RFC 0009 item 3): the form hosts an inline
@@ -39,9 +39,12 @@ const CHECKLIST_LIMIT = 500;
 
 /** The row being edited: its id, the values typed so far, and the errors of the last try. */
 interface EditingRow {
-  readonly id: string;
+  /** The row as it was when the edit started (or was last moved on): the save goes under its version. */
+  readonly record: DataRecord;
   readonly values: RecordValues;
   readonly errors: readonly DocumentError[];
+  /** The save was refused because the row changed: offer to load it. */
+  readonly conflict?: boolean | undefined;
 }
 
 export function SubRecordChecklist({ entity, sub, registry, adapter, entities, documents, reloadKey, parent }: SubRecordSectionProps): ReactNode {
@@ -74,6 +77,18 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   const references = useReferences(adapter, refEntities, viaField ? [viaField] : [], []);
   const announce = useCallback((text: string): void => setAnnouncement((a) => ({ seq: (a?.seq ?? 0) + 1, text })), []);
 
+  // Every write through this data source puts its answer on screen at once, and moves an open row edit on to
+  // the version it answered (card 110o), never past a typed title that came back different.
+  const writes = useRecordWrites(adapter, (write) => {
+    if (write.entity !== child?.id) return;
+    setRows((r) => applyWrite(r, write));
+    setEditing((e) => {
+      if (e === null) return e;
+      const record = rebaseHeld(write.entity, e.record, write, e.values);
+      return record === e.record ? e : { ...e, record };
+    });
+  });
+
   // One load per parent: the rows are the child records whose `via` names it,
   // in `orderField` order — the same filter the server scopes by.
   useEffect(() => {
@@ -83,6 +98,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       return;
     }
     let live = true;
+    const since = writes.mark(); // writes answered while this read is out are put into what it brings
     setStatus("loading");
     void adapter
       .find(child.id, {
@@ -93,7 +109,8 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       })
       .then((page) => {
         if (!live) return;
-        setRows(orderField === undefined ? page.items : sortRecords(page.items, [{ field: orderField.id, dir: "asc" }]));
+        const items = writes.apply(child.id, since, page.items);
+        setRows(orderField === undefined ? items : sortRecords(items, [{ field: orderField.id, dir: "asc" }]));
         setMore(page.total !== undefined ? page.total > page.items.length : (page.next ?? null) !== null);
         setStatus("loaded");
       })
@@ -114,7 +131,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   // click's update, and that stale run must leave the request for the next one.
   useEffect(() => {
     const rowId = focusRow.current;
-    if (rowId === undefined || editing?.id !== rowId) return;
+    if (rowId === undefined || editing?.record.id !== rowId) return;
     focusRow.current = undefined;
     document.getElementById(`${uid}-${rowId}-${sub.titleField}`)?.focus();
   });
@@ -126,12 +143,8 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     document.getElementById(`${uid}-new-${sub.titleField}`)?.focus();
   });
 
-  const settle = useCallback((saved: DataRecord, added: boolean): void => {
-    setRows((r) => (added ? [...r, saved] : replaceSavedRecord(r, saved.id, saved)));
-  }, []);
-
   const refuse = useCallback((errors: readonly DocumentError[]): void => {
-    announce(errors.map((e) => e.message).join(" ") || "The write was refused.");
+    announce(errors.map((e) => (e.code === "conflict" ? `${e.message} ${e.hint ?? ""}`.trim() : e.message)).join(" ") || "The write was refused.");
     // The row on screen is out of date: load what the server has, so the next try can succeed.
     if (errors.some((e) => e.code === "forbidden" || e.code === "conflict" || e.code === "not-found")) setReloads((n) => n + 1);
   }, [announce]);
@@ -152,7 +165,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       // item 3): the row is not opened, and the cursor returns to the emptied
       // add box so the next step is typed without the mouse.
       refocusAdd.current = true;
-      settle(result.record, true);
+      setRows((r) => (r.some((x) => x.id === result.record.id) ? r : [...r, result.record]));
       setDraft({});
       setDraftErrors([]);
       announce(`Added ${titleOf(result.record)}.`);
@@ -163,41 +176,76 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   }
 
   async function saveRow(row: DataRecord): Promise<void> {
-    if (!child || busy || editing === null || editing.id !== row.id) return;
+    if (!child || busy || editing === null || editing.record.id !== row.id || writes.busy(child.id, row.id)) return;
     setBusy(true);
-    const result = await submitEdit(child, row, editing.values, adapter);
+    // Against the record the edit holds, not the row as read since: a newer title has not been shown.
+    const flight = writes.start(child.id, editing.record);
+    const result = await submitEdit(child, editing.record, editing.values, adapter);
     setBusy(false);
     if (result.ok) {
+      flight.answered(result.record);
       setEditing(null);
-      settle(result.record, false);
       announce(`Saved ${titleOf(result.record)}.`);
     } else {
-      setEditing({ ...editing, errors: result.errors });
+      flight.failed();
+      setEditing({ ...editing, errors: result.errors, conflict: result.errors.some((e) => e.code === "conflict") });
       refuse(result.errors);
     }
   }
 
-  async function toggleDone(row: DataRecord): Promise<void> {
-    if (!child || !doneField || busy) return;
+  /** After a refused save: continue the row's edit from the server's record. What was typed stays. */
+  async function loadLatest(): Promise<void> {
+    if (!child || busy || editing === null) return;
+    const held = editing.record;
     setBusy(true);
+    let latest: DataRecord | null;
+    try {
+      latest = await adapter.findOne(child.id, held.id);
+    } catch (error) {
+      refuse(adapterFailure(error));
+      return;
+    } finally {
+      setBusy(false);
+    }
+    if (latest === null) {
+      setEditing(null);
+      announce("This row no longer exists.");
+      setReloads((n) => n + 1);
+      return;
+    }
+    const record = latest;
+    const changed = held.values[sub.titleField] !== record.values[sub.titleField];
+    setEditing((e) => (e === null ? e : { record, values: e.values, errors: [] }));
+    setRows((r) => r.map((x) => (x.id === record.id ? record : x)));
+    announce(`Loaded the latest version. What you typed is kept.${changed ? ` ${titleField?.label ?? "Title"} is now: ${titleOf(record)}. Saving replaces it with what you typed.` : ""}`);
+    focusRow.current = record.id;
+  }
+
+  async function toggleDone(row: DataRecord): Promise<void> {
+    if (!child || !doneField || busy || writes.busy(child.id, row.id)) return;
+    setBusy(true);
+    const flight = writes.start(child.id, row);
     const result = await submitEdit(child, row, { [doneField.id]: row.values[doneField.id] !== true }, adapter);
     setBusy(false);
     if (result.ok) {
-      settle(result.record, false);
+      flight.answered(result.record);
       announce(`${titleOf(result.record)}: ${result.record.values[doneField.id] === true ? "done" : "not done"}.`);
     } else {
+      flight.failed();
       refuse(result.errors);
     }
   }
 
   async function removeRow(row: DataRecord): Promise<void> {
-    if (!child || busy) return;
+    if (!child || busy || writes.busy(child.id, row.id)) return;
     setBusy(true);
+    const flight = writes.start(child.id, row);
     try {
       await adapter.delete(child.id, row.id, { entityRevision: child.revision, baseVersion: row.version });
-      setRows((r) => r.filter((x) => x.id !== row.id));
+      flight.answered(null);
       announce(`Removed ${titleOf(row)}.`);
     } catch (error) {
+      flight.failed();
       refuse(adapterFailure(error));
     } finally {
       setBusy(false);
@@ -212,7 +260,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   if (!parent) return <p data-yadad-sub-records={sub.entity}>Save the {entity.id} first, then add its rows.</p>;
 
   const cells = (row: DataRecord): readonly ReactNode[] => {
-    const inEdit = editing !== null && editing.id === row.id;
+    const inEdit = editing !== null && editing.record.id === row.id;
     const editable = canEditField(row, sub.titleField);
     const inputId = `${uid}-${row.id}-${sub.titleField}`;
     const errorId = `${inputId}-errors`;
@@ -222,17 +270,18 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     const title = titleField === undefined ? null : inEdit && titleField
       ? renderInput(registry, titleField, sub.titleField in editing.values ? editing.values[sub.titleField] : row.values[sub.titleField], common, (v) => setEditing({ ...editing, values: { ...editing.values, [sub.titleField]: v ?? null }, errors: [] }), references)
       : editable
-        ? <button type="button" data-yadad-sub-record-edit={row.id} onClick={() => { focusRow.current = row.id; setEditing({ id: row.id, values: {}, errors: [] }); }}>{titleOf(row)}</button>
+        ? <button type="button" data-yadad-sub-record-edit={row.id} onClick={() => { focusRow.current = row.id; setEditing({ record: row, values: {}, errors: [] }); }}>{titleOf(row)}</button>
         : <span>{titleOf(row)}</span>;
     const done = doneField === undefined ? null : renderInput(registry, doneField, row.values[doneField.id], { inputId: `${uid}-${row.id}-${doneField.id}`, invalid: false, labelledBy: `${uid}-col-done` }, () => void toggleDone(row), references);
     return [done, title, ...(titleErrors.length > 0 ? [<span key="err" role="alert" id={errorId}>{titleErrors.map((e) => e.message).join(" ")}</span>] : [])];
   };
 
   const actionsFor = (row: DataRecord): readonly RecordActionItem[] | undefined => {
-    const inEdit = editing !== null && editing.id === row.id;
+    const inEdit = editing !== null && editing.record.id === row.id;
     if (inEdit) {
       return [
         { id: "save", label: "Save", tone: "neutral", pending: busy, onPress: () => void saveRow(row) },
+        ...(editing.conflict === true ? [{ id: "latest", label: "Load the latest version", tone: "neutral" as const, pending: busy, onPress: () => void loadLatest() }] : []),
         { id: "cancel", label: "Cancel", tone: "neutral", pending: false, onPress: () => setEditing(null) },
       ];
     }

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
 import { checkViewSetup } from "./setup.js";
+import { rebaseHeld, useRecordWrites } from "./record-writes.js";
 import { renderDisplay, renderInput } from "./fields.js";
 import type { CommonInputProps, FieldFormatting } from "./fields.js";
 import { useReferences } from "./references.js";
@@ -203,6 +204,9 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   }, [seenRecord, flushPending]);
 
   const adapter = dataSources.get(view.dataSource);
+  // A write to the record being edited, made elsewhere on this data source, moves the form on to the version it
+  // answered (card 110o), never past a typed field that came back different.
+  const writes = useRecordWrites(adapter, (write) => setBase((b) => (b === undefined ? b : rebaseHeld(entity.id, b, write, state.values))));
   const refEntities = entities ?? documents?.entities;
   const shownRefs = view.sections.flatMap((s) => sectionItems(s).flatMap((i) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === i.field)));
   // The other side's values of clashing reference fields need their labels too.
@@ -242,7 +246,11 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     let result;
     if (base) {
       const edit = formEditPatch(entity, view, base, state.values, viewer);
+      const flight = writes.start(entity.id, base);
       result = await submitEdit(edit.entity, base, edit.patch, adapter);
+      // Other views of this data source take the saved record at once (card 110o).
+      if (result.ok) flight.answered(result.record);
+      else flight.failed();
     } else {
       const effective = applyFormRules(entity, view, state.values, viewer);
       result = await submitForm(effective.entity, effective.values, adapter);
@@ -280,7 +288,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     }
     setSaving(false);
     if (latest === null) {
-      setState((s) => ({ ...s, errors: [{ path: "", code: "not-found", message: "This record no longer exists.", hint: "Reload to refresh the list." }] }));
+      setState((s) => ({ ...s, errors: [{ path: "", code: "not-found", message: "This record no longer exists.", hint: "It may have been deleted. What you typed is still here." }] }));
       return;
     }
     const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

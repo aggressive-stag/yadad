@@ -20,7 +20,7 @@ import { useContentStable } from "./use-stable.js";
 import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
 import { ParamsGate, useParamScope } from "./params.js";
 import { sameContent } from "./use-stable.js";
-import { replaceSavedRecord } from "./saved-record.js";
+import { applyWrite, rebaseHeld, useRecordWrites } from "./record-writes.js";
 
 export interface TableRendererProps {
   readonly entity: EntityDocument;
@@ -167,12 +167,16 @@ interface Editing {
   readonly state: FormState;
   /** The params the edit was last seen listed under. */
   readonly at: ReadyParams;
+  /** The save was refused because the record changed: offer to load it. */
+  readonly conflict?: boolean | undefined;
+  /** The fields that came back different, once the latest record was loaded: all of them, the typed ones replaced by a save. */
+  readonly changed?: readonly string[] | undefined;
 }
 
 /** `for`: the params the rows were read for. Rows of other params are never shown. */
 type Rows =
   | { readonly status: "loading" }
-  | { readonly status: "loaded"; readonly for: ReadyParams; readonly items: readonly DataRecord[]; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice }
+  | { readonly status: "loaded"; readonly for: ReadyParams; readonly read: unknown; readonly items: readonly DataRecord[]; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice }
   | { readonly status: "failed"; readonly for: ReadyParams; readonly message: string };
 
 const LOADING: Rows = { status: "loading" };
@@ -573,7 +577,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const adapter = dataSources.get(view.dataSource);
   const pageSize = view.pageSize ?? DEFAULT_PAGE_SIZE;
   // Record actions (RFC 0007): buttons the component draws from TableRow.actions.
-  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), data: rows.status === "loaded" ? rows.items : undefined });
+  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), data: rows.status === "loaded" ? rows.read : undefined, shownFields: shownColumns.map((c) => c.field) });
   const zone = viewerZone(formatting);
   const nowMs = now?.getTime(); // a host may build a new Date on every render; the time is what counts
   // RFC 0009 item 5: the lit named filter joins the base before the quick filters do —
@@ -596,9 +600,23 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   // The query signature: sort, filter and page size. A change is a new question — the cursor stack is cleared (RFC 0007).
   const sig = JSON.stringify([sort, filter, pageSize]);
 
+  // Every write through this data source puts its answer on screen at once, and moves an open edit on to the
+  // version it answered (card 110o), never past a typed field that came back different.
+  const writes = useRecordWrites(adapter, (write) => {
+    if (write.entity !== entity.id) return;
+    setRows((r) => (r.status === "loaded" ? { ...r, items: applyWrite(r.items, write) } : r));
+    const rebased = (e: Editing): Editing => {
+      const record = rebaseHeld(entity.id, e.record, write, e.state.values);
+      return record === e.record ? e : { ...e, record };
+    };
+    setEditing((e) => (e === undefined ? e : rebased(e)));
+    setSetAside((m) => (m.size === 0 ? m : new Map([...m].map(([id, e]) => [id, rebased(e)]))));
+  });
+
   useEffect(() => {
     if (!adapter) return;
     let current = true;
+    const since = writes.mark(); // writes answered while this read is out are put into what it brings
     // Relative dates become fixed ones here, on every load, so adapters never see them and "today" stays today.
     const fixed = filter ? resolveRelativeDates(filter, nowMs !== undefined ? new Date(nowMs) : undefined) : undefined;
     // RFC 0007: the first request has no cursor and offset 0; a visited page goes by its saved cursor.
@@ -621,7 +639,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
           setPage(result.total === undefined ? page - 1 : Math.min(page - 1, Math.max(0, Math.ceil(result.total / pageSize) - 1)));
           return;
         }
-        setRows({ status: "loaded", for: ready, items: result.items, ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
+        setRows({ status: "loaded", for: ready, read: result, items: writes.apply(entity.id, since, result.items), ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
         // The response decides: total keeps offset paging; next with no total switches to cursors (RFC 0007).
         setPaging((prev) => {
           const base = prev.sig === sig ? prev : { sig, cursors: [undefined] as (string | undefined)[], mode: "offset" as "offset" | "cursor" };
@@ -692,6 +710,19 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     return () => clearTimeout(timer);
   }, [store, debounceMs, view.id, entity.revision, editing]);
 
+  // Save and Load are disabled while they run, which drops focus: a conflict puts it on the way forward,
+  // and the loaded record puts it back into the edit.
+  const conflicted = editing?.conflict === true;
+  const changedFields = editing?.changed;
+  useEffect(() => {
+    if (conflicted) rootRef.current?.querySelector<HTMLElement>("[data-yadad-row-latest] button")?.focus();
+  }, [conflicted]);
+  useEffect(() => {
+    if (changedFields === undefined || editing === undefined) return;
+    const first = shownColumns.find((c) => columnEditable(c, viewer) && entity.fields.find((f) => f.id === c.field)?.readOnly !== true);
+    if (first) document.getElementById(`${tableId}-${editing.record.id}-${first.field}`)?.focus();
+  }, [changedFields]);
+
   const refs = [
     ...view.columns.map((c, i) => ({ field: c.field, path: ["columns", i, "field"] })),
     ...(view.sort ?? []).map((s, i) => ({ field: s.field, path: ["sort", i, "field"] })),
@@ -754,30 +785,53 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   };
 
   async function saveEdit(): Promise<void> {
-    if (!adapter || !editing || saving) return;
+    if (!adapter || !editing || saving || writes.busy(entity.id, editing.record.id)) return;
     setSaving(true);
+    const flight = writes.start(entity.id, editing.record);
     const result = await submitEdit(entity, editing.record, editing.state.values, adapter);
     setSaving(false);
+    if (result.ok) flight.answered(result.record);
+    else flight.failed();
     if (result.ok) {
-      // Show the saved record right away, then refresh (the sort order may change).
-      const saved = result.record;
+      // The saved record is on screen already (the write's answer); refresh, as the sort order may change.
       const movedId = editing.record.id;
       typed.current = false;
       store?.clear(view.id, movedId);
       setRestored(undefined);
-      setRows((r) => (r.status === "loaded" ? { ...r, items: replaceSavedRecord(r.items, movedId, saved) } : r));
       setEditing(undefined);
       setReloads((n) => n + 1);
       onChanged?.(); // neighbours (a dashboard's counts and stats) refresh too
     } else {
       // A refused save keeps the draft: the text is still there to fix and retry.
-      setEditing({ ...editing, state: { ...editing.state, errors: result.errors } });
+      setEditing({ ...editing, conflict: result.errors.some((e) => e.code === "conflict"), changed: undefined, state: { ...editing.state, errors: result.errors } });
       // The row on screen is not what the server has: its permissions, its version or the record itself
       // changed. Reload, so the next Edit starts from the current one instead of conflicting for ever.
       if (result.errors.some((e) => e.code === "forbidden" || e.code === "conflict" || e.code === "not-found")) setReloads((n) => n + 1);
     }
   }
 
+  /** After a refused save: continue the edit from the server's record. What was typed stays; nothing is written. */
+  async function loadLatest(): Promise<void> {
+    if (!adapter || !editing || saving) return;
+    const held = editing;
+    setSaving(true);
+    let latest: DataRecord | null;
+    try {
+      latest = await adapter.findOne(entity.id, held.record.id);
+    } catch (error) {
+      setSaving(false);
+      setEditing((e) => (e === undefined ? e : { ...e, state: { ...e.state, errors: [{ path: "", code: "invalid-value", message: error instanceof Error ? error.message : "Could not load the latest version.", hint: "Try again." }] } }));
+      return;
+    }
+    setSaving(false);
+    if (latest === null) {
+      setEditing((e) => (e === undefined ? e : { ...e, conflict: false, state: { ...e.state, errors: [{ path: "", code: "not-found", message: "This record no longer exists.", hint: "Cancel to close the edit." }] } }));
+      return;
+    }
+    const record = latest;
+    const changed = entity.fields.filter((f) => shownColumns.some((c) => c.field === f.id) && JSON.stringify(held.record.values[f.id] ?? null) !== JSON.stringify(record.values[f.id] ?? null)).map((f) => f.id);
+    setEditing((e) => (e === undefined || e.record.id !== record.id ? e : { ...e, record, conflict: false, changed, state: { ...e.state, errors: [] } }));
+  }
   /** Open a row's in-place edit, restoring its unsaved draft when one is stored. */
   const openEdit = (record: DataRecord): void => {
     typed.current = false;
@@ -914,7 +968,12 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const renderActions = (record: DataRecord): ReactNode =>
     isEditing(record) ? (
       <>
-        <Button label="Save" type="button" variant="primary" disabled={saving} onPress={() => void saveEdit()} />
+        <Button label="Save" type="button" variant="primary" disabled={saving || writes.busy(entity.id, record.id)} onPress={() => void saveEdit()} />
+        {editing?.conflict === true && (
+          <span data-yadad-row-latest={record.id}>
+            <Button label="Load the latest version" type="button" variant="secondary" disabled={saving} onPress={() => void loadLatest()} />
+          </span>
+        )}
         <Button label="Cancel" type="button" variant="secondary" disabled={saving} onPress={cancelEdit} />
       </>
     ) : (
@@ -922,7 +981,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         {columns.some((c) => c.editable && canEditField(record, c.field.id)) && <Button label="Edit" type="button" variant="secondary" disabled={saving} onPress={() => openEdit(record)} />}
         {editForm !== undefined && editFormOffered(view, record, viewer) && (
           <span data-yadad-row-edit={record.id}>
-            <Button label={recordName(record) ? `Edit ${recordName(record)}` : `Edit ${entity.id}`} type="button" variant="secondary" disabled={saving} onPress={() => openForm(record)} />
+            <Button label={recordName(record) ? `Edit ${recordName(record)}` : `Edit ${entity.id}`} type="button" variant="secondary" disabled={saving || writes.busy(entity.id, record.id)} onPress={() => openForm(record)} />
           </span>
         )}
         {rowAction && (
@@ -1138,6 +1197,18 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       {recordActions.announcement !== undefined && <div role="status">{recordActions.announcement.text}</div>}
       {recordActions.dialog}
       {editErrors.length > 0 && <ErrorSummary id={editErrorsId} errors={editErrors} />}
+      {editing?.changed !== undefined && (
+        <div role="status" data-yadad-table-loaded-latest="">
+          <p>Loaded the latest version. What you typed is kept.</p>
+          {columns.filter((c) => editing.changed?.includes(c.field.id)).map(({ field }) => (
+            <p key={field.id} data-yadad-table-changed={field.id}>
+              {`${field.label} is now: `}
+              {renderDisplay(registry, field, editing.record.values[field.id], references, formatting)}
+              {field.id in editing.state.values ? ". Saving replaces it with what you typed." : ""}
+            </p>
+          ))}
+        </div>
+      )}
       {cursorMode ? (
         pager(`${view.title ?? entity.id} pages`, page > 0, rows.status === "loaded" && rows.next != null, undefined)
       ) : (

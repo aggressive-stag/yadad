@@ -96,7 +96,7 @@ describe("record actions on tables (RFC 0007)", () => {
     press("publish");
     await waitFor(() => expect(summary()?.textContent).toContain("only drafts may publish"));
     expect(summary()?.textContent).toContain("unpublish it first"); // the server's own hint
-    expect(summary()?.textContent).not.toContain("Reload and try again.");
+    expect(summary()?.textContent).not.toContain("Try again.");
     expect(summary()?.querySelector("[data-path='/tag']")).toBeTruthy(); // the field the server located
     expect(tagOf(1)).toBe("draft"); // the record was untouched
   });
@@ -107,7 +107,7 @@ describe("record actions on tables (RFC 0007)", () => {
     await waitFor(() => expect(document.querySelector("[data-testid='action-publish']")).not.toBeNull());
     press("publish");
     await waitFor(() => expect(summary()?.textContent).toContain("The server fell over."));
-    expect(summary()?.textContent).toContain("Reload and try again.");
+    expect(summary()?.textContent).toContain("Try again.");
   });
 
   test("a 403 shows the ErrorSummary and reloads", async () => {
@@ -126,7 +126,7 @@ describe("record actions on tables (RFC 0007)", () => {
     await waitFor(() => expect(document.querySelector("[data-testid='action-publish']")).not.toBeNull());
     press("publish");
     await waitFor(() => expect(summary()?.textContent).toContain("changed since you loaded it"));
-    expect(summary()?.textContent).toContain("Reload to see the latest version");
+    expect(summary()?.textContent).toContain("Check the record, then try again.");
   });
 
   test("an adapter without act: an ErrorSummary instead of the table", async () => {
@@ -313,15 +313,17 @@ describe("the action dialog (RFC 0007)", () => {
     await waitFor(() => expect(document.querySelector("[data-testid='action-archive']")).not.toBeNull());
   });
 
-  test("a 409 from Confirm closes like a 403", async () => {
+  test("a 409 from Confirm keeps the dialog and what was typed", async () => {
     const db = await seeded({ actions: { "doc.archive": () => { throw new RecordConflictError("It changed while you were deciding.", null); } } });
     show(db);
     await waitFor(() => expect(document.querySelector("[data-testid='action-archive']")).not.toBeNull());
     press("archive");
     typeReason("done");
     fireEvent.click(button("Reject"));
-    await waitFor(() => expect(summary()?.textContent).toContain("It changed while you were deciding."));
-    expect(dialog()).toBeNull();
+    await waitFor(() => expect(dialog()?.textContent).toContain("It changed while you were deciding."));
+    expect(dialog()?.textContent).toContain("This record no longer exists. Cancel to go back."); // no current record
+    expect(reasonInput().value).toBe("done");
+    expect(summary()).toBeNull(); // the message belongs to the dialog
   });
 
   test("any other failure keeps the dialog open with the message so the viewer can retry", async () => {
