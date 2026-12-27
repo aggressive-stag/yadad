@@ -345,6 +345,17 @@ const [list, setList] = useState<string>();
 
 When `list` changes the table goes back to page 1. A row edit that was still open is kept and comes back when its record is listed again, so switching lists never loses typed text.
 
+## Interlude: "since Monday", and words for an empty table
+
+A filter can follow the calendar. `{ "startOf": "week" }` is this Monday in the viewer's zone, on a `date` or `datetime` field, and it moves on by itself at midnight. `emptyText` says what an empty result means:
+
+```jsonc
+"filter": { "op": "gte", "field": "completed_at", "value": { "startOf": "week" } },
+"emptyText": "Nothing finished since Monday."
+```
+
+See [conditions](reference.md#conditions).
+
 ## Interlude: a row that opens another screen
 
 A `rowAction` with `{ "field", "param" }` bindings can open **any** view: a form, a dashboard, a calendar. The target declares params, and the row fills them:

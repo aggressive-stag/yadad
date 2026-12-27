@@ -96,9 +96,23 @@ A **condition** is a small JSON tree that decides whether something is shown, re
 - Compare a field with a value: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in` (a list under `values`), `contains` (text, or any element of a tags field).
 - Check for a value: `empty`, `notEmpty`.
 - Combine: `and` and `or` (a list under `conditions`), `not` (one `condition`).
-- Look at the viewer: `viewerIn` (the viewer's value of a fact is one of `values`) and `fieldEqFact` (the record's value of a field equals the viewer's value of a fact).
+- Look at the viewer: `viewerIn` (the viewer's value of a fact is one of `values`) and `fieldEqFact` (the record's value of a field equals the viewer's value of a fact). `fieldEqFact` is not legal in a filter: a filter goes to the server, which scopes records itself.
 
 Date values can be relative: `{ "daysFromToday": -7 }`. The runtime resolves them to a day before any query is sent. A condition that is sent to the server as a filter cannot read the viewer. Conditions that decide what a viewer sees (columns, tabs, widgets, actions) can only read the viewer. Form fields can read both. The examples are in the form, table and dashboard below.
+
+A value can also be **the start of a calendar period**, on a `date` or a `datetime` field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`:
+
+```jsonc
+{ "op": "gte", "field": "completed_at", "value": { "startOf": "week" } }           // since Monday
+{ "op": "gte", "field": "date", "value": { "startOf": "month", "offset": -1 } }    // since the first of last month
+```
+
+- `startOf` is `day`, `week`, `month` or `year`; weeks start on Monday. `offset` counts those units from the current one: 0 (the default) is this one, -1 the one before. It may reach about 100 years either way.
+- On a `date` field it is that day. On a `datetime` field it is the first instant of that day in the viewer's zone: `formatting.timeZone` when the host gives one, else the environment's. Where the clocks jump over midnight the day starts when they land; where midnight comes twice it starts at the first. So "this week" is `gte`, "before this week" is `lt`, and `lte` on a `date` field includes the Monday itself.
+- Like relative dates it is resolved before any query, so no adapter or server ever sees it. It is refused anywhere nothing would resolve it: in `in` and `contains`, on other field types, and in a param or quick filter default.
+- `{ "daysFromToday" }` and relative defaults count days in the environment's zone, not `formatting.timeZone`. A host that sets a different zone sees the two differ around midnight.
+
+**Rollover.** Relative values (`daysFromToday`, `hoursFromNow`, `startOf`) are resolved again at the viewer's next midnight and when a hidden page is shown again. A view reads again only if a value changed; a row edit still open is kept. A host that passes `now` owns the clock: pass a new one to move on.
 
 ## Params
 
@@ -165,7 +179,7 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 ```
 
 - **Batch composer.** `"repeat": "batch"` shows the field set several times and creates all the records in one write that either saves them all or none. It only creates, so it cannot be an `editForm`.
-- **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record). The add box is an input and a button; after an add the cursor returns to the emptied box and the new step is not opened for editing, so several steps can be typed with the keyboard alone.
+- **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record). The add box is an input and a button; after an add the cursor returns to the emptied box and the new step is not opened for editing, so several steps can be typed with the keyboard alone. A checklist always has its add box; there is no key that removes it, and Remove is hidden only when the server's `can` withholds the title field.
 
 ```json
 {
@@ -183,16 +197,19 @@ A **table** lists the records of one entity as rows. Columns can be `editable` (
 
 Table keys:
 
-- `sort` is the initial sort, `sortable: false` turns sorting off for a list the server serves in one order, `pageSize` is rows per page (1 to 1000).
+- `sort` is the initial sort, `sortable: false` turns sorting off for a list the server serves in one order, `pageSize` is rows per page (1 to 1000; above 500 the validator warns, because a records-protocol server answers at most 500 in one read).
 - `filter` is a condition every row must match. It cannot read the viewer.
+- `emptyText` (1 to 200 characters) is what the table says when it has no records for its own filter, instead of "No records yet.", for example `"Nothing logged on this day."`. When the viewer's filters, a saved filter, a drill or an optional param narrow the table it still says "No records match the filters."; loading, a failed load and a missing param keep their own words.
 - `filters` are named saved filters: each is `{ id, name, condition }`, shown as chips. Which one is selected is the host's business.
 - `quickFilters` give the viewer controls over fields; each may carry a `default`, a `label` and a `placeholder`.
-- `addForm` names a form over the same entity; the table then offers an add button that opens it. The form gets the table's viewer and draft store, so its `visibleWhen` and `requiredWhen` follow the signed-in viewer. A field the entity requires but the form hides from this viewer blocks the save with a message naming the field.
+- `addForm` names a form over the same entity; the table then offers an add button that opens it. The button is offered at the top level only: a table opened in place by a row action has none. The form gets the table's viewer and draft store, so its `visibleWhen` and `requiredWhen` follow the signed-in viewer. A field the entity requires but the form hides from this viewer blocks the save with a message naming the field.
 - `editForm` names a form over the same entity that is not a batch composer; each row then gets an Edit button that opens that record in the form, in place of the table. A save sends only the fields the viewer changed, with the loaded version as `baseVersion`, and a record changed elsewhere shows a conflict message in the form, with a "Load the latest version" button: it takes the newer record as the form's base, keeps what was typed, names a field both sides changed, and writes nothing until the person presses Save. Fields the form does not show are left as they are. It can be the same form as `addForm`, and sits beside `rowAction` and editable columns.
 - `editVisibleWhen` (optional, needs `editForm`) is a condition over the row's values and the viewer, written like a form item's `visibleWhen`: only rows it holds for get the Edit button, for example `{ "op": "not", "condition": { "op": "in", "field": "status", "values": ["closed"] } }`. It only narrows: a row with `can.update: false` has no button either way.
 - `rowAction` says what a press on a row opens: see [Row actions](#row-actions).
 - `recordActions` lists the entity's actions this view offers on each row. A press runs, or asks first. An action the record or viewer withholds is not rendered.
 - A column's `compare` shows what changed in a text cell, against the previous or next row, or against another text field of the same record.
+- A table has no delete of its own. Removing a record is a record action the server performs.
+- **Conflicts.** A write is sent with the version it was made from. When the record has changed since, nothing is written and the view says so where the write was made: an inline edit and a checklist row keep their input and offer "Load the latest version", as the edit form does; an action dialog stays open with the same offer; a pressed action or a moved entry or card shows the server's message and reads the records again.
 
 ```json
 {
@@ -301,6 +318,14 @@ The widgets:
 ```
 
 The board, form and batch form examples above can be embedded the same way. Views are separate documents, so a dashboard never repeats them; it points at them by id.
+
+## When the server cannot be reached
+
+A request that gets no answer (offline, a name that does not resolve, a lost connection, a timeout) is a `NetworkError`, an `AdapterError` with the code `network`: "Can't reach the server. Check your connection and try again." A server's answer, an error status included, never is one. A cancelled request (`AbortError`) is passed on as it is.
+
+- A failed read says so and offers to try again.
+- A failed write keeps what was typed, where it was typed. It may have been saved all the same, because only the answer was lost, so the view says that and does not claim it failed. Saving an edit again is safe (a saved one answers with a conflict); a second create or action is not, so look first.
+- The adapter sets no timeout of its own. A host that wants one passes a `fetch` with `AbortSignal.timeout`, which rejects with `TimeoutError`.
 
 ## Limits, and what the viewer sees past them
 
