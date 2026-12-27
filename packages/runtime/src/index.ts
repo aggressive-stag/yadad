@@ -25,3 +25,4 @@ export * from "./params.js";
 export * from "./parse-params.js";
 export { periodStart } from "./periods.js";
 export { dayIn, nextDayStart } from "./periods.js";
+export * from "./starting.js";

@@ -879,6 +879,9 @@ export function rowOpenParams(bind: readonly RowParamBinding[], row: RecordValue
 export function runQuery(records: readonly DataRecord[], query: Query, paging?: "cursor", now?: Date): Page<DataRecord>;
 
 // @public
+export function sameFieldValue(field: Field, a: FieldValue | undefined, b: FieldValue | undefined, timeZone?: string): boolean;
+
+// @public
 export interface SeriesGroup {
     readonly key: string;
     readonly value: number | undefined;
@@ -932,6 +935,9 @@ export function serverValidationIssues(error: unknown): readonly DocumentError[]
 export function setFieldValue(state: FormState, fieldId: string, value: FieldValue | undefined): FormState;
 
 // @public
+export function setTypedValue(state: FormState, field: Field, value: FieldValue | undefined, was: FieldValue | undefined, timeZone?: string): FormState;
+
+// @public
 export function shiftAnchor(anchor: string, mode: CalendarMode, direction: -1 | 1): string;
 
 // @public
@@ -948,6 +954,20 @@ export interface SkippedState {
 
 // @public
 export function sortRecords(records: readonly DataRecord[], sort: readonly SortSpec[]): DataRecord[];
+
+// @public
+export interface StartingContext {
+    readonly now?: Date | undefined;
+    readonly timeZone?: string | undefined;
+    // (undocumented)
+    readonly viewer?: ResolvedViewer | undefined;
+}
+
+// @public
+export function startingDraftId(view: FormView, starting: RecordValues, followsClock?: ReadonlySet<string>): string | undefined;
+
+// @public
+export function startingValues(entity: EntityDocument, view: FormView, params: ReadyParams, context?: StartingContext): RecordValues;
 
 // @public
 export interface StateAxis {
@@ -1119,6 +1139,9 @@ export function weekdayLabels(weekStartsOn: number, locale?: string, days?: numb
     short: string;
     long: string;
 }[];
+
+// @public
+export function withoutUnchanged(entity: EntityDocument, typed: RecordValues, was: RecordValues, timeZone?: string): RecordValues;
 
 // (No @packageDocumentation comment for this package)
 
