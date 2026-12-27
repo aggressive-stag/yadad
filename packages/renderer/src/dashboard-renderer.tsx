@@ -3,6 +3,7 @@ import type {
   CountWidget,
   DashboardView,
   DataAdapter,
+  DataRecord,
   DocumentError,
   EntityDocument,
   GridItem,
@@ -88,6 +89,17 @@ export interface DashboardRendererProps {
   readonly drills?: Readonly<Record<string, readonly DrillStep[]>>;
   /** Called with the grid item id and that widget's whole new drill. */
   readonly onDrillChange?: (itemId: string, drill: readonly DrillStep[]) => void;
+  /**
+   * An embedded form saved a record (RFC 0013 item 11). `itemId` is the grid
+   * item. A batch composer calls it once per record. A reload never calls it.
+   * It runs before `onChanged` for the same save.
+   */
+  readonly onSaved?: (itemId: string, record: DataRecord) => void;
+  /**
+   * An embedded view wrote something: a form save, an in-place edit, a record
+   * action, a move on a board (RFC 0013 item 11). A reload never calls it.
+   */
+  readonly onChanged?: (itemId: string) => void;
 }
 
 const DEFAULT_COLUMNS = 12;
@@ -119,7 +131,7 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number | undefined] {
  * full-width column in reading order. Saving a form anywhere on the
  * dashboard reloads its tables, counts and stats.
  */
-export function DashboardRenderer({ dashboard: dashboardProp, documents: documentsProp, registry, dataSources: dataSourcesProp, stackBelow = DEFAULT_STACK_BELOW, drafts, viewer: viewerProp, formatting, now, initialTab, tab: tabProp, onTabChange, drills: drillsProp, onDrillChange }: DashboardRendererProps): ReactNode {
+export function DashboardRenderer({ dashboard: dashboardProp, documents: documentsProp, registry, dataSources: dataSourcesProp, stackBelow = DEFAULT_STACK_BELOW, drafts, viewer: viewerProp, formatting, now, initialTab, tab: tabProp, onTabChange, drills: drillsProp, onDrillChange, onSaved, onChanged }: DashboardRendererProps): ReactNode {
   const dashboard = useContentStable(dashboardProp);
   const documents = useContentStable(documentsProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -146,6 +158,11 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
   // and a write inside a table/board/calendar (onChanged) both go through it.
   // A reload never calls onChanged back, so this cannot loop.
   const bump = (): void => setReloadKey((k) => k + 1);
+  // The host hears of a write after the dashboard has reloaded its own widgets' keys.
+  const changed = (itemId: string): void => {
+    bump();
+    onChanged?.(itemId);
+  };
   const { Tabs, Panel, ErrorSummary } = registry.layout;
 
   const setupErrors = [...checkDashboard(dashboard, documents, dataSources), ...(viewerError ? [viewerError] : [])];
@@ -174,17 +191,17 @@ export function DashboardRenderer({ dashboard: dashboardProp, documents: documen
       ) : null;
     }
     if (view.kind === "form") {
-      return <FormRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={() => setReloadKey((k) => k + 1)} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
+      return <FormRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
     }
     if (view.kind === "table") {
-      return <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} onChanged={bump} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
+      return <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
     }
     if (view.kind === "calendar") {
-      return <CalendarRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={bump} {...(drafts !== undefined ? { drafts } : {})} />;
+      return <CalendarRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     if (view.kind === "board") {
       // The group-by choice is uncontrolled inside a cell (RFC 0005).
-      return <BoardRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={bump} {...(drafts !== undefined ? { drafts } : {})} />;
+      return <BoardRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     return null;
   };

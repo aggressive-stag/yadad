@@ -217,6 +217,7 @@ A table's `rowAction` opens its target in the same container. By default the ren
 - `DashboardRenderer` keys it by grid item id: `drills={{ [itemId]: drill }}` and `onDrillChange(itemId, drill)`. Every table widget with an entry is controlled; a widget with no entry keeps its private stack, unless `onDrillChange` is set, in which case it starts at the top level and reports under its own id. Entries for widgets on other tabs are kept as they are.
 - A controlled Back returns focus to the row (its Open button) the level was opened from, found by its bound values; if that row is not on screen, to the table's heading.
 - `DashboardRenderer` also takes a controlled-optional `tab` / `onTabChange(tab)` for the selected tab, so it can live in a URL beside the drills. Unset, the renderer keeps its own selection, seeded by `initialTab`. A supplied `tab` the viewer cannot see falls back to the first visible tab, and the fallback is reported through `onTabChange`. Restoring `drills` never changes the tab; the host owns both.
+- `DashboardRenderer` tells the host about writes: `onSaved(itemId, record)` when an embedded form saved (a batch composer calls it once per record) and `onChanged(itemId)` when any embedded view wrote something (a form save, an in-place edit, a record action, a board move). A form save calls both, `onSaved` first. Loading and reloading call neither.
 
 ## How it fits
 

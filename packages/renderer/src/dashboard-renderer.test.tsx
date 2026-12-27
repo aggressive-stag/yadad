@@ -208,6 +208,45 @@ describe("DashboardRenderer", () => {
     expect(document.querySelector<HTMLElement>('[data-yadad-grid="history"]')!.style.gridTemplateColumns).toBe("repeat(4, minmax(0, 1fr))");
   });
 
+  test("onSaved and onChanged tell the host what an embedded view wrote (RFC 0013 item 11)", async () => {
+    const db = createMemoryAdapter();
+    const calls: string[] = [];
+    const onSaved = vi.fn((id: string, record: { values: Record<string, unknown> }) => calls.push(`saved:${id}:${String(record.values.exercise)}`));
+    const onChanged = vi.fn((id: string) => calls.push(`changed:${id}`));
+    render(
+      <DashboardRenderer
+        dashboard={dashboard}
+        documents={{ entities: new Map([["set", entity]]), views: new Map([form, table].map((v) => [v.id, v])) }}
+        registry={mockRegistry}
+        dataSources={new Map([["default", db]])}
+        onSaved={onSaved}
+        onChanged={onChanged}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("count").textContent).toContain("0"));
+    expect(calls).toEqual([]); // loading is not a change
+    fireEvent.change(screen.getByLabelText(/^Exercise/), { target: { value: "Squat" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("count").textContent).toContain("1"));
+    expect(calls).toEqual(["saved:form:Squat", "changed:form"]); // onSaved first, once each; the reload calls neither
+  });
+
+  test("onChanged names the item whose table wrote something", async () => {
+    const db = createMemoryAdapter();
+    await db.create("set", { exercise: "Squat", warmup: false }, { entityRevision: 1 });
+    const dash: DashboardView = { kind: "dashboard", specVersion: 0, id: "d", revision: 1, tabs: [{ id: "t", title: "T", items: [{ id: "grid", x: 0, y: 0, w: 12, h: 4, widget: "view", view: "sets_edit" }] }] };
+    const onChanged = vi.fn();
+    const onSaved = vi.fn();
+    render(<DashboardRenderer dashboard={dash} documents={{ entities: new Map([["set", entity]]), views: new Map([[editableTable.id, editableTable]]) }} registry={mockRegistry} dataSources={new Map([["default", db]])} onChanged={onChanged} onSaved={onSaved} />);
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
+    const row = () => screen.getAllByRole("row")[1]!;
+    fireEvent.click(within(row()).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(row()).getByRole("checkbox", { name: "Warm-up" }));
+    fireEvent.click(within(row()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith("grid"));
+    expect(onSaved).not.toHaveBeenCalled(); // a table write is not a form save
+  });
+
   test("an in-place table edit refreshes the count widget beside it", async () => {
     // The form path already bumped the dashboard's reloadKey; a write made
     // inside a widget (here: an in-place edit) must bump it the same way,
