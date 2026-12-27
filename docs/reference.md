@@ -323,7 +323,7 @@ A server may send less than it is asked for. The records protocol's own default 
 
 `@yadad/testing/protocol` checks that a server speaks the [records protocol](records-protocol.md), over HTTP. It is for a backend's own CI. It imports `@yadad/core`, `@yadad/runtime` and Vitest, and nothing that needs React or a DOM, so it runs on plain Node.
 
-**It writes and deletes records.** Point it at a test account, never at data you keep. It makes its own records, removes them when it finishes (also when a check throws), and deletes only what it made or what its own actions made (found by comparing record ids around each action). It refuses to start, with an error, when the account already holds records of the entity; set `allowExistingRecords: true` to run anyway on an otherwise idle account that holds fewer than 400 of them. The credential is sent to `baseUrl` only, as the header you name. It is never printed, never part of a result, and removed from any message that would hold it.
+**It writes and deletes records** (unless `offers.create` is `false`). Point it at a test account, never at data you keep. It makes its own records, removes them when it finishes (also when a check throws), and deletes only what it made or what its own actions made (found by comparing record ids around each action). It refuses to start, with an error, when the account already holds records of the entity; set `allowExistingRecords: true` to run anyway on an otherwise idle account that holds fewer than 400 of them. The credential is sent to `baseUrl` only, as the header you name. It is never printed, never part of a result, and removed from any message that would hold it.
 
 ```ts
 import { describeConformance } from "@yadad/testing/protocol";
@@ -352,14 +352,44 @@ describeConformance({
 | `entity` | The entity document under test. The suite writes only fields it declares, and takes values that `validateRecord` accepts |
 | `credential` | `{ header, value }`, or a function that returns it, for a fresh account. Leave it out for a backend without sign-in: the check that an unsigned request is a `401` is then skipped |
 | `parent` | `{ entity, field, values, entityRevision? }`: a record of another entity that the entity needs. Made first, removed last |
-| `offers` | `{ cursor, batch, total }`. Defaults: pages by offset, offers `_batch`, counts unless it pages by cursor. `batch: false` skips the `_batch` checks; `cursor: true` runs the cursor checks instead of the offset ones |
+| `offers` | `{ cursor, batch, total, create, delete }`. Defaults: pages by offset, offers `_batch`, counts unless it pages by cursor, takes creates and deletes. `batch: false` skips the `_batch` checks; `cursor: true` runs the cursor checks instead of the offset ones; see below for `create` and `delete` |
+| `unique` | Field ids whose value no two records may share. Each record the suite writes gets its own value (from `values` first: give at least 100 for a field with rules of its own), and a second record with a taken one must be refused |
+| `actions` | By action id, `{ input?, record?, release? }`. `input` (a value or a function) goes over the input values the suite makes up, for a real username or a date that fits. `record()` returns the id of a record the action applies to; the run that must succeed uses it, and `release(id)` removes it |
+| `noEmptyState` | By field id, `"refused"` or `{ default }`: what `null` does to an optional field that cannot be empty. Each gets its own check, and "null clears" uses another field |
+| `textOrder` | `"runtime"` (default) or `"bytes"`, for a database that orders text by the bytes of its UTF-8. The text order checks then expect that order, and fail a server that orders otherwise |
 | `refusals` | Functions that make a record the credential may read but not change (`update`, `delete`, and one per action id), for the `can` and `403` checks. The protocol has no way to ask for one, so the backend makes it its own way. `release(id)` removes it afterwards. Without them those checks are skipped |
 | `knownDeviations` | `{ check, reason }[]`. A listed check that fails is reported as a `deviation` and does not fail the run. A listed check that passes, or is skipped, **fails the run**, so the list cannot go stale. A name that is not a check is an error |
 | `today` | `{ zone }`, for a backend that accepts only dates near its own today. The seed then uses the days around today in that IANA zone, and the run waits (up to three minutes) when the zone's midnight is within 90 seconds, so a change of day cannot split it. Without it the seed uses fixed dates in 2031, and no check depends on a time zone; datetimes are always UTC instants |
 | `fields`, `values` | Which field plays each role (`text`, `number`, `boolean`, `select`, `date`, `datetime`, `tags`) when the first field of that type is the wrong one, and the values to try for a field whose rules the document cannot state |
 | `allowExistingRecords`, `timeoutMs` | See above; and the time for one request in milliseconds (30,000) |
 
-Every expected answer comes from the runtime itself: `evaluateCondition` for a filter and the memory adapter's sort for an order, over the records the suite created, so the suite and the memory adapter cannot disagree. The seed separates the cases a careless server confuses: empty, zero and `false`, upper and lower case, accents, numbers that sort differently as text (`9` and `10`), dates and instants a millisecond or a day either side of the cut, equal sort keys (paging must neither repeat nor skip a record), and tags that differ in case or are part of one another. Two checks follow the runtime's text collation, case and accents ignored and digit runs read as numbers (`sort: text order ignores case and accents`, `sort: text order reads digits as numbers`); a backend whose database orders text differently lists them. Text ordering operators (`gt` on text) are not checked, because every collation differs. A check that needs a field type the entity lacks, or a field that accepts too few distinct values, is skipped with that reason.
+A result's `detail` says what an option did to its check, also when it passed, and `formatConformance` prints it. An option the server contradicts fails a check.
+
+```ts
+runConformance({
+  ...connection,
+  entity: category,
+  offers: { delete: false },
+  unique: ["name"],
+});
+runConformance({
+  ...connection,
+  entity: list,
+  actions: {
+    share: { input: async () => ({ username: (await secondAccount()).name }) },
+    complete_missed: { record: () => makeOverdueRepeatingTask(), release: (id) => remove(id) },
+  },
+  noEmptyState: { colour: { default: "#888888" }, done: "refused" },
+  textOrder: "bytes",
+});
+runConformance({ ...connection, entity: totals, offers: { create: false } });   // computed: reads only
+```
+
+**`offers.delete: false`** is for records that are never deleted. A delete must be a `403` that leaves the record, also in `_batch`; every record must say `can.delete: false`; an action must not remove one. The delete checks that expect a `204` are skipped. **What the suite makes stays**, so use a new account for each run; the read, filter, sort and paging checks run first, over the seed alone.
+
+**`offers.create: false`** is for a computed entity or a single record. The suite seeds and writes nothing: it reads the records the account holds (at most 5,000; it refuses to start on none), builds each filter and sort from their values, and takes the runtime's answer over all of them. A check those values cannot decide (no record with an accent, no empty number) is skipped with that reason, so give it an account with varied data. Checks that would write are skipped. It sends one `POST` with a value no server can store, which must be a `403` or `405`. With `refusals`, it also sends the writes that the server must refuse, to the records you name. `parent`, `unique`, `noEmptyState`, `today`, `values` and `actions.record` are rejected, since nothing would use them.
+
+Every expected answer comes from the runtime itself: `evaluateCondition` for a filter and the memory adapter's sort for an order, over the records the suite created, so the suite and the memory adapter cannot disagree. The seed separates the cases a careless server confuses: empty, zero and `false`, upper and lower case, accents, numbers that sort differently as text (`9` and `10`), dates and instants a millisecond or a day either side of the cut, equal sort keys (paging must neither repeat nor skip a record), and tags that differ in case or are part of one another. Two checks follow the runtime's text collation, case and accents ignored and digit runs read as numbers (`sort: text order ignores case and accents`, `sort: text order reads digits as numbers`); a backend whose database orders text by bytes says so with `textOrder`, and one with another collation lists them. The check that a field left out keeps its value does not compare `readOnly` fields, which the server may derive. Text ordering operators (`gt` on text) are not checked, because every collation differs. A check that needs a field type the entity lacks, or a field that accepts too few distinct values, is skipped with that reason.
 
 ## See also
 
