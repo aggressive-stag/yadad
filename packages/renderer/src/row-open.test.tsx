@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { BoardView, CalendarView, DashboardView, DataAdapter, EntityDocument, FormView, ParamValues, TableView } from "@yadad/core";
 import { createMemoryAdapter } from "@yadad/runtime";
-import { mockRegistry, waitForSettled } from "@yadad/testing";
+import { mockRegistry, waitForRows, waitForSettled } from "@yadad/testing";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { BoardRenderer } from "./board-renderer.js";
 import { CalendarRenderer } from "./calendar-renderer.js";
@@ -69,6 +69,8 @@ async function seed() {
 }
 
 const settled = () => waitForSettled(document.body);
+// A table reports nothing busy while it reads, so `settled` alone does not wait for its rows: wait for them.
+const drawn = () => waitForRows(document.body);
 const press = async (element: HTMLElement) => {
   await act(async () => void fireEvent.click(element));
 };
@@ -79,7 +81,7 @@ describe("onOpen from a table", () => {
     const s = await seed();
     const onOpen = vi.fn<(t: OpenTarget) => void>();
     render(<TableRenderer {...common} entity={exercise} view={exercises} dataSources={s.sources} params={{ search: "x", other: "y" }} onOpen={onOpen} />);
-    await settled();
+    await drawn();
     const button = screen.getByRole("button", { name: "Log sets — Squat" });
     expect(button.textContent).toBe("Log sets");
     await press(button);
@@ -91,7 +93,7 @@ describe("onOpen from a table", () => {
     const s = await seed();
     const { label: _label, ...action } = exercises.rowAction!;
     render(<TableRenderer {...common} entity={exercise} view={{ ...exercises, rowAction: action }} dataSources={s.sources} onOpen={() => undefined} />);
-    await settled();
+    await drawn();
     expect(screen.getByRole("button", { name: `Open track — ${s.squat.id} (Squat)` })).toBeTruthy();
   });
 
@@ -99,10 +101,10 @@ describe("onOpen from a table", () => {
     const s = await seed();
     const element = () => <TableRenderer {...common} entity={exercise} view={exercises} dataSources={s.sources} onOpen={() => undefined} />;
     const { rerender } = render(element());
-    await settled();
+    await drawn();
     const before = s.reads();
     for (let i = 0; i < 5; i++) rerender(element());
-    await settled();
+    await drawn();
     expect(s.reads()).toBe(before);
   });
 
@@ -111,7 +113,7 @@ describe("onOpen from a table", () => {
     const [first, second] = [vi.fn(), vi.fn()];
     const element = (onOpen: () => void) => <TableRenderer {...common} entity={exercise} view={exercises} dataSources={s.sources} onOpen={onOpen} />;
     const { rerender } = render(element(first));
-    await settled();
+    await drawn();
     rerender(element(second));
     await press(screen.getByRole("button", { name: "Log sets — Bench" }));
     expect(first).not.toHaveBeenCalled();
@@ -123,7 +125,7 @@ describe("onOpen from a table", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const element = () => <TableRenderer {...common} entity={exercise} view={exercises} dataSources={s.sources} />;
     const { rerender } = render(element());
-    await settled();
+    await drawn();
     rerender(element());
     rerender(element());
     expect(screen.queryByRole("button", { name: /Log sets/ })).toBeNull();
@@ -135,7 +137,7 @@ describe("onOpen from a table", () => {
     const s = await seed();
     const view: TableView = { ...base, kind: "table", id: "t", entity: "set", columns: [{ field: "note" }], rowAction: { open: "track", label: "Log", bind: [{ field: "exercise", param: "exercise" }] } };
     render(<TableRenderer {...common} entity={set} view={view} dataSources={s.sources} onOpen={() => undefined} />);
-    await settled();
+    await drawn();
     expect(screen.getByRole("button", { name: "Log — first" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Log — orphan" })).toBeNull();
   });
@@ -147,7 +149,7 @@ describe("onOpen from a table", () => {
     await s.db.create("set", { date: "next week", note: "bad" }, { entityRevision: 1 });
     const onOpen = vi.fn<(t: OpenTarget) => void>();
     render(<TableRenderer {...common} entity={set} view={dayOnly} dataSources={s.sources} onOpen={onOpen} />);
-    await settled();
+    await drawn();
     const names = screen.getAllByRole("button", { name: /^Open / }).map((b) => b.textContent);
     expect(names).toHaveLength(2);
     expect(names.join()).not.toContain("next week");
@@ -162,10 +164,9 @@ describe("onOpen from a table", () => {
     const inner: TableView = { ...base, kind: "table", id: "inner", entity: "set", columns: [{ field: "note" }], rowAction: { open: "track", bind: [{ field: "exercise", param: "exercise" }] } };
     const docs: DocumentSet = { ...documents, views: new Map([...views, ["outer", outer], ["inner", inner]]) };
     render(<TableRenderer {...common} documents={docs} entity={exercise} view={outer} dataSources={s.sources} onOpen={onOpen} onDrillChange={onDrillChange} />);
-    await settled();
+    await drawn();
     await press(screen.getByRole("button", { name: /^Open inner — .*Squat/ }));
-    await settled();
-    await press(screen.getByRole("button", { name: /^Open track/ }));
+    await press(await screen.findByRole("button", { name: /^Open track/ }));
     expect(onOpen.mock.calls).toEqual([[{ view: "track", params: { exercise: s.squat.id } }]]);
     expect(onDrillChange).toHaveBeenCalledTimes(1);
   });
@@ -212,7 +213,7 @@ describe("onOpen from a calendar, a board and a dashboard", () => {
     const home: DashboardView = { kind: "dashboard", specVersion: 10, id: "home", revision: 1, params: [dayParam], tabs: [{ id: "main", title: "Main", items: [{ id: "a", widget: "view", view: "exercises", x: 0, y: 0, w: 12, h: 1 }] }] };
     const params: ParamValues = {};
     render(<DashboardRenderer {...common} dashboard={home} dataSources={s.sources} params={params} onOpen={onOpen} />);
-    await settled();
+    await drawn();
     await press(within(document.body).getByRole("button", { name: "Log sets — Squat" }));
     expect(onOpen.mock.calls).toEqual([[{ view: "track", params: { exercise: s.squat.id, day: "2026-10-15" } }]]);
   });
