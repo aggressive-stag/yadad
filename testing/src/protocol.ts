@@ -6,10 +6,10 @@ import { beforeAll, describe, it } from "vitest";
 import { buildChecks, type Check } from "./protocol/checks.js";
 import { Ctx, Fail, Skip, type Refusals, type ResolvedConfig } from "./protocol/context.js";
 import { Http, type ConformanceCredential } from "./protocol/http.js";
-import { analyze, SEED_COUNT, seedValues, type Role } from "./protocol/seed.js";
+import { analyze, SEED_COUNT, seedValues } from "./protocol/seed.js";
 
 /** The kinds of field the suite gives a part to in its seed. */
-export type ConformanceRole = Role;
+export type ConformanceRole = "text" | "number" | "boolean" | "select" | "date" | "datetime" | "tags";
 
 export type { ConformanceCredential } from "./protocol/http.js";
 
