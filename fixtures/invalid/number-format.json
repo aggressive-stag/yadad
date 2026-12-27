@@ -1,0 +1,96 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "thing",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "a",
+        "type": "number",
+        "label": "A",
+        "format": {}
+      },
+      {
+        "id": "b",
+        "type": "number",
+        "label": "B",
+        "format": {
+          "decimals": 1,
+          "duration": "seconds"
+        }
+      },
+      {
+        "id": "c",
+        "type": "number",
+        "label": "C",
+        "format": "duration"
+      },
+      {
+        "id": "d",
+        "type": "number",
+        "label": "D",
+        "format": {
+          "decimals": 7
+        }
+      },
+      {
+        "id": "e",
+        "type": "number",
+        "label": "E",
+        "format": {
+          "decimals": 1.5
+        }
+      },
+      {
+        "id": "f",
+        "type": "number",
+        "label": "F",
+        "min": 0,
+        "step": 1,
+        "format": {
+          "duration": "minutes"
+        }
+      },
+      {
+        "id": "g",
+        "type": "number",
+        "label": "G",
+        "min": 0,
+        "step": 1,
+        "unit": "s",
+        "format": {
+          "duration": "seconds"
+        }
+      },
+      {
+        "id": "h",
+        "type": "number",
+        "label": "H",
+        "step": 1,
+        "format": {
+          "duration": "seconds"
+        }
+      },
+      {
+        "id": "i",
+        "type": "number",
+        "label": "I",
+        "min": -1,
+        "step": 0.5,
+        "format": {
+          "duration": "seconds"
+        }
+      },
+      {
+        "id": "j",
+        "type": "number",
+        "label": "J",
+        "min": 0,
+        "format": {
+          "duration": "seconds"
+        }
+      }
+    ]
+  }
+]

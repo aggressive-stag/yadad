@@ -1,0 +1,55 @@
+{
+  "kind": "entity",
+  "specVersion": 10,
+  "id": "number_sample",
+  "revision": 1,
+  "fields": [
+    {
+      "id": "duration",
+      "type": "number",
+      "label": "Duration",
+      "min": 0,
+      "step": 1,
+      "format": {
+        "duration": "seconds"
+      }
+    },
+    {
+      "id": "rest",
+      "type": "number",
+      "label": "Rest",
+      "min": 30,
+      "max": 600,
+      "step": 5,
+      "format": {
+        "duration": "seconds"
+      }
+    },
+    {
+      "id": "weight",
+      "type": "number",
+      "label": "Weight",
+      "step": 0.5,
+      "unit": "kg",
+      "format": {
+        "decimals": 1
+      }
+    },
+    {
+      "id": "count",
+      "type": "number",
+      "label": "Count",
+      "format": {
+        "decimals": 0
+      }
+    },
+    {
+      "id": "ratio",
+      "type": "number",
+      "label": "Ratio",
+      "format": {
+        "decimals": 6
+      }
+    }
+  ]
+}

@@ -111,6 +111,18 @@ export interface TextInputExtras {
 }
 
 /**
+ * Extra Input props for a number field with a `format` (RFC 0013 item 7); both are absent without one. When
+ * `onText` is given the Input is a plain text box that shows `text` and reports every change through `onText`:
+ * the renderer reads it, and keeps text it cannot read on screen. `value` is then only for steppers, which
+ * keep calling `onChange`; it is undefined while the box is empty or its text is refused. A component that
+ * ignores both keeps a number input, which is correct but unformatted.
+ */
+export interface NumberInputExtras {
+  readonly text?: string;
+  readonly onText?: (text: string) => void;
+}
+
+/**
  * Extra Input props for a datetime field (RFC 0010 item 12): the field's
  * `min`/`max` limits as local wall time (`YYYY-MM-DDTHH:mm`) in the viewer's
  * zone, ready for a `datetime-local` input. The stored instants stay on `field`.
@@ -120,10 +132,10 @@ export interface DatetimeInputExtras {
   readonly maxLocal?: string;
 }
 
-/** Extra Input props per field type; only text, datetime and reference have any. */
+/** Extra Input props per field type; only text, number, datetime and reference have any. */
 export interface FieldInputExtras {
   readonly text: TextInputExtras;
-  readonly number: Record<never, never>;
+  readonly number: NumberInputExtras;
   readonly boolean: Record<never, never>;
   readonly select: Record<never, never>;
   readonly date: Record<never, never>;
@@ -155,10 +167,15 @@ export interface DatetimeDisplayExtras {
   readonly text?: string;
 }
 
-/** Extra Display props per field type; only text, datetime and reference have any. */
+/** Extra Display props for a number field with a `format` (RFC 0013 item 7): the value as it is written. Show it instead of `value`. */
+export interface NumberDisplayExtras {
+  readonly text?: string;
+}
+
+/** Extra Display props per field type; only text, number, datetime and reference have any. */
 export interface FieldDisplayExtras {
   readonly text: TextDisplayExtras;
-  readonly number: Record<never, never>;
+  readonly number: NumberDisplayExtras;
   readonly boolean: Record<never, never>;
   readonly select: Record<never, never>;
   readonly date: Record<never, never>;
@@ -356,6 +373,11 @@ export interface SeriesWidgetProps {
   readonly measureLabel: string;
   /** What the number actually is. Components must branch on this, never on `measureLabel` — labels are copy, this is data. */
   readonly aggregation: Measure["op"];
+  /**
+   * Set when the measured field has a `format` (RFC 0013 item 7): writes any number on the value axis, ticks
+   * included, the way the field is written. A component that ignores it draws the stored numbers on its axis.
+   */
+  readonly formatValue?: (value: number) => string;
 }
 
 /** Widget components by widget type; "view" widgets render through the renderer itself. */

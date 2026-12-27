@@ -53,7 +53,18 @@ export interface NumberField extends FieldBase {
   readonly step?: number;
   /** Shown next to the value, e.g. "kg". */
   readonly unit?: string;
+  /** How the number is written, on screen and in entry (RFC 0013 item 7). The stored value does not change. */
+  readonly format?: NumberFieldFormat;
 }
+
+/**
+ * How a number is written (RFC 0013 item 7); exactly one key. `decimals` (0 to 6) is the fewest digits after
+ * the decimal mark: a stored value with more is shown in full. `duration` names the stored unit and shows
+ * `mm:ss`, or `h:mm:ss` from an hour up; it needs a `min` of 0 or more, a whole-number `step` and no `unit`.
+ */
+export type NumberFieldFormat =
+  | { readonly decimals: number; readonly duration?: never }
+  | { readonly duration: "seconds"; readonly decimals?: never };
 
 /** A yes/no value. `required: true` means it must be checked (e.g. a consent box). */
 export interface BooleanField extends FieldBase {

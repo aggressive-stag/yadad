@@ -257,6 +257,7 @@ function validateField(errors: Errors, field: JsonObject, path: Path): void {
       }
       checkNonEmptyString(errors, field, path, "unit");
       checkRange(errors, field, path, (v): v is number => typeof v === "number");
+      checkNumberFormat(errors, field, path);
       return;
     case "select":
       checkStaticOptions(errors, field, [...path, "options"]);
@@ -290,10 +291,38 @@ function validateField(errors: Errors, field: JsonObject, path: Path): void {
   }
 }
 
+/** RFC 0013 item 7: `format` has exactly one key, and a duration's limits must keep every value writable. */
+function checkNumberFormat(errors: Errors, field: JsonObject, path: Path): void {
+  const format = field["format"];
+  if (format === undefined) return;
+  const shape = 'Use { "decimals": 0 to 6 } or { "duration": "seconds" }.';
+  if (!isObject(format) || Object.keys(format).length !== 1 || (format["decimals"] === undefined && format["duration"] === undefined)) {
+    errors.add([...path, "format"], "invalid-value", '"format" must be an object with exactly one of "decimals" and "duration".', shape);
+    return;
+  }
+  if (format["decimals"] !== undefined) {
+    if (!isWhole(format["decimals"], 0, 6)) errors.add([...path, "format", "decimals"], "invalid-value", '"decimals" must be a whole number from 0 to 6.', shape);
+    return;
+  }
+  if (format["duration"] !== "seconds") {
+    errors.add([...path, "format", "duration"], "invalid-value", `${JSON.stringify(format["duration"])} is not a duration unit.`, 'The only legal value is "seconds": it names the unit the number is stored in.', ["seconds"]);
+    return;
+  }
+  if (field["unit"] !== undefined) {
+    errors.add([...path, "unit"], "invalid-value", 'A duration cannot have a "unit": its text already says what it is.', 'Leave "unit" out.');
+  }
+  if (typeof field["min"] !== "number" || field["min"] < 0) {
+    errors.add([...path, "min"], "invalid-value", 'A duration needs a "min" of 0 or more.', 'Add "min": 0.');
+  }
+  if (!Number.isInteger(field["step"])) {
+    errors.add([...path, "step"], "invalid-value", 'A duration needs a whole-number "step".', 'Add "step": 1.');
+  }
+}
+
 /** Properties each field type allows beyond id, type, label and required. */
 const FIELD_KEYS: { readonly [K in FieldType]: { readonly required: readonly string[]; readonly optional: readonly string[] } } = {
   text: { required: [], optional: ["multiline", "maxLength"] }, // RFC 0008 item 13 (a+c): card 47g
-  number: { required: [], optional: ["min", "max", "step", "unit"] },
+  number: { required: [], optional: ["min", "max", "step", "unit", "format"] },
   boolean: { required: [], optional: [] },
   select: { required: ["options"], optional: [] },
   date: { required: [], optional: ["min", "max"] },

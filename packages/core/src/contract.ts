@@ -393,6 +393,7 @@ const FIELD_SPECS: Record<FieldType, FieldSpec> = {
       { key: "max", required: false, description: "Highest allowed value." },
       { key: "step", required: false, description: "Allowed increment, a number greater than 0 (e.g. 0.5)." },
       { key: "unit", required: false, description: 'Shown next to the value, e.g. "kg".' },
+      { key: "format", required: false, description: 'How the number is written, on screen and in entry (RFC 0013 item 7): exactly one of { "decimals": 0 to 6 } (the fewest digits after the decimal mark; a stored value with more is shown in full) and { "duration": "seconds" } (mm:ss, or h:mm:ss from an hour up; needs a "min" of 0 or more, a whole-number "step" and no "unit"). The stored number does not change.' },
     ],
   },
   boolean: { type: "boolean", description: "A yes/no value.", properties: [] },
