@@ -2,6 +2,14 @@
 
 > **Upgrade notes (0.12 and 0.13.1).** Hand-written `checkViewStates` drivers must pass `state.render.savedFilter` to `TableRenderer`'s `savedFilter` (and the other `state.render` keys the README lists), or the `saved-filter` check fails. Since runtime 0.14.1, states skipped silently before (labelled select values, entities with a `readOnly` value) are generated and checked, so expect new failures that are real. A `readOnly` field keeps its `field:<id>` axis only when a view condition references it. The calendar `done-missing` check respects `maxEntriesPerDay`. See "Upgrading hand-written drivers" in the README.
 
+## 0.20.0
+
+### Minor Changes
+
+- 058dd4e: `@yadad/testing/protocol` can now run entities it could not before. New optional options: `offers.delete: false` (records are never deleted), `offers.create: false` (a computed or single-record entity: reads only, writing nothing), `unique` (fields whose values no two records share), `actions` (input values and a prepared record per action), `noEmptyState` (what `null` does to a field that cannot be empty) and `textOrder: "bytes"`. Two checks are fixed: "a field left out keeps its value" no longer compares `readOnly` fields, which a server may derive, and "a can is well formed" now also sees the records from `refusals`.
+  
+  The protocol document now says what a server answers for a field with no empty state, a value that must be unique, records that are never deleted and an entity with no create, and that text order is the server's collation.
+
 ## 0.19.1
 
 ### Patch Changes
