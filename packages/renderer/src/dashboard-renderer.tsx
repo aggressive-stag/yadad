@@ -178,6 +178,8 @@ function DashboardBody({ ready, params, dashboard: dashboardProp, documents: doc
   // and a write inside a table/board/calendar (onChanged) both go through it.
   // A reload never calls onChanged back, so this cannot loop.
   const bump = (): void => setReloadKey((k) => k + 1);
+  // A form starts from the record it saved itself, so its own saves must not make it read `startFrom` again.
+  const ownSaves = useRef(new Map<string, number>());
   // The host hears of a write after the dashboard has reloaded its own widgets' keys.
   const changed = (itemId: string): void => {
     bump();
@@ -217,7 +219,7 @@ function DashboardBody({ ready, params, dashboard: dashboardProp, documents: doc
       ) : null;
     }
     if (view.kind === "form") {
-      return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} {...(now ? { now } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
+      return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} {...(now ? { now } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} {...(view.startFrom !== undefined ? { documents, reloadKey: reloadKey - (ownSaves.current.get(item.id) ?? 0) } : {})} onSaved={(record) => { ownSaves.current.set(item.id, (ownSaves.current.get(item.id) ?? 0) + 1); onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
     }
     if (view.kind === "table") {
       return <TableRenderer {...(onOpen ? { onOpen } : {})} entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;

@@ -617,7 +617,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   // Rows read for other params, or before the clock changed a value, are not this view's rows.
   const rows = loaded.status !== "loading" && loaded.for !== at ? LOADING : loaded;
   // Record actions (RFC 0007): buttons the component draws from TableRow.actions.
-  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), data: rows.status === "loaded" ? rows.read : undefined, shownFields: shownColumns.map((c) => c.field) });
+  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), now, data: rows.status === "loaded" ? rows.read : undefined, shownFields: shownColumns.map((c) => c.field) });
   // The query signature: sort, filter and page size. A change is a new question — the cursor stack is cleared (RFC 0007).
   const sig = JSON.stringify([sort, filter, pageSize]);
 

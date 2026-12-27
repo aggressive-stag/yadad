@@ -395,7 +395,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     });
   }
   const announce = (text: string): void => setAnnouncement((a) => ({ seq: (a?.seq ?? 0) + 1, text }));
-  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), announce, ...(onChanged ? { onChanged } : {}), data: here?.status === "loaded" ? here.read : undefined, shownFields: [...(titleField === undefined ? [] : [titleField]), view.dateField, ...(view.doneField === undefined ? [] : [view.doneField]), ...detailFields.map((f) => f.id)] });
+  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), announce, ...(onChanged ? { onChanged } : {}), now, data: here?.status === "loaded" ? here.read : undefined, shownFields: [...(titleField === undefined ? [] : [titleField]), view.dateField, ...(view.doneField === undefined ? [] : [view.doneField]), ...detailFields.map((f) => f.id)] });
   if (setupErrors.length > 0 || !Calendar) return <ErrorSummary errors={setupErrors} />;
 
   const navigate = (next: () => void): void => {

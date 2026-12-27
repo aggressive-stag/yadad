@@ -6,6 +6,7 @@ import type { DocumentSet } from "@yadad/renderer";
 import { createDraftStore, createMemoryAdapter } from "@yadad/runtime";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { withLatency } from "./latency";
 
 const DAYS = ["2026-03-01", "2026-03-02"];
 const EXERCISES = ["Squat", "Bench", "Row"];
@@ -21,6 +22,8 @@ const lift: EntityDocument = {
     { id: "weight", type: "number", label: "Weight" },
     { id: "reps", type: "number", label: "Reps" },
   ],
+  // RFC 0013 item 3: the dialog opens with today.
+  actions: [{ id: "move", label: "Move", input: [{ id: "day", type: "date", label: "New day", default: { daysFromToday: 0 } }] }],
 };
 
 const params = [
@@ -41,6 +44,21 @@ const lifts: TableView = {
   filter: { op: "and", conditions: [{ op: "eq", field: "day", value: { param: "day" } }, { op: "eq", field: "exercise", value: { param: "exercise" } }] },
   sort: [{ field: "weight", dir: "asc" }],
   pageSize: 3,
+  recordActions: ["move"],
+};
+
+/** What the form starts from: the newest lift of the chosen exercise. */
+const lastLift: TableView = {
+  kind: "table",
+  specVersion: 10,
+  id: "last_lift",
+  entity: "lift",
+  revision: 1,
+  dataSource: "day",
+  params: [params[1]!],
+  columns: [{ field: "weight" }],
+  filter: { op: "eq", field: "exercise", value: { param: "exercise" } },
+  sort: [{ field: "day", dir: "desc" }],
 };
 
 const logLift: FormView = {
@@ -52,7 +70,9 @@ const logLift: FormView = {
   dataSource: "day",
   // RFC 0013 item 3: a lift logged here belongs to the chosen day, without a day picker.
   params,
-  initial: [{ field: "day", value: { param: "day" } }, { field: "reps", value: 5 }],
+  initial: [{ field: "day", value: { param: "day" } }, { field: "exercise", value: { param: "exercise" } }],
+  // And it starts from the last lift, so that logging the same again is one press.
+  startFrom: { view: "last_lift", fields: ["weight", "reps"] },
   sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "weight" }, { field: "reps" }] }],
 };
 
@@ -77,12 +97,12 @@ const dayHome: DashboardView = {
   ],
 };
 
-export const dayDocuments = [lift, lifts, logLift, dayHome] as const;
+export const dayDocuments = [lift, lifts, lastLift, logLift, dayHome] as const;
 
-const set: DocumentSet = { entities: new Map([[lift.id, lift]]), views: new Map([lifts, logLift, dayHome].map((v) => [v.id, v])) };
+const set: DocumentSet = { entities: new Map([[lift.id, lift]]), views: new Map([lifts, lastLift, logLift, dayHome].map((v) => [v.id, v])) };
 
 function seeded(): DataAdapter {
-  const db = createMemoryAdapter();
+  const db = createMemoryAdapter({ actions: { "lift.move": (_record, input) => ({ values: { day: input["day"] ?? null } }) } });
   const rows = DAYS.flatMap((day, d) => EXERCISES.flatMap((exercise, e) => (d === 1 && exercise === "Row" ? [] : [0, 1].map((n) => ({ day, exercise, weight: 40 + 20 * e + 5 * n + 10 * d, reps: 5 + n })))));
   // The memory adapter writes before its promise resolves, so the seed is there for the first read.
   for (const values of rows) void db.create("lift", values, { entityRevision: 1 });
@@ -90,7 +110,7 @@ function seeded(): DataAdapter {
 }
 
 export function DayPage({ registry }: { readonly registry: Registry<ReactNode> }): ReactNode {
-  const [dataSources] = useState<ReadonlyMap<string, DataAdapter>>(() => new Map([["day", seeded()]]));
+  const [dataSources] = useState<ReadonlyMap<string, DataAdapter>>(() => new Map([["day", withLatency(seeded())]]));
   const [drafts] = useState(() => ({ store: createDraftStore(window.localStorage, { scope: "showcase-day" }) }));
   const [day, setDay] = useState("");
   const [exercise, setExercise] = useState("");

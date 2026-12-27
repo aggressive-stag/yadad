@@ -452,7 +452,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     });
   }
   const announce = (text: string): void => setAnnouncement((a) => ({ seq: (a?.seq ?? 0) + 1, text }));
-  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), announce, ...(onChanged ? { onChanged } : {}), data: cards?.status === "loaded" ? cards.read : undefined, shownFields: [...(titleField === undefined ? [] : [titleField]), ...(view.cardFields ?? []), ...view.groupBy.map((g) => g.field), ...(view.doneField === undefined ? [] : [view.doneField])] });
+  const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), announce, ...(onChanged ? { onChanged } : {}), now, data: cards?.status === "loaded" ? cards.read : undefined, shownFields: [...(titleField === undefined ? [] : [titleField]), ...(view.cardFields ?? []), ...view.groupBy.map((g) => g.field), ...(view.doneField === undefined ? [] : [view.doneField])] });
   if (setupErrors.length > 0 || !Board) return <ErrorSummary errors={setupErrors} />;
 
   const cardsLoading = cards === undefined;

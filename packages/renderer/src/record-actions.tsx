@@ -1,6 +1,6 @@
 import { AdapterError, ForbiddenError, RecordConflictError, RecordNotFoundError, RecordValidationError, UnauthorizedError, jsonPointer } from "@yadad/core";
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, RecordAction, RecordActionItem, RecordValues, Registry, ResolvedViewer } from "@yadad/core";
-import { UNANSWERED_WRITE_HINT, actionNeedsDialog, availableActions, serverValidationIssues, validateActionInput } from "@yadad/runtime";
+import { UNANSWERED_WRITE_HINT, actionNeedsDialog, actionInputDefaults, availableActions, serverValidationIssues, validateActionInput } from "@yadad/runtime";
 import type { ActionsView } from "@yadad/runtime";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -163,6 +163,8 @@ export function useRecordActions(options: {
   readonly entities?: ReadonlyMap<string, EntityDocument>;
   /** How dates and times in the confirm subject line are formatted, as in a table cell. */
   readonly formatting?: FieldFormatting;
+  /** The moment an input's relative `default` is counted from, as the view's own filter is (default: when the dialog opens). */
+  readonly now?: Date | undefined;
   /**
    * What the view last loaded (the records array, or undefined while it loads). A fresh value means a reload landed: the
    * focus return stays armed until then, however long the host's adapter takes, and its short window runs from the landing.
@@ -467,7 +469,8 @@ export function useRecordActions(options: {
 
   const openDialog = (record: DataRecord, action: RecordAction): void => {
     setFailures(undefined);
-    setDialog({ record, action, values: {}, errors: [], working: false });
+    // Each input starts from its `default` (RFC 0013 item 3); from then on it is what the person leaves there.
+    setDialog({ record, action, values: actionInputDefaults(action, { now: options.now, timeZone: formatting?.timeZone }), errors: [], working: false });
   };
 
   /** Confirm: validate first (the server never sees input the document rules already reject), then act. */

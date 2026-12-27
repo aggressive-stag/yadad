@@ -146,6 +146,8 @@ test.each(["task_form", "task_table", "task_board", "task_dashboard"])("%s, in e
 
 **Forms with `initial`** (RFC 0013 item 3) get a third `fill` value, `started`: nothing typed, the fields as the form opens. A state's values are what was typed, so render with the `drafts` of the context, and pass `now={state.render.now}` to `FormRenderer` so relative starting values are the sample's.
 
+**Forms with `startFrom`** need `documents` passed to `FormRenderer`, as in the `render` above. The grid serves a form no records, so nothing is copied in its states.
+
 **Say which data sources your host has.** Without `dataSources`, every key a document names is served, so a key the real host forgot passes here and fails in the browser. Pass the keys the host provides, ideally from the same list the host builds its `dataSources` map from:
 
 ```ts

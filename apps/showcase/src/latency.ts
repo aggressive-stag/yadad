@@ -18,6 +18,7 @@ export function withLatency(adapter: DataAdapter, ms: number = pageLatency()): D
     ...adapter,
     find: (entity, query) => wait(() => adapter.find(entity, query)),
     findOne: (entity, id) => wait(() => adapter.findOne(entity, id)),
+    create: (entity, values, meta) => wait(() => adapter.create(entity, values, meta)),
     update: (entity, id, patch, meta) => wait(() => adapter.update(entity, id, patch, meta)),
     batch: (entity, ops, meta) => wait(() => adapter.batch(entity, ops, meta)),
     ...(adapter.act === undefined ? {} : { act: (entity, id, action, request) => wait(() => adapter.act!(entity, id, action, request)) }),
