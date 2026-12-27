@@ -128,7 +128,7 @@ A form section that declares `subRecords` renders an inline checklist over a chi
 ```
 
 - Every row write goes through the standard adapter verbs (`create`, `update`, `delete`) under `baseVersion`, like any other record — the checklist is not a field value. Pass the child entity in `entities` or the set in `documents`.
-- Add is an input plus a button (Enter works); the new row lands focused, in edit mode, the way the table starts an inline edit. Titles click to edit; the `doneField` checkbox and Remove are one tap each.
+- Add is an input plus a button (Enter works); after an add the cursor returns to the emptied add box and the new row is not opened, so several steps can be typed with the keyboard alone (the add is still announced). Titles click to edit; the `doneField` checkbox and Remove are one tap each.
 - `can.update` and `can.fields` decide what is operable: a locked title shows as text with no edit control.
 - A form for a record that does not exist yet renders "Save the task first" instead of writing orphans; a misdeclared section (`doneField` that is not a boolean, `via` that is not a reference) states the problem in place.
 - `SubRecordChecklist` is exported for hosts that want the control outside a form.

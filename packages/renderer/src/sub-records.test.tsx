@@ -60,17 +60,43 @@ describe("SubRecordChecklist (RFC 0009 item 3)", () => {
     expect(screen.queryByText("Not mine")).toBeNull(); // the back-reference scopes the rows
   });
 
-  test("the add control creates a child record through the adapter, focused for editing", async () => {
+  test("the add control creates a child record, announces it and returns the cursor to the add box (RFC 0013 item 12)", async () => {
     const db = await setup();
     const input = screen.getByTestId("sub-record-input-step") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "Draft" } });
     fireEvent.click(screen.getByRole("button", { name: "Add step" }));
     const row = await screen.findByTestId("row-1");
-    expect(within(row).getByRole("textbox", { name: "Step" })).toBeTruthy(); // lands focused in edit mode
-    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("textbox", { name: "Step" })));
+    expect(within(row).queryByRole("textbox")).toBeNull(); // the row is not opened for editing
+    expect(within(row).getByRole("button", { name: "Draft" })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(input)); // the emptied add box has the cursor
+    expect(input.value).toBe("");
     const saved = (await db.find("step", {})).items[0]!;
     expect(saved.values).toMatchObject({ title: "Draft", task: "t1" }); // via is filled by the renderer
     expect(screen.getByText("Added Draft.")).toBeTruthy();
+  });
+
+  test("several steps in a row need only the keyboard", async () => {
+    const db = await setup();
+    const input = screen.getByTestId("sub-record-input-step") as HTMLInputElement;
+    input.focus();
+    for (const title of ["One", "Two", "Three"]) {
+      fireEvent.change(document.activeElement as HTMLInputElement, { target: { value: title } });
+      fireEvent.keyDown(document.activeElement as HTMLInputElement, { key: "Enter" });
+      await waitFor(() => expect(screen.getByText(`Added ${title}.`)).toBeTruthy());
+      await waitFor(() => expect(document.activeElement).toBe(input));
+    }
+    expect((await db.find("step", {})).items.map((r) => r.values["title"])).toEqual(["One", "Two", "Three"]);
+  });
+
+  test("a refused add keeps what was typed and the cursor in the add box", async () => {
+    const db = createMemoryAdapter();
+    const refusing: DataAdapter = { ...db, async create() { throw new Error("no"); } };
+    await setup({ db: refusing });
+    const input = screen.getByTestId("sub-record-input-step") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Keep me" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(input.disabled).toBe(false));
+    expect(input.value).toBe("Keep me");
   });
 
   test("Enter in the add input adds a row (quick-add)", async () => {

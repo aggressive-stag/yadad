@@ -16,7 +16,8 @@ import { replaceSavedRecord } from "./saved-record.js";
  * `update` for a typed title, `delete` for a removed row, all under
  * `baseVersion`. Nothing here is a field value, and the checklist never opens
  * a dialog: the row being typed stays on screen and keeps focus, the way the
- * table keeps focus after an action, and an added row lands focused.
+ * table keeps focus after an action, and after an add the cursor returns to the
+ * emptied add box (RFC 0013 item 12).
  */
 export interface SubRecordSectionProps {
   readonly entity: EntityDocument;
@@ -58,9 +59,11 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   const [editing, setEditing] = useState<EditingRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [announcement, setAnnouncement] = useState<{ readonly seq: number; readonly text: string } | undefined>(undefined);
-  // The row whose input takes focus when it next renders: an added row lands
-  // focused, and a row that starts editing takes focus like the table does.
+  // The row whose input takes focus when it next renders: a row that starts
+  // editing takes focus like the table does.
   const focusRow = useRef<string | undefined>(undefined);
+  // Set after an add: the add box takes focus once it is enabled again.
+  const refocusAdd = useRef(false);
 
   const child = refEntities?.get(sub.entity);
   const viaField = child?.fields.find((f): f is ReferenceField => f.type === "reference" && f.id === sub.via);
@@ -104,7 +107,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     };
   }, [adapter, child, viaField, parent, orderField, reloadKey, reloads]);
 
-  // An added row or a row that entered editing gets its input focused once,
+  // A row that entered editing gets its input focused once,
   // the same rule the table follows for the field it starts editing.
   // Only the commit that shows the row in edit mode may consume the request: React
   // flushes the previous commit's pending effect just before it renders the
@@ -114,6 +117,13 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     if (rowId === undefined || editing?.id !== rowId) return;
     focusRow.current = undefined;
     document.getElementById(`${uid}-${rowId}-${sub.titleField}`)?.focus();
+  });
+
+  // The add box is disabled while the write is in flight, which drops focus in a browser; give it back afterwards.
+  useEffect(() => {
+    if (!refocusAdd.current || busy) return;
+    refocusAdd.current = false;
+    document.getElementById(`${uid}-new-${sub.titleField}`)?.focus();
   });
 
   const settle = useCallback((saved: DataRecord, added: boolean): void => {
@@ -138,10 +148,10 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
     const result = await submitForm(child, values, adapter);
     setBusy(false);
     if (result.ok) {
-      // An added row lands focused (RFC 0009 item 3): it opens in edit mode with
-      // what was typed, and its input takes focus the way the table's does.
-      focusRow.current = result.record.id;
-      setEditing({ id: result.record.id, values: {}, errors: [] });
+      // RFC 0013 item 12 (it replaces "an added row lands focused", RFC 0009
+      // item 3): the row is not opened, and the cursor returns to the emptied
+      // add box so the next step is typed without the mouse.
+      refocusAdd.current = true;
       settle(result.record, true);
       setDraft({});
       setDraftErrors([]);
