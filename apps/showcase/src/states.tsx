@@ -1,7 +1,7 @@
 import type { DataAdapter, Document, EntityDocument, Registry, ViewDocument } from "@yadad/core";
 import { BoardRenderer, CalendarRenderer, DashboardRenderer, FormRenderer, TableRenderer } from "@yadad/renderer";
 import type { DocumentSet } from "@yadad/renderer";
-import { createDraftStore, viewStates } from "@yadad/runtime";
+import { createDraftStore, formDraftId, viewStates } from "@yadad/runtime";
 import type { DraftStore } from "@yadad/runtime";
 import { sourceStates } from "@yadad/testing";
 import type { SourceViewState } from "@yadad/testing";
@@ -33,7 +33,7 @@ export function renderState(state: SourceViewState, context: StateRenderContext,
   const onOpen = context.onOpen;
   switch (view.kind) {
     case "form":
-      return entity ? <FormRenderer {...params} {...(state.render.kind === "form" && state.render.rows !== undefined ? { initialRows: state.render.rows } : {})} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
+      return entity ? <FormRenderer {...params} {...(state.render.kind === "form" ? { now: state.render.now } : {})} {...(state.render.kind === "form" && state.render.rows !== undefined ? { initialRows: state.render.rows } : {})} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
     case "table":
       return entity ? <TableRenderer {...params} onOpen={onOpen} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...viewer} /> : null;
     case "calendar":
@@ -58,7 +58,7 @@ export function contextFor(state: SourceViewState, view: ViewDocument, docs: rea
   if (state.render.kind === "form" && entity && Object.keys(state.render.values).length > 0) {
     const data = new Map<string, string>();
     const store = createDraftStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) });
-    store.save(state.render.view, undefined, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime() });
+    store.save(state.render.view, view.kind === "form" ? formDraftId(entity, view, state.render.params, { now: state.render.now, viewer: state.viewer }) : undefined, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime() });
     drafts = { store };
   }
   return { view, entity, documents: docs, registry, adapter, dataSources, drafts, now, viewer: state.viewer, omitViewer: state.omitViewer === true, onOpen: () => undefined };

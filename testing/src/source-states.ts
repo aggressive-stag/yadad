@@ -1,6 +1,6 @@
 import type { Document, EntityDocument, ViewDocument } from "@yadad/core";
 import type { StateAxis, ViewState, ViewStatesResult } from "@yadad/runtime";
-import { validateRecord } from "@yadad/runtime";
+import { resolveParams, startingValues, validateRecord } from "@yadad/runtime";
 import type { SourceState, StateAdapter, StateAdapterOptions } from "./state-adapter.js";
 import { createStateAdapter } from "./state-adapter.js";
 
@@ -71,14 +71,21 @@ function recordCount(state: ViewState): number {
 }
 
 /** The state a source mode is shown on: one that gives it something to act on. */
-function representative(source: SourceState, all: readonly ViewState[], entity: EntityDocument | undefined): ViewState | undefined {
+function representative(source: SourceState, all: readonly ViewState[], entity: EntityDocument | undefined, view: ViewDocument): ViewState | undefined {
   const states = all.filter((s) => s.values["params"] !== "missing"); // a view missing a param reads nothing from its source
   if (source === "loading" || source === "error") return states[0];
   if (source === "notice-info" || source === "notice-warning") return states.reduce<ViewState | undefined>((best, s) => (best === undefined || recordCount(s) > recordCount(best) ? s : best), undefined); // no records are shown, so the data does not matter
   const first = states[0];
   if (first?.render.kind === "form") {
     // A refused save is most telling when the draft was valid.
-    const valid = entity ? states.find((s) => s.render.kind === "form" && validateRecord(entity, s.render.values).length === 0) : undefined;
+    // Valid as it would be saved: the typed values over the starting ones.
+    const saved = (render: ViewState["render"]): boolean => {
+      if (render.kind !== "form" || !entity || view.kind !== "form") return false;
+      const params = resolveParams(view, render.params, render.now);
+      const starting = params.status === "ready" ? startingValues(entity, view, params, { now: render.now }) : {};
+      return validateRecord(entity, Object.fromEntries(Object.entries({ ...starting, ...render.values }).filter(([, v]) => v !== null))).length === 0;
+    };
+    const valid = states.find((s) => saved(s.render));
     return valid ?? first;
   }
   // Something to move or edit: the state with the most records.
@@ -117,7 +124,7 @@ export function sourceStates(result: ViewStatesResult, documents: readonly Docum
   const states: SourceViewState[] = result.states.map((s) => build(s, "ready"));
   for (const source of sources) {
     if (source === "ready") continue;
-    const base = representative(source, result.states, entity);
+    const base = representative(source, result.states, entity, view);
     if (base) states.push(build(base, source));
   }
   return { view: result.view, axes: [...result.axes, axis], states, skipped: result.skipped, strategy: result.strategy, complete: result.complete };

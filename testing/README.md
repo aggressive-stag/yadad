@@ -114,7 +114,7 @@ const render: CheckViewStatesOptions["render"] = (state, { view, entity, registr
   const who = omitViewer ? {} : { viewer }; // a view that reads viewer facts: pass the state's viewer, or none on the "viewer not provided" state
   switch (view.kind) {
     // A form state's values arrive through the draft store — pass `drafts` or the form renders empty.
-    case "form": return <FormRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...(drafts ? { drafts } : {})} {...who} />;
+    case "form": return <FormRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...(drafts ? { drafts } : {})} {...(state.render.kind === "form" ? { now: state.render.now } : {})} {...who} />;
     case "table": return state.render.kind === "table" ? <TableRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} savedFilter={state.render.savedFilter} {...who} /> : null;
     // The state names the mode and the day the calendar opens on; key remounts it per state so the seed applies.
     case "calendar": return state.render.kind === "calendar" ? <CalendarRenderer key={state.id} entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} now={now} initialMode={state.render.mode} initialAnchor={state.render.anchor} {...who} /> : null;
@@ -143,6 +143,8 @@ test.each(["task_form", "task_table", "task_board", "task_dashboard"])("%s, in e
 **Loud skips.** A state the grid cannot build is no longer silent. A skip whose cause is a grid fault (a generated record that fails validation, no records could be generated) fails with the check `grid-fault`; `problems(results)` lists it. Expect new `grid-fault` failures on upgrade: they are real grid or validator bugs, so report them rather than skipping the check. Declared limits (a dashboard cannot embed a dashboard, a view not among the documents, a series over a non-table) stay skips. The report lists every skip in `skippedStates` (`{ id, reason, kind }`), and the option `maxSkipped` fails the report with `too-many-skipped` when the limit-skip count exceeds it.
 
 **Generated values stay inside the field's limits.** Text is cut to `maxLength` (numbered samples keep their number), and the "long text" record of a table, calendar or board holds exactly `maxLength` characters (at most 10,000), the last of them, up to half and at most 80, one unbroken word. Numbers and times respect `min`, `max` and `step`, a calendar's records stay inside its date field's `min` and `max`, and a select takes one of its options. The options of a reference picker and the columns of a board are cut to the target field's `maxLength`. A form's "filled" values are the short samples, not the longest ones.
+
+**Forms with `initial`** (RFC 0013 item 3) get a third `fill` value, `started`: nothing typed, the fields as the form opens. A state's values are what was typed, so render with the `drafts` of the context, and pass `now={state.render.now}` to `FormRenderer` so relative starting values are the sample's.
 
 **Say which data sources your host has.** Without `dataSources`, every key a document names is served, so a key the real host forgot passes here and fails in the browser. Pass the keys the host provides, ideally from the same list the host builds its `dataSources` map from:
 

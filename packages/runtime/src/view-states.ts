@@ -73,7 +73,10 @@ export interface FormStateRender {
   readonly view: string;
   /** The values for the view's `params` in this state: pass them to the renderer's `params` prop. Absent when it declares none. */
   readonly params?: ParamValues;
-  /** The form's current values. They are a draft: they may break the entity's rules (an empty required field). */
+  /**
+   * The values typed into the form in this state. They are a draft: they may break the entity's rules (an
+   * empty required field). A form with `initial` shows its starting values under them.
+   */
   readonly values: RecordValues;
   /** For a batch composer (`repeat: "batch"`): how many rows are queued. Pass it to the renderer's `initialRows`. Absent otherwise. */
   readonly rows?: number;
@@ -667,6 +670,7 @@ function planForm(view: FormView, ctx: Context): Plan {
   // into a `fieldEqFact` field axis would ask for a true-comparison state it can never render.
   const factSeed = view.repeat === "batch" ? undefined : factValuesByField(view, ctx);
   const found = buildFieldAxes(entity, collectProbes(conditions, ctx.now, undefined, factSeed, { entity, timeZone: ctx.options.timeZone }), { today: ctx.today, datetime: ctx.datetime, draft: true });
+  const startsWith = new Set((view.initial ?? []).map((e) => e.field));
   const fill: StateAxis = {
     id: "fill",
     label: "Other fields",
@@ -674,6 +678,8 @@ function planForm(view: FormView, ctx: Context): Plan {
     values: [
       { id: "empty", label: "other fields empty" },
       { id: "filled", label: "other fields filled" },
+      // RFC 0013 item 3: nothing typed, so the fields hold the form's starting values.
+      ...(startsWith.size > 0 ? [{ id: "started", label: "as the form opens" }] : []),
     ],
   };
   const rowsAxis: StateAxis = {
@@ -692,6 +698,11 @@ function planForm(view: FormView, ctx: Context): Plan {
     skipped: found.skipped,
     build(selection) {
       const values: Record<string, FieldValue> = {};
+      // Over a starting value, an empty field is one the person emptied.
+      const emptied = (fieldId: string): boolean => selection["fill"] !== "started" && startsWith.has(fieldId);
+      if (selection["fill"] === "empty") {
+        for (const field of formFields) if (emptied(field.id)) values[field.id] = null;
+      }
       if (selection["fill"] === "filled") {
         for (const field of formFields) {
           const value = typicalValue(field, ctx.today, ctx.datetime);
@@ -699,7 +710,7 @@ function planForm(view: FormView, ctx: Context): Plan {
         }
       }
       for (const [fieldId, value] of selectedValues(found.byAxis, selection)) {
-        if (value === null) delete values[fieldId];
+        if (value === null && !emptied(fieldId)) delete values[fieldId];
         else values[fieldId] = value;
       }
       return { ok: true, render: { kind: "form", view: view.id, values, ...(isBatch ? { rows: selection["rows"] === "three" ? 3 : 1 } : {}), now: ctx.now } };

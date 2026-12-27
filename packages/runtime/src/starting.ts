@@ -2,11 +2,12 @@
 // not typed input: a form keeps only what the person changed, and shows that over the starting values.
 
 import { isIsoDatetime, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant, sectionItems } from "@yadad/core";
-import type { Condition, EntityDocument, Field, FieldValue, FormView, RecordValues, ResolvedViewer } from "@yadad/core";
+import type { Condition, EntityDocument, Field, FieldValue, FormView, ParamValues, RecordValues, ResolvedViewer } from "@yadad/core";
 import { dateFromToday, instantFromNow } from "./condition.js";
 import { instantToLocal } from "./datetime.js";
 import { setFieldValue } from "./form.js";
 import type { FormState } from "./form.js";
+import { resolveParams } from "./params.js";
 import type { ReadyParams } from "./params.js";
 import { periodStart } from "./periods.js";
 
@@ -83,6 +84,16 @@ export function startingDraftId(view: FormView, starting: RecordValues, followsC
     .map((e) => [e.field, starting[e.field]] as const)
     .sort(([a], [b]) => (a < b ? -1 : 1));
   return about.length === 0 ? undefined : `new:${JSON.stringify(about)}`;
+}
+
+/**
+ * The draft id a create form opens with under these params, for a host that fills a `DraftStore` itself (a
+ * state preview): `store.save(view.id, formDraftId(entity, view, params, context), draft)`. Undefined for
+ * the usual "new" one, also while a required param is missing.
+ */
+export function formDraftId(entity: EntityDocument, view: FormView, params: ParamValues | undefined, context: StartingContext = {}): string | undefined {
+  const resolved = resolveParams(view, params, context.now);
+  return resolved.status === "ready" ? startingDraftId(view, startingValues(entity, view, resolved, context)) : undefined;
 }
 
 /**

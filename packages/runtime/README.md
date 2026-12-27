@@ -138,6 +138,10 @@ A view that reads viewer facts (a `viewerIn` leaf in it, in the views it embeds 
 
 States that cannot exist are left out: a locked record when there are no records, and a dashboard tab for a viewer who cannot see it (a viewer who sees no tab gets one state, on the first tab). States are all combinations of the axes when they fit in `limit` (default 24), otherwise a deterministic pairwise cover: every pair of values from two axes appears in at least one state. `complete` is false when `limit` was too small even for that. A state that cannot be built (for example a record that would not validate) is left out and listed under `skipped` with a reason and a `kind` (`"fault"`: the grid could not build a valid sample, which `@yadad/testing` fails as `grid-fault`; `"limit"`: a declared limit of the grid). `combineAxes(axes, limit)` is the generic combiner, exported for your own axes.
 
+## Starting values
+
+A form's `initial` (RFC 0013 item 3): `startingValues(entity, view, params, { now, timeZone, viewer })` gives what a new record starts with, `startingDraftId(view, starting)` the draft id that keeps input typed under one hidden param value apart from another, `setTypedValue` and `sameFieldValue` tell typed input from a value put back, and `withoutUnchanged` takes such values out of a stored draft.
+
 ## Drafts
 
 `createDraftStore(storage)` keeps unsaved form input so a reload or navigation does not lose it. `storage` is anything with `getItem`, `setItem` and `removeItem`, so `localStorage` works as-is. Entries live under `yadad:draft:<formViewId>:<recordId or "new">` (change the prefix with `{ prefix }`, or the older second-argument string). Storage errors are swallowed; a draft never breaks a form.

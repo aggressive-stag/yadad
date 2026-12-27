@@ -8,7 +8,7 @@ import type { DataAdapter, Document, Registry, ViewDocument } from "@yadad/core"
 import { StatesPreview } from "@yadad/editor";
 import type { StatesPreviewProps } from "@yadad/editor";
 import { BoardRenderer, CalendarRenderer, DashboardRenderer, FormRenderer, TableRenderer, documentSet } from "@yadad/renderer";
-import { createDraftStore } from "@yadad/runtime";
+import { createDraftStore, formDraftId } from "@yadad/runtime";
 import type { DraftStore, ViewState } from "@yadad/runtime";
 import { createStateAdapter, mockRegistry } from "@yadad/testing";
 import type { SourceViewState } from "@yadad/testing";
@@ -49,10 +49,10 @@ function renderPreviewState(state: ViewState, documents: readonly Document[], re
       if (state.render.kind === "form" && entity && Object.keys(state.render.values).length > 0) {
         const data = new Map<string, string>();
         const store = createDraftStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) });
-        store.save(state.render.view, undefined, { values: state.render.values, entityRevision: entity.revision, savedAt: now.getTime() });
+        store.save(state.render.view, formDraftId(entity, view, state.render.params, { now: state.render.now, viewer: state.viewer }), { values: state.render.values, entityRevision: entity.revision, savedAt: now.getTime() });
         drafts = { store };
       }
-      return entity ? <FormRenderer {...params} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
+      return entity ? <FormRenderer {...params} {...(state.render.kind === "form" ? { now: state.render.now } : {})} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
     }
     case "table":
       return entity ? <TableRenderer {...params} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...viewer} /> : null;

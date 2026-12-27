@@ -5,8 +5,8 @@
 
 import { act, render as mount } from "@testing-library/react";
 import { isRowParamBinding, sectionItems } from "@yadad/core"; // RFC 0008/9: card 47b
-import type { BoardProps, CalendarProps, DataAdapter, DataRecord, DiffSegment, Document, EntityDocument, FieldDisplayProps, FormView, ParamValues, Registry, ResolvedViewer, TableProps, TabsProps, ViewDocument } from "@yadad/core";
-import { applyParamsToQuickFilters, availableActions, bindingValues, rowOpenParams, canEditField, canUpdate, columnEditable, compareCells, createDraftStore, evaluateFormRules, resolveParams, rowActionVisible, viewEditable, viewStates, visibleColumns, visibleTabs } from "@yadad/runtime";
+import type { BoardProps, CalendarProps, DataAdapter, DataRecord, DiffSegment, Document, EntityDocument, FieldDisplayProps, FormView, ParamValues, RecordValues, Registry, ResolvedViewer, TableProps, TabsProps, ViewDocument } from "@yadad/core";
+import { applyParamsToQuickFilters, availableActions, bindingValues, rowOpenParams, canEditField, canUpdate, columnEditable, compareCells, createDraftStore, evaluateFormRules, resolveParams, rowActionVisible, formDraftId, startingValues, viewEditable, viewStates, visibleColumns, visibleTabs } from "@yadad/runtime";
 import type { DraftStore, ReadyParams, SkippedState, ViewStatesOptions } from "@yadad/runtime";
 import axe from "axe-core";
 import type { ReactNode } from "react";
@@ -275,7 +275,7 @@ async function checkState(
   const seen: Seen = { tables: [], tabs: [], calendars: [], boards: [], displays: [] };
   const observed = observe(registry, seen);
   const dataSources = new Map<string, DataAdapter>([...keys].map((k) => [k, adapter]));
-  const drafts = draftsFor(state, entity);
+  const drafts = draftsFor(state, view, entity);
   const opened: Opened[] = [];
   const logged: string[] = [];
   const warned: string[] = [];
@@ -412,7 +412,7 @@ const isView = (d: Document): d is ViewDocument => d.kind !== "entity" && d.kind
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** The saved-draft path is how a renderer takes a form state's values. */
-function draftsFor(state: SourceViewState, entity: EntityDocument | undefined): { readonly store: DraftStore } | undefined {
+function draftsFor(state: SourceViewState, view: ViewDocument | undefined, entity: EntityDocument | undefined): { readonly store: DraftStore } | undefined {
   if (state.render.kind !== "form" || !entity || Object.keys(state.render.values).length === 0) return undefined;
   const data = new Map<string, string>();
   const store = createDraftStore({
@@ -420,8 +420,17 @@ function draftsFor(state: SourceViewState, entity: EntityDocument | undefined): 
     setItem: (k, v) => void data.set(k, v),
     removeItem: (k) => void data.delete(k),
   });
-  store.save(state.render.view, undefined, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime() });
+  // A form's draft is kept under its hidden starting values, so it is seeded there.
+  const id = view?.kind === "form" && entity && state.render.kind === "form" ? formDraftId(entity, view, state.render.params, { now: state.render.now, viewer: state.viewer }) : undefined;
+  store.save(state.render.view, id, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime() });
   return { store };
+}
+
+/** What the form of this state starts with, under its sample params. */
+function startingIn(state: SourceViewState, view: FormView, entity: EntityDocument): RecordValues {
+  if (state.render.kind !== "form") return {};
+  const params = resolveParams(view, state.render.params, state.render.now);
+  return params.status === "ready" ? startingValues(entity, view, params, { now: state.render.now, viewer: state.viewer }) : {};
 }
 
 const isBusy = (container: HTMLElement): boolean => container.querySelector('[aria-busy="true"]') !== null || /(^|\s)Loading…/.test(container.textContent ?? "");
@@ -474,7 +483,7 @@ function formChecks(container: HTMLElement, view: FormView, entity: EntityDocume
   const out: StateProblem[] = [];
   if (state.render.kind !== "form") return out;
   const items = view.sections.flatMap(sectionItems); // RFC 0008/9: card 47b
-  const rules = evaluateFormRules(view, state.render.values, state.viewer);
+  const rules = evaluateFormRules(view, { ...startingIn(state, view, entity), ...state.render.values }, state.viewer);
   const shown = shownFields(container, entity, items.map((i) => i.field));
   for (const item of items) {
     const field = entity.fields.find((f) => f.id === item.field);

@@ -493,6 +493,9 @@ export function formatDateTime(value: string, options?: DateTimeOptions): string
 export function formatParams(values: ParamValues): Record<string, string>;
 
 // @public
+export function formDraftId(entity: EntityDocument, view: FormView, params: ParamValues | undefined, context?: StartingContext): string | undefined;
+
+// @public
 export function formEditPatch(entity: EntityDocument, view: FormView, record: DataRecord, touched: RecordValues, viewer?: ResolvedViewer, timeZone?: string): {
     readonly entity: EntityDocument;
     readonly patch: RecordValues;
