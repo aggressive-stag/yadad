@@ -21,6 +21,8 @@ Nothing here moves authority: the server stays the only one, documents decide wh
 
 ### 1. Params: a value chosen while the app runs
 
+**The contract and runtime half is implemented** (card 110a) in `@yadad/core` 0.22.0 and `@yadad/runtime` 0.24.0: the declarations, `{ "param" }`, the static checks, resolving, `parseParams` and `formatParams`. The renderer prop, the state grid axis and the editor are card 110b; until then renderers ignore params.
+
 **Source.** Both apps and a third consumer, a review UI.
 
 - The workout log has a chosen day and a chosen exercise. The day's sets, the exercise's charts, its records table, its history and the form that logs a set must all follow them. Seventeen of its inventory rows wait on this.
