@@ -134,7 +134,7 @@ A task can have a checklist of steps. A step is its own record, so it is a secon
 }
 ```
 
-The task form uses two rules. `requiredWhen` makes Notes required only while the status is Blocked. The `subRecords` section is the checklist: each step is a `subtask` record whose `task` field names the task. A new task has no record yet, so the checklist appears once the task is saved. The starter's `App.tsx` passes the saved record to the form as its `parent`.
+The task form uses two rules. `requiredWhen` makes Notes required only while the status is Blocked. The `subRecords` section is the checklist: each step is a `subtask` record whose `task` field names the task. A new task has no record yet, so the checklist appears once the task is saved. The starter's `App.tsx` passes the saved record to the form as its `parent`. `movable` gives each step Move up and Move down, which save through `update` in [`_batch`](records-protocol.md#batch) (see [Moving checklist rows](reference.md#moving-checklist-rows)).
 
 
 <!-- step 2: documents/task_form.json -->
@@ -150,7 +150,7 @@ The task form uses two rules. `requiredWhen` makes Notes required only while the
       { "field": "notes", "requiredWhen": { "op": "eq", "field": "status", "value": "Blocked" } }
     ] },
     { "id": "checklist", "title": "Checklist",
-      "subRecords": { "entity": "subtask", "via": "task", "titleField": "title", "doneField": "done", "orderField": "position", "addLabel": "Add step" } }
+      "subRecords": { "entity": "subtask", "via": "task", "titleField": "title", "doneField": "done", "orderField": "position", "movable": true, "addLabel": "Add step" } }
   ]
 }
 ```
@@ -828,7 +828,7 @@ With this record the table offers no edit, and a board does not let the status b
 | `total` in a list answer | A page with neither `total` nor `next` is treated as the last page, so a table cannot tell there is more, and a count widget has nothing to read. Send it as soon as you can |
 | `limit=0` support | A count widget asks for `limit=0` to read the total. A server that refuses it leaves the widget saying it could not load. `limit=0` is legal: empty `items`, and the real `total` |
 | `can` on records | The UI offers every edit; the server refuses what is not allowed |
-| `POST /{entity}/_batch` | A form with `repeat: "batch"` fails to save its rows with the server's `404` message. Everything else works. The starter implements it |
+| `POST /{entity}/_batch` | A form with `repeat: "batch"` fails to save its rows with the server's `404` message, and a `movable` checklist says each move was not saved. Everything else works. The starter implements it. Updates only (`update`) is enough for moving |
 | `POST /{entity}/{id}/actions/{action}` | An entity's record actions (a Done or Archive button) fail with the server's `404` message when pressed. Tables, forms and boards work |
 | Cursor paging | Only needed for a server that cannot count. Offset and limit are enough |
 

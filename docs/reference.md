@@ -180,7 +180,7 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 
 - **Unsaved input** is what the person changed. A field put back to the value it was loaded with is not: it is left out of the save and the draft, so it never overwrites what someone else changed meanwhile. This holds for an open row edit and a checklist row too. Empty text, an empty list and no value are the same (for a checkbox, also unchecked); a datetime is compared to the minute.
 - **Batch composer.** `"repeat": "batch"` shows the field set several times and creates all the records in one write that either saves them all or none. It only creates, so it cannot be an `editForm`.
-- **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record). The add box is an input and a button; after an add the cursor returns to the emptied box and the new step is not opened for editing, so several steps can be typed with the keyboard alone. A checklist always has its add box; there is no key that removes it, and Remove is hidden only when the server's `can` withholds the title field.
+- **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record). The add box is an input and a button; after an add the cursor returns to the emptied box and the new step is not opened for editing, so several steps can be typed with the keyboard alone. A checklist always has its add box; there is no key that removes it, and Remove is hidden only when the server's `can` withholds the title field. See [Moving checklist rows](#moving-checklist-rows) for `movable`.
 
 ```json
 {
@@ -215,6 +215,30 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 - **What the form is about.** When a `{ "param" }` starts a field that is not on the form (or is on it with a `visibleWhen`), another value of that param makes it another form: what was typed is set aside under the old value, the form says so, and it returns with that value. It is kept in the draft store, under the form and those values, or without a store in memory while the form is mounted. Nothing typed for one value is saved under another.
 - Relative values are counted when the form opens and after each save, so a form left open over midnight does not change. The same holds for a param's relative `default` that the host does not give.
 - **The viewer.** A field whose `visibleWhen` can never hold for this viewer, whatever the record says, gets no starting value. A field hidden by the record's own values keeps it, unless the item says `clearWhenHidden`.
+
+### Moving checklist rows
+
+`"movable": true` on `subRecords` gives each row a Move up and a Move down button (RFC 0013 item 6).
+
+```jsonc
+{ "id": "steps", "title": "Steps", "subRecords": { "entity": "step", "via": "task", "titleField": "text", "doneField": "done", "orderField": "order", "movable": true } }
+```
+
+It needs `orderField`, and that field must not be `readOnly` and must accept every whole number from 1: no `max`, a `min` of 1 or less, no `step` that skips a whole number. The child entity's backend has to take [`update` in `_batch`](records-protocol.md#batch); the built-in adapters do.
+
+| Situation | What happens |
+| --- | --- |
+| The rows have distinct positions | The two rows exchange their values, in one batch |
+| Some are empty or equal | The list is numbered from 1, and the rows whose value changes are written |
+| A new row | Gets the highest position plus one. While some row has none, it gets none either, so that it stays last |
+| Either row of the move changed or was deleted elsewhere | Nothing is written. The list is read again and says "This list was changed elsewhere, so nothing was moved." |
+| Something else in the list changed | The move is saved, and the list is read again |
+| The server does not know `update`, or refuses it | Nothing is taken as saved; the message says the move was not saved |
+| No answer from the server | The message says the move may not have been saved, and the list is read again |
+| A row the viewer may not write (`can.update` or `can.fields`) | It has no buttons, and a move that would have to change it is disabled |
+| The list is cut off at 500 rows | No Move buttons |
+
+The buttons are disabled while a move is out, and until the list has been read again. Nothing is shown as moved before the server says it is. Afterwards focus is on the pressed button, or on the other one when the row reached an end, and the new position is announced. The two buttons of a row are a group named "Move" and the row's title. There is no dragging.
 
 ## Table
 
@@ -357,7 +381,7 @@ A request that gets no answer (offline, a name that does not resolve, a lost con
 | What | Limit | Past it |
 |---|---|---|
 | Table page | `pageSize`, 25 by default, at most 1,000 | A pager. |
-| Checklist rows | 500 | The first 500 in `orderField` order, and "Showing the first 500 rows." |
+| Checklist rows | 500 | The first 500 in `orderField` order, and "Showing the first 500 rows." A movable checklist has no Move buttons then. |
 | Choices in a reference picker or filter | 200 | The first 200, and a line that says so. |
 | Reference labels looked up at once | 500 different records | The rest show the record's id. "Unknown" always means the record is gone. |
 | Board cards | 1,000 in 50 columns | The first 1,000, and a note. |
@@ -420,7 +444,7 @@ describeConformance({
 | `entity` | The entity document under test. The suite writes only fields it declares, and takes values that `validateRecord` accepts |
 | `credential` | `{ header, value }`, or a function that returns it, for a fresh account. Leave it out for a backend without sign-in: the check that an unsigned request is a `401` is then skipped |
 | `parent` | `{ entity, field, values, entityRevision? }`: a record of another entity that the entity needs. Made first, removed last |
-| `offers` | `{ cursor, batch, total, create, delete }`. Defaults: pages by offset, offers `_batch`, counts unless it pages by cursor, takes creates and deletes. `batch: false` skips the `_batch` checks; `cursor: true` runs the cursor checks instead of the offset ones; see below for `create` and `delete` |
+| `offers` | `{ cursor, batch, total, create, delete }`. `batch` is `true`, `false` or `{ create, delete, update }` (each `true` unless said): `{ create: false, delete: false }` is a backend that only updates in `_batch`, and is checked to refuse the other two with a `403`. Defaults: pages by offset, offers `_batch`, counts unless it pages by cursor, takes creates and deletes. `batch: false` skips the `_batch` checks; `cursor: true` runs the cursor checks instead of the offset ones; see below for `create` and `delete` |
 | `unique` | Field ids whose value no two records may share. Each record the suite writes gets its own value (from `values` first: give at least 100 for a field with rules of its own), and a second record with a taken one must be refused |
 | `actions` | By action id, `{ input?, record?, release? }`. `input` (a value or a function) goes over the input values the suite makes up, for a real username or a date that fits. `record()` returns the id of a record the action applies to; the run that must succeed uses it, and `release(id)` removes it |
 | `noEmptyState` | By field id, `"refused"` or `{ default }`: what `null` does to an optional field that cannot be empty. Each gets its own check, and "null clears" uses another field |
@@ -451,6 +475,10 @@ runConformance({
   textOrder: "bytes",
 });
 runConformance({ ...connection, entity: totals, offers: { create: false } });   // computed: reads only
+```
+
+```ts
+runConformance({ ...connection, entity: step, offers: { batch: { create: false, delete: false } } });   // update in _batch only
 ```
 
 **`offers.delete: false`** is for records that are never deleted. A delete must be a `403` that leaves the record, also in `_batch`; every record must say `can.delete: false`; an action must not remove one. The delete checks that expect a `204` are skipped. **What the suite makes stays**, so use a new account for each run; the read, filter, sort and paging checks run first, over the seed alone.

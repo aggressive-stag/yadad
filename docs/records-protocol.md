@@ -83,7 +83,7 @@ A field marked `"readOnly": true` is set by the server (an id, a created-at). Re
 | `POST {base}/{entity}` | `{ "values", "entityRevision" }` | `201 Record` |
 | `PATCH {base}/{entity}/{id}` | `{ "values", "entityRevision", "baseVersion" }` | `200 Record` |
 | `DELETE {base}/{entity}/{id}?baseVersion=` | — | `204` |
-| `POST {base}/{entity}/_batch` | see below | `200 { "created": Record[], "deleted": string[] }` |
+| `POST {base}/{entity}/_batch` | see below | `200 { "created": Record[], "deleted": string[], "updated"?: Record[] }` |
 | `POST {base}/{entity}/{id}/actions/{action}` | `{ "input"?, "entityRevision", "baseVersion" }` | `200 Record`, or `204` when the action removed the record |
 
 `{id}` is URL-encoded. Ids never start with `_`, so `_batch` cannot collide with one.
@@ -142,12 +142,27 @@ Access *control* is the server's alone and stays out of documents — `can` is s
 // request
 {
   "entityRevision": 3,
-  "create": [ { "values": { ... } }, ... ],        // optional
-  "delete": [ { "id": "s12.0.2", "baseVersion": "..." }, ... ] // optional; baseVersion optional per item
+  "create": [ { "values": { ... } }, ... ],                                    // optional
+  "update": [ { "id": "s1", "values": { "order": 2 }, "baseVersion": "7" } ],  // optional
+  "delete": [ { "id": "s12.0.2", "baseVersion": "..." }, ... ]                 // optional; baseVersion optional per item
 }
+// 200 { "created": [Record], "deleted": ["s12.0.2"], "updated": [Record] }
 ```
 
-All or nothing: if any item fails, nothing is written and the response is the error for the first failing item. Its `path` is a JSON Pointer into the batch *request body* above, not into a record: the third `create` item's `reps` value is `/create/2/values/reps`, and a stale second `delete` is `/delete/1/baseVersion` (with `409`, the 0-based index in the request; it matches `/baseVersion` on a single write). Deletes run before creates. The answer's `deleted` lists the ids removed, and every record in `created` is a full Record.
+All or nothing: if any item fails, nothing is written and the response is the error for the first failing item. The order is deletes, updates, creates. The answer's `deleted` lists the ids removed, and every record in `created` and `updated` is a full Record.
+
+Its `path` is a JSON Pointer into the batch *request body* above, not into a record: the third `create` item's `reps` value is `/create/2/values/reps`, and a stale second `delete` is `/delete/1/baseVersion` (with `409` and `current`, the 0-based index in the request; it matches `/baseVersion` on a single write).
+
+**Updates** change several records in one step, which is how a checklist row is moved (RFC 0013 item 6).
+
+- Each item is a partial patch, judged like a `PATCH`: an omitted field is unchanged, `null` clears it, and values are checked against the server's rules (`400` at `/update/<index>/values/<field>`). An empty `values` changes nothing and keeps the version, but its `baseVersion` is still checked.
+- `baseVersion` is required on every item (`400` at `/update/<index>/baseVersion`), and a stale one is a `409` there, with `current`, before the values are judged.
+- **Every `baseVersion` is compared with the records as they were before the batch.** A backend that gives several records one version (they are stored together) must not refuse the second item because the first was just written.
+- A record the viewer may not update is a `403` at `/update/<index>`, and one that does not exist is a `404` at `/update/<index>/id`. The path matters: a `404` that names no item is read as "this server cannot update in a batch", not as "a record is gone".
+- An id appears once in `update`, and not in `delete` as well: `400` at `/update/<index>/id`.
+- When `update` is sent, the answer has `updated`, listing **exactly** the ids sent. A server that does not know `update` may answer `200` without doing anything, so the client takes the batch as saved only when `updated` holds exactly those ids, and otherwise says the move was not saved.
+
+**A backend may take only some of the three.** One it does not take in a batch is a `403` at `/<create|delete>/0`, and nothing is written: a server that only reorders takes `update` and refuses the others.
 
 ## Errors
 
@@ -212,7 +227,7 @@ A `datetime` field's value is an instant, and it travels in exactly one form: `Y
 
 ## Checking a backend
 
-`@yadad/testing/protocol` checks a backend against this document, over HTTP, from the backend's own CI. `runConformance(options)` returns one result per check, and `describeConformance(options)` runs it as a Vitest suite. It takes a base URL, a credential header and an entity document (options say what the document cannot: records that are never deleted, no create, unique values, fields with no empty state, what an action needs); it covers paging (offset and cursor), every condition operator, sorting, versions, the error body, `_batch`, the entity's declared actions, and `can` with `403`. The expected answer to a filter or a sort comes from `evaluateCondition` and the sort in `@yadad/runtime`.
+`@yadad/testing/protocol` checks a backend against this document, over HTTP, from the backend's own CI. `runConformance(options)` returns one result per check, and `describeConformance(options)` runs it as a Vitest suite. It takes a base URL, a credential header and an entity document (options say what the document cannot: records that are never deleted, no create, unique values, fields with no empty state, what an action needs, which of create, delete and update `_batch` takes); it covers paging (offset and cursor), every condition operator, sorting, versions, the error body, `_batch`, the entity's declared actions, and `can` with `403`. The expected answer to a filter or a sort comes from `evaluateCondition` and the sort in `@yadad/runtime`.
 
 **It writes and deletes records.** Run it against a test account, never against data you keep. It makes its own records (and a parent record if the entity needs one), and removes them at the end, also when a check throws; records of an entity that is never deleted stay. For an entity with no create it writes nothing: it reads the records that are there. It deletes only what it made, or what its own actions made. It refuses to start when the account already holds records of the entity, unless the caller sets `allowExistingRecords`. The credential goes only in the request header, never in a result or an error. A check the backend does not offer is reported as skipped, with the reason. A backend lists the checks it fails today as known deviations, each with a reason; a listed check that passes fails the run, so the list cannot go stale. See `docs/reference.md` for the options.
 
@@ -328,6 +343,18 @@ POST /api/records/set/s12/actions/note
 
 409 { "errors": [ { "path": "/baseVersion", "code": "conflict", "message": "This set was changed since you loaded it.", "hint": "Reload it and try again." } ],
       "current": { "id": "s12", "entityId": "set", "entityRevision": 3, "version": "9", "values": { "weight": 100, "reps": 6, "day": "2026-10-05", "notes": "personal record" } } }
+```
+
+**Batch of updates** (two rows exchange their positions; both hold version `7` because this server stores a list together):
+
+```
+POST /api/records/step/_batch
+{ "entityRevision": 1, "update": [ { "id": "s2", "values": { "order": 1 }, "baseVersion": "7" }, { "id": "s1", "values": { "order": 2 }, "baseVersion": "7" } ] }
+
+200 { "created": [], "deleted": [], "updated": [
+  { "id": "s2", "entityId": "step", "entityRevision": 1, "version": "8", "values": { "order": 1 } },
+  { "id": "s1", "entityId": "step", "entityRevision": 1, "version": "8", "values": { "order": 2 } }
+] }
 ```
 
 **400, invalid value** (here in a batch, so `path` points into that request body):
