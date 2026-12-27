@@ -1,5 +1,5 @@
-import type { BoardView, DashboardView, DataRecord, Document, EntityDocument, FormView, TableView , AdapterError} from "@yadad/core";
-import { ForbiddenError, RecordConflictError, RecordValidationError } from "@yadad/core";
+import type { BoardView, DashboardView, DataRecord, Document, EntityDocument, FormView, TableView } from "@yadad/core";
+import { AdapterError, ForbiddenError, RecordConflictError, RecordValidationError } from "@yadad/core";
 import { aggregateSeries, viewStates } from "@yadad/runtime";
 import { describe, expect, test } from "vitest";
 import { applicableSources, sourceStates } from "./source-states.js";
@@ -54,6 +54,21 @@ describe("createStateAdapter", () => {
     await expect(adapter.batch("task", { create: [{ title: "x" }] }, meta)).rejects.toBeInstanceOf(RecordValidationError);
     expect((await adapter.find("task", {})).total).toBe(2);
     expect(adapter.records()).toEqual(records);
+  });
+
+  test("a move's batch of updates works, and is refused by the refused and conflict states", async () => {
+    const adapter = createStateAdapter(records);
+    const [first, second] = records as [DataRecord, DataRecord];
+    const update = [first, second].map((r) => ({ id: r.id, values: { title: "moved" }, baseVersion: r.version }));
+    for (const source of ["refused", "conflict"] as const) {
+      adapter.configure({ source });
+      await expect(adapter.batch("task", { update }, meta)).rejects.toBeInstanceOf(AdapterError);
+    }
+    expect(adapter.records()).toEqual(records);
+    adapter.configure({ source: "ready" });
+    await expect(adapter.batch("task", { update: [update[0]!, { ...update[1]!, baseVersion: "old" }] }, meta)).rejects.toBeInstanceOf(RecordConflictError);
+    expect(adapter.records()).toEqual(records);
+    expect((await adapter.batch("task", { update }, meta)).updated?.map((r) => r.values["title"])).toEqual(["moved", "moved"]);
   });
 
   test("refused with a 403 throws a forbidden error", async () => {

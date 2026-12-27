@@ -189,7 +189,7 @@ export function createStateAdapter(seed: ViewState | readonly DataRecord[], opti
       return existing; // a no-op patch: the record comes back unchanged
     },
     async batch(entity, ops: BatchOperations, meta): Promise<BatchResult> {
-      refuse(entity, ops.delete?.[0]?.id);
+      refuse(entity, ops.delete?.[0]?.id ?? ops.update?.[0]?.id);
       const t = table(entity);
       for (const del of ops.delete ?? []) {
         const existing = t.get(del.id);
@@ -198,11 +198,24 @@ export function createStateAdapter(seed: ViewState | readonly DataRecord[], opti
           throw new RecordConflictError(`The "${entity}" record was changed since you loaded it.`, existing);
         }
       }
+      // Updates are compared with the records as they were before the batch (RFC 0013 item 6).
+      const updates = (ops.update ?? []).map((u) => {
+        const existing = t.get(u.id);
+        if (!existing) throw new RecordNotFoundError(`No "${entity}" record with id "${u.id}".`);
+        if (existing.version !== u.baseVersion) throw new RecordConflictError(`The "${entity}" record was changed since you loaded it.`, existing);
+        return { existing, values: u.values };
+      });
       const deleted = (ops.delete ?? []).map((d) => d.id);
       for (const id of deleted) t.delete(id);
+      const updated = updates.map(({ existing, values }) => {
+        if (Object.keys(values).length === 0) return existing;
+        const record: DataRecord = { ...existing, entityRevision: meta.entityRevision, version: String(nextVersion++), values: { ...existing.values, ...values } };
+        t.set(record.id, record);
+        return record;
+      });
       const created = (ops.create ?? []).map((values) => make(entity, values, meta));
       for (const record of created) t.set(record.id, record);
-      return { created, deleted };
+      return { created, deleted, updated };
     },
   };
 }
