@@ -21,6 +21,7 @@ import type { FieldType } from '@yadad/core';
 import type { FieldValue } from '@yadad/core';
 import type { FormView } from '@yadad/core';
 import type { GridItem } from '@yadad/core';
+import type { InitialValue } from '@yadad/core';
 import type { KeyboardEvent as KeyboardEvent_2 } from 'react';
 import type { Measure } from '@yadad/core';
 import type { MeasureOp } from '@yadad/core';
@@ -741,6 +742,9 @@ export function setSeriesSort(view: DashboardView, tabId: string, itemId: string
 
 // @public
 export function setSeriesView(view: DashboardView, tabId: string, itemId: string, viewId: string, groupBy: SeriesWidget["groupBy"], measure: Measure): Result;
+
+// @public
+export function setStartingValue(view: FormView, entity: EntityDocument, fieldId: string, value: InitialValue | undefined): Result;
 
 // @public
 export function setStatMeasure(view: DashboardView, tabId: string, itemId: string, measure: Measure): Result;

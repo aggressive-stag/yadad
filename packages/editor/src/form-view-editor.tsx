@@ -8,6 +8,7 @@ import type { DropTarget, RangeSpan, ReorderableRow } from "./drag.js";
 import { flatIndex, insertIndex } from "./drag.js";
 import { useReportChange } from "./report-change.js";
 import { isDirty, redo, undo } from "./session.js";
+import { StartingValuesPanel } from "./starting-values-panel.js";
 import { ParamsPanel } from "./params-panel.js";
 import { paramEntityIds } from "./param-entities.js";
 import { applyEdit, editRunner } from "./save-result.js";
@@ -546,6 +547,7 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, 
         />
       </div>
       <ParamsPanel view={current} entityIds={paramEntityIds(entity, { entities: entities ?? [] })} registry={registry} run={run} announce={announce} base={base} />
+      <StartingValuesPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
       <Section id={`${base}-add`} title="Add to the form">
         {missing.length === 0 ? (
           <p>Every field of {entity.id} is on this form.</p>

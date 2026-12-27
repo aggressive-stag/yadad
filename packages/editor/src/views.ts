@@ -1,6 +1,6 @@
 import { isRowParamBinding } from "@yadad/core";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES_DEFAULT, FORM_ITEM_LABEL_MAX, MEASURE_FIELD_TYPES, RECORD_ACTIONS_MAX, SERIES_DISPLAYS, SERIES_GROUP_FIELD_TYPES, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, jsonPointer, sectionItems, validateDocuments } from "@yadad/core";
-import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormView, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
+import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormInitial, FormView, InitialValue, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
 import type { Json, PatchOperation } from "@yadad/runtime";
 
 // Patches for form and table views. Views are layout only: they reference
@@ -538,6 +538,24 @@ export function setFormRepeat(view: FormView, on: boolean): Result {
   const at = view.repeat !== undefined;
   if (on === (view.repeat === "batch")) return ok([]);
   return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(at, "/repeat", on ? "batch" : undefined)]);
+}
+
+/**
+ * Sets or removes (undefined) the starting value of one field (RFC 0013 item 3). A value the field could
+ * never be saved with is refused with the validator's own words.
+ */
+export function setStartingValue(view: FormView, entity: EntityDocument, fieldId: string, value: InitialValue | undefined): Result {
+  const list = view.initial ?? [];
+  const at = list.findIndex((e) => e.field === fieldId);
+  const next: readonly FormInitial[] =
+    value === undefined ? list.filter((e) => e.field !== fieldId) : at < 0 ? [...list, { field: fieldId, value }] : list.map((e, i) => (i === at ? { field: fieldId, value } : e));
+  if (value !== undefined) {
+    const checked = validateDocuments([entity, { ...view, initial: next }]);
+    const errors = checked.ok ? [] : checked.errors.filter((e) => e.document === view.id && e.path.startsWith("/initial"));
+    if (errors[0]) return { ok: false, error: errors[0] };
+  }
+  const has = view.initial !== undefined;
+  return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(has, "/initial", next.length === 0 ? undefined : (next as unknown as Json))]);
 }
 
 /** Child entities a sub-record section may point at: those carrying a reference back to the form's entity. */
