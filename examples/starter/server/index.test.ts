@@ -84,7 +84,7 @@ describe("records server", () => {
     const f = (c: object) => filterOf(c).then((r) => titles(r).filter((t: string) => t === "Éclair 10" || t.length === 1));
     assert.deepEqual(await f({ op: "contains", field: "title", value: "ÉCL" }), ["Éclair 10"]);
     assert.deepEqual(await f({ op: "contains", field: "title", value: "ecl" }), []);
-    assert.deepEqual(await f({ op: "not", condition: { op: "gt", field: "due", value: "2026-02-01" } }), ["Éclair 10", "A", "B", "D"]);
+    assert.deepEqual(await f({ op: "not", condition: { op: "gt", field: "due", value: "2026-02-01" } }), ["A", "B", "D", "Éclair 10"]);
     await call("DELETE", `/task/${x.id}`);
   });
 
