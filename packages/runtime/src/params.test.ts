@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Condition, DataRecord, ParamDeclaration, QuickFilter } from "@yadad/core";
-import { aggregate } from "./aggregate.js";
+import { aggregate, aggregateSeries } from "./aggregate.js";
 import { boardQuery } from "./board.js";
 import { calendarAnchor, applyParams, applyParamsToQuickFilters, NO_PARAMS, resolveFilter, resolveParams } from "./params.js";
 import type { ReadyParams } from "./params.js";
@@ -164,13 +164,13 @@ describe("an unresolved param never reaches a query (fail closed)", () => {
     expect(decodeURIComponent(urls[0] ?? "")).not.toContain("param");
     expect(JSON.parse(decodeURIComponent(/[?&]filter=([^&]*)/.exec(urls[0] ?? "")?.[1] ?? ""))).toEqual({ op: "or", conditions: [] });
   });
-  test("table filters, named filters, widget filters: aggregate, board and calendar queries match nothing without resolved params", async () => {
+  test("table filters, named filters, widget filters: aggregate and series refuse, board queries match nothing without resolved params", async () => {
     const adapter = { find: async (_entity: string, query: Parameters<typeof runQuery>[1]) => runQuery(records, query) } as unknown as Parameters<typeof aggregate>[0];
     // a table's fixed filter and a widget's filter, joined as the dashboard joins them
     const joined: Condition = { op: "and", conditions: [eqExercise, { op: "gte", field: "weight", value: 0 }] };
-    expect((await aggregate(adapter, "entry", { op: "count" }, { filter: joined, now: NOW })).value).toBe(0);
-    const named: Condition = { op: "not", condition: eqExercise };
-    expect((await aggregate(adapter, "entry", { op: "count" }, { filter: named, now: NOW })).value).toBe(0);
+    await expect(aggregate(adapter, "entry", { op: "count" }, { filter: joined, now: NOW })).rejects.toThrow("param");
+    await expect(aggregate(adapter, "entry", { op: "sum", field: "weight" }, { filter: { op: "not", condition: eqExercise }, now: NOW })).rejects.toThrow("param");
+    await expect(aggregateSeries(adapter, "entry", { groupBy: { field: "exercise" }, measure: { op: "count" } } as Parameters<typeof aggregateSeries>[2], { filter: joined })).rejects.toThrow("param");
     const board = boardQuery({ kind: "board", specVersion: 10, id: "b", entity: "entry", revision: 1, dataSource: "d", groupBy: [{ field: "exercise" }], filter: eqExercise }, { now: NOW });
     expect(board.filter).toBe(MATCHES_NOTHING);
   });

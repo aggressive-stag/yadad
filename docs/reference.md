@@ -134,7 +134,7 @@ A **param** is a value chosen while the app runs: a day, a record, a search text
 
 **In an address.** The host owns the URL. `parseParams(view, text)` from `@yadad/runtime` turns text (a plain object, `URLSearchParams`, a `Map`) into typed values and lists what it refused: an id given twice, text over 500 characters (a reference id over 200), a number that is not finite, a date that does not exist. It reads only declared ids. `formatParams(values)` is the way back.
 
-**Not read yet.** Until the renderer release that follows this one (RFC 0013, card 110b), renderers ignore the `params` prop. A filter that reads a param then matches nothing instead of widening, and a quick filter default or anchor that reads one is left at its usual start. Resolve params yourself with `resolveParams` and `resolveFilter` from `@yadad/runtime` if you query outside a renderer.
+**Not read yet.** Until the renderer release that follows this one (RFC 0013, card 110b), renderers ignore the `params` prop. A filter that reads a param then matches nothing instead of widening (a `count`, `stat` or `series` widget shows an error instead of a number), and a quick filter default or anchor that reads one is left at its usual start. Resolve params yourself with `resolveParams` and `resolveFilter` from `@yadad/runtime` if you query outside a renderer.
 
 ## Form
 

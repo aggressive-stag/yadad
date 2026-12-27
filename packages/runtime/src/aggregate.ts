@@ -1,5 +1,5 @@
 import type { Condition, DataAdapter, FieldValue, Measure, Query, RecordValues, SeriesBucket, SeriesSortBy, SeriesSortDir } from "@yadad/core";
-import { isIsoDate, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX } from "@yadad/core";
+import { conditionParams, isIsoDate, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX } from "@yadad/core";
 import { resolveRelativeDates } from "./condition.js";
 import { walkWithNext } from "./memory-adapter.js";
 
@@ -124,6 +124,16 @@ async function readRecords(
   return { read, total };
 }
 
+/**
+ * The filter a figure is computed over. One that still reads a `{ param }` is refused (the promise rejects):
+ * a count over "nothing" would show a confident 0, which is a wrong number rather than a missing one.
+ */
+function fixedFilter(filter: Condition | undefined, now: Date | undefined): Condition | undefined {
+  if (filter === undefined) return undefined;
+  if (conditionParams(filter).length > 0) throw new Error("This figure reads a param that was not resolved, so it was not computed.");
+  return resolveRelativeDates(filter, now);
+}
+
 export interface AggregateOptions {
   /** The filter to apply: usually the table view's fixed filter and the widget's, joined with `and`. Relative dates are resolved here. */
   readonly filter?: Condition;
@@ -143,7 +153,7 @@ export interface AggregateOptions {
  * before the adapter sees them.
  */
 export async function aggregate(adapter: DataAdapter, entityId: string, measure: Measure, options: AggregateOptions = {}): Promise<AggregateResult> {
-  const filter = options.filter ? resolveRelativeDates(options.filter, options.now) : undefined;
+  const filter = fixedFilter(options.filter, options.now);
   const base = filter ? { filter } : {};
   if (measure.op === "count") {
     // `limit: 0` is the count request: one read, the total is the answer.
@@ -260,7 +270,7 @@ const compareGroup = (dir: SeriesSortDir) => (a: SeriesGroup, b: SeriesGroup): n
  * no chart — the renderer and `widgets.series` own those.
  */
 export async function aggregateSeries(adapter: DataAdapter, entityId: string, spec: SeriesSpec, options: AggregateSeriesOptions = {}): Promise<SeriesResult> {
-  const filter = options.filter ? resolveRelativeDates(options.filter, options.now) : undefined;
+  const filter = fixedFilter(options.filter, options.now);
   const base = filter ? { filter } : {};
   const maxRecords = options.maxRecords ?? AGGREGATE_MAX_RECORDS;
   const pageSize = options.pageSize ?? AGGREGATE_PAGE_SIZE;
