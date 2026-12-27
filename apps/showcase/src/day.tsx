@@ -3,7 +3,7 @@
 import type { DashboardView, DataAdapter, EntityDocument, FormView, Registry, TableView } from "@yadad/core";
 import { DashboardRenderer } from "@yadad/renderer";
 import type { DocumentSet } from "@yadad/renderer";
-import { createMemoryAdapter } from "@yadad/runtime";
+import { createDraftStore, createMemoryAdapter } from "@yadad/runtime";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -91,6 +91,7 @@ function seeded(): DataAdapter {
 
 export function DayPage({ registry }: { readonly registry: Registry<ReactNode> }): ReactNode {
   const [dataSources] = useState<ReadonlyMap<string, DataAdapter>>(() => new Map([["day", seeded()]]));
+  const [drafts] = useState(() => ({ store: createDraftStore(window.localStorage, { scope: "showcase-day" }) }));
   const [day, setDay] = useState("");
   const [exercise, setExercise] = useState("");
   return (
@@ -115,7 +116,7 @@ export function DayPage({ registry }: { readonly registry: Registry<ReactNode> }
           </select>
         </label>
       </div>
-      <DashboardRenderer dashboard={dayHome} documents={set} registry={registry} dataSources={dataSources} params={{ day: day || undefined, exercise: exercise || undefined }} />
+      <DashboardRenderer dashboard={dayHome} drafts={drafts} documents={set} registry={registry} dataSources={dataSources} params={{ day: day || undefined, exercise: exercise || undefined }} />
     </>
   );
 }
