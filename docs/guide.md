@@ -334,7 +334,16 @@ Everything so far is fixed in the document. When a value is chosen while the app
 }
 ```
 
-Until the host gives `list` a value the table asks the server for nothing and says "List: nothing chosen yet." It never shows every task by mistake. `@yadad/runtime` turns an address into typed values with `parseParams(view, new URLSearchParams(location.search))`, and back with `formatParams`. A param can start a quick filter and anchor a calendar too; the [reference](reference.md#params) lists where. The renderers do not read params yet (RFC 0013, card 110b), so today this is for the validator, the runtime and your own queries.
+Until the host gives `list` a value the table asks the server for nothing and says "List: nothing chosen yet." It never shows every task by mistake. `@yadad/runtime` turns an address into typed values with `parseParams(view, new URLSearchParams(location.search))`, and back with `formatParams`. A param can start a quick filter and anchor a calendar too; the [reference](reference.md#params) lists where.
+
+Then pass the same object to every renderer on the page; each view reads the ids it declares:
+
+```tsx
+const [list, setList] = useState<string>();
+<TableRenderer entity={task} view={tasksForList} registry={registry} dataSources={dataSources} params={{ list }} />
+```
+
+When `list` changes the table goes back to page 1. A row edit that was still open is kept and comes back when its record is listed again, so switching lists never loses typed text.
 
 ## Step 7: check the documents, and what a mistake looks like
 

@@ -134,7 +134,16 @@ A **param** is a value chosen while the app runs: a day, a record, a search text
 
 **In an address.** The host owns the URL. `parseParams(view, text)` from `@yadad/runtime` turns text (a plain object, `URLSearchParams`, a `Map`) into typed values and lists what it refused: an id given twice, text over 500 characters (a reference id over 200), a number that is not finite, a date that does not exist. It reads only declared ids. `formatParams(values)` is the way back.
 
-**Not read yet.** Until the renderer release that follows this one (RFC 0013, card 110b), renderers ignore the `params` prop. A filter that reads a param then matches nothing instead of widening (a `count`, `stat` or `series` widget shows an error instead of a number), and a quick filter default or anchor that reads one is left at its usual start. Resolve params yourself with `resolveParams` and `resolveFilter` from `@yadad/runtime` if you query outside a renderer.
+**In the renderers.** All five take the same prop, `params`, a `ParamValues` object (`@yadad/core`). The host may pass a new object on every render: values are compared, not the object.
+
+- While a required param is missing, the view shows the message (once on a dashboard) and reads nothing: no query, no reference choices, no `findOne`.
+- When a value changes, a table goes back to page 1; the viewer's sort and other quick filters stay, and a quick filter the param starts is set to the new value. A board re-reads; a calendar moves to the anchor's period. A late answer for the old value is ignored. Relative defaults ("today") are worked out when the view opens and again when a given value or `now` changes.
+- **Typed text is kept.** A table's open row edit stays open if its record is still listed. If it is not, the edit closes, the table says "Unsaved changes to <name> are kept", and the edit comes back when the record is listed again (or the viewer discards it). Nothing typed is ever saved to another record. A form keeps what was typed, also while a param is missing; it is the same form after the change, so a new record is created from what is on screen. An open edit form and an open record-action dialog stay open and write to their own record.
+- Forms declare params so that a dashboard or a table can pass values through them; a form's fields do not start from params yet (RFC 0013 items 3 and 4).
+
+**Outside a renderer.** Resolve params with `resolveParams` and `resolveFilter` from `@yadad/runtime` before you query. A filter that still holds a `{ "param" }` matches nothing instead of widening.
+
+**In the editor.** Each view editor has a **Params** section: add one, change its label, make it required, optional or give it a default, remove it. The condition builder offers the params whose type fits a field, quick filter defaults can read one, and a calendar picks the date param it opens on.
 
 ## Form
 
