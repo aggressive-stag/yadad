@@ -33,7 +33,8 @@ export interface ResolvedConfig {
   /** True when the account was empty at the start, so every record the server lists is the suite's own. */
   readonly fresh: boolean;
   readonly hasCredential: boolean;
-  readonly today: { readonly zone: string } | undefined;
+  /** The day the seed is built around, when the backend only accepts dates near its own today. */
+  readonly todayIso?: string;
   readonly refusals: Refusals | undefined;
   readonly parent: { readonly entity: string; readonly field: string; readonly values: Values; readonly entityRevision?: number } | undefined;
 }

@@ -114,7 +114,6 @@ function resolve(o: ConformanceOptions, fresh: boolean): ResolvedConfig {
     offers: { cursor, batch: o.offers?.batch !== false, total: o.offers?.total ?? !cursor },
     fresh,
     hasCredential: o.credential !== undefined,
-    today: o.today,
     refusals: o.refusals as Refusals | undefined,
     parent: o.parent === undefined ? undefined : { entity: o.parent.entity, field: o.parent.field, values: { ...o.parent.values }, ...(o.parent.entityRevision === undefined ? {} : { entityRevision: o.parent.entityRevision }) },
   };
@@ -187,7 +186,7 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
     throw new Error(`The account already holds ${held} ${options.entity.id} record(s). The suite writes and deletes records, so it refuses to start here. Use a fresh test account, or set allowExistingRecords: true if every record there may stay as it is.`);
   }
   if (held > 400) throw new Error(`The account holds ${held} ${options.entity.id} records; with allowExistingRecords the suite needs fewer than 400.`);
-  const cfg = resolve(options, held === 0);
+  const cfg: ResolvedConfig = { ...resolve(options, held === 0), ...(todayIso === undefined ? {} : { todayIso }) };
   const live = buildChecks(cfg, an);
 
   const c = new Ctx(cfg, http, an);

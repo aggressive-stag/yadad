@@ -182,6 +182,18 @@ describe("dates near today", () => {
     expect(fake.sent.join("")).not.toContain("2031-05-09");
   });
 
+  it("gives an action's required date input a day near today", async () => {
+    const dated = { ...item, actions: [{ id: "annotate", label: "Annotate", input: [{ id: "on", type: "date" as const, label: "On", required: true }] }] };
+    const f = await startFake({ entities: [dated, owner], credential, preload: [{ entity: "owner", values: { name: "Zed" } }] });
+    try {
+      await runConformance({ baseUrl: f.baseUrl, entity: dated, credential, parent, today: { zone: "UTC" }, clock: at("2031-05-10T12:00:00Z") });
+      expect(f.received.filter((b) => b.includes('"on":"2031-05-10"')).length).toBeGreaterThan(0);
+      expect(f.received.join("")).not.toContain('"on":"2031-03-01"');
+    } finally {
+      await f.close();
+    }
+  });
+
   it("uses the zone's day, not the machine's", async () => {
     const clock = at("2031-05-10T22:30:00Z"); // already the 11th in Auckland
     const { fake } = await against([], { today: { zone: "Pacific/Auckland" }, clock });

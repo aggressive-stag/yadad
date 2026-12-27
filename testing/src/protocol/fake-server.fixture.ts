@@ -37,6 +37,8 @@ export interface Fake {
   readonly rows: (entity: string) => Row[];
   /** Makes a record the credential may not change, in the way a backend would on its own. */
   readonly refused: (entity: string, values: Values, refuses: string[]) => string;
+  /** Every request body the server received. */
+  readonly received: string[];
   /** Every body the server answered, for scanning. */
   readonly sent: string[];
   /** The number of requests, by "METHOD path". */
@@ -54,6 +56,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
   let calls = 0;
   const sent: string[] = [];
   const requests: string[] = [];
+  const received: string[] = [];
   const list = (entity: string): Row[] => {
     if (!rows.has(entity)) rows.set(entity, []);
     return rows.get(entity)!;
@@ -434,6 +437,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
       let text = "";
       for await (const chunk of req) text += chunk;
       requests.push(`${req.method} ${req.url}`);
+      received.push(text);
       if (has("socket-hangup") && (req.url ?? "").includes("zz_no_such_entity")) return void req.socket.destroy();
       const send = (status: number, body?: unknown): void => {
         const echoed = has("echo-credential") && status >= 400 && o.credential !== undefined ? { echo: req.headers[o.credential.header.toLowerCase()] } : {};
@@ -467,6 +471,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
     rows: (entity) => list(entity),
     refused: (entity, values, refuses) => add(entity, values, 1, refuses).id,
     sent,
+    received,
     requests,
   };
 }

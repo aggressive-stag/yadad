@@ -13,6 +13,12 @@ export interface Check {
 }
 
 const never = async (): Promise<void> => undefined;
+
+/** A valid value for each required input of an action, with dates near today when the backend needs that. */
+const actionInput = (cfg: ResolvedConfig, fields: NonNullable<ResolvedConfig["entity"]["actions"]>[number]["input"]): { values: Values; problem?: string } => {
+  const r = analyze({ entity: { ...cfg.entity, fields: fields ?? [] }, ...(cfg.todayIso === undefined ? {} : { todayIso: cfg.todayIso }) });
+  return r.problem === undefined ? { values: r.base } : { values: {}, problem: r.problem };
+};
 const brief = (ids: Iterable<string>): string => [...ids].slice(0, 6).join(", ");
 
 function needRole(an: Analysis, role: Role): string | undefined {
@@ -760,10 +766,6 @@ function actionChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
   const actions = e.actions ?? [];
   const out: Check[] = [];
   const act = (c: Ctx, id: string, rec: Rec, body: Record<string, unknown> = {}) => c.api("POST", `/${c.enc(rec.id)}/actions/${c.enc(id)}`, { body: { entityRevision: c.rev, ...body } });
-  const input = (a: (typeof actions)[number]): { values: Values; problem?: string } => {
-    const r = analyze({ entity: { ...e, fields: a.input ?? [] } });
-    return r.problem === undefined ? { values: r.base } : { values: {}, problem: r.problem };
-  };
   out.push(
     {
       name: "actions: an unknown action is a 404 not-found",
@@ -784,7 +786,7 @@ function actionChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
   }
   for (const a of actions) {
     const n = `action ${a.id}`;
-    const inp = input(a);
+    const inp = actionInput(cfg, a.input);
     const required = (a.input ?? []).filter((f) => f.required === true);
     out.push(
       {
@@ -913,8 +915,8 @@ function canChecks(cfg: ResolvedConfig, an: Analysis): Check[] {
         const reply = await c.api("GET", `/${c.enc(id)}`);
         assert(reply.status === 200, `the refusal fixture's record is not readable: ${describe(reply)}`);
         const r = c.record(reply.json);
-        const inp = analyze({ entity: { ...cfg.entity, fields: a.input ?? [] } });
-        e403(c, await c.api("POST", `/${c.enc(r.id)}/actions/${c.enc(a.id)}`, { body: { input: inp.base, entityRevision: c.rev, baseVersion: r.version } }));
+        const inp = actionInput(cfg, a.input);
+        e403(c, await c.api("POST", `/${c.enc(r.id)}/actions/${c.enc(a.id)}`, { body: { input: inp.values, entityRevision: c.rev, baseVersion: r.version } }));
         await c.untouched(r, "a refused action");
       },
     });
