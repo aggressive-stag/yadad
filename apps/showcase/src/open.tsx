@@ -36,16 +36,17 @@ const repBoard: BoardView = { ...base, kind: "board", id: "rep_board", entity: "
 const logRep: FormView = { ...base, kind: "form", id: "log_rep", entity: "rep", params: [moveParam], sections: [{ id: "main", items: [{ field: "note" }, { field: "day" }] }] };
 const moveReps: TableView = { ...base, kind: "table", id: "move_reps", entity: "rep", title: "Sets", params: [moveParam], filter: { op: "eq", field: "move", value: { param: "move" } }, columns: [{ field: "note" }, { field: "day" }], rowAction: { open: "move_history", label: "History", bind: [{ field: "move", param: "move" }] } };
 const moveHistory: CalendarView = { ...base, kind: "calendar", id: "move_history", entity: "rep", title: "History", dateField: "day", titleField: "note", params: [moveParam], filter: { op: "eq", field: "move", value: { param: "move" } } };
+const moveBoard: BoardView = { ...base, kind: "board", id: "move_board", entity: "rep", title: "By state", groupBy: [{ field: "state" }], titleField: "note", params: [moveParam], filter: { op: "eq", field: "move", value: { param: "move" } } };
 const dayReps: TableView = { ...base, kind: "table", id: "day_reps", entity: "rep", title: "That day", params: [dayParam], filter: { op: "eq", field: "day", value: { param: "day" } }, columns: [{ field: "note" }] };
 
 const widget = (id: string, view: string, y: number) => ({ id, widget: "view" as const, view, x: 0, y, w: 12, h: 6 });
-const movePage: DashboardView = { kind: "dashboard", specVersion: 10, id: "move_page", revision: 1, title: "Exercise", params: [moveParam], tabs: [{ id: "main", title: "Main", items: [widget("sets", "move_reps", 0)] }] };
+const movePage: DashboardView = { kind: "dashboard", specVersion: 10, id: "move_page", revision: 1, title: "Exercise", params: [moveParam], tabs: [{ id: "main", title: "Main", items: [widget("sets", "move_reps", 0), widget("history", "move_history", 6), widget("states", "move_board", 12)] }] };
 const dayPage: DashboardView = { kind: "dashboard", specVersion: 10, id: "day_page", revision: 1, title: "Day", params: [dayParam], tabs: [{ id: "main", title: "Main", items: [widget("sets", "day_reps", 0)] }] };
 const openHome: DashboardView = { kind: "dashboard", specVersion: 10, id: "open_home", revision: 1, title: "Open a view", tabs: [{ id: "main", title: "Main", items: [widget("moves", "moves", 0), widget("calendar", "rep_days", 6), widget("board", "rep_board", 12)] }] };
 
-export const openDocuments = [move, rep, moves, repDays, repBoard, logRep, moveReps, moveHistory, dayReps, movePage, dayPage, openHome] as const;
+export const openDocuments = [move, rep, moves, repDays, repBoard, logRep, moveReps, moveHistory, moveBoard, dayReps, movePage, dayPage, openHome] as const;
 
-const views: readonly ViewDocument[] = [moves, repDays, repBoard, logRep, moveReps, moveHistory, dayReps, movePage, dayPage, openHome];
+const views: readonly ViewDocument[] = [moves, repDays, repBoard, logRep, moveReps, moveHistory, moveBoard, dayReps, movePage, dayPage, openHome];
 const set: DocumentSet = { entities: new Map([[move.id, move], [rep.id, rep]]), views: new Map(views.map((v) => [v.id, v])) };
 
 function seeded(): DataAdapter {
