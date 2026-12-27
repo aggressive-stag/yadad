@@ -100,6 +100,42 @@ A **condition** is a small JSON tree that decides whether something is shown, re
 
 Date values can be relative: `{ "daysFromToday": -7 }`. The runtime resolves them to a day before any query is sent. A condition that is sent to the server as a filter cannot read the viewer. Conditions that decide what a viewer sees (columns, tabs, widgets, actions) can only read the viewer. Form fields can read both. The examples are in the form, table and dashboard below.
 
+## Params
+
+A **param** is a value chosen while the app runs: a day, a record, a search text. A view declares the ones it needs in `params`, reads them in its filters, and the host passes one object of values. Any of the five view kinds can declare them.
+
+```json
+{
+  "kind": "table", "specVersion": 10, "id": "task_search", "entity": "task", "revision": 1, "dataSource": "default",
+  "params": [
+    { "id": "status", "label": "Status", "type": "text", "default": "open" },
+    { "id": "search", "label": "Search", "type": "text", "optional": true }
+  ],
+  "columns": [{ "field": "title" }, { "field": "status" }],
+  "filter": { "op": "and", "conditions": [
+    { "op": "eq", "field": "status", "value": { "param": "status" } },
+    { "op": "contains", "field": "title", "value": { "param": "search" } }
+  ] }
+}
+```
+
+- A param has an `id`, a `label` (1 to 80 characters, shown as "Status: nothing chosen yet.") and a `type`: `text`, `number`, `boolean`, `date`, `datetime` or `reference` (which also names the `entity` whose record it holds). At most 12 per view.
+- A param is in one of three states. **Required** is the default. With a **`default`** it is never missing (a date may use `{ "daysFromToday": 0 }`, a datetime `{ "hoursFromNow": 0 }`). With **`"optional": true`** it may be unset. `default` and `optional` together are refused.
+- `{ "param": "<id>" }` is a value beside `{ "daysFromToday" }`. It works in `eq`, `neq`, `gt`, `gte`, `lt`, `lte` and `contains`, in a view's `filter`, in a table's named `filters` and in a widget's `filter`, and nowhere else: a form item's `visibleWhen`, an action's `visibleWhen` and every viewer condition refuse it. The runtime replaces it before any query, as it does relative dates, so no adapter or server ever sees one.
+- The type must fit the field: a `text` param goes with a text or select field (and `contains`), `number`, `boolean`, `date` and `datetime` with a field of the same type, and a `reference` with a reference field that points at the same entity.
+- A quick filter's `default` may be `{ "param": "<id>" }` (select, text, boolean and reference fields), or a number, date or datetime range may read one in `from` or `to`. The param sets where the filter starts; the viewer can still change or clear it.
+- A calendar may say `"anchor": { "param": "<id>" }`, naming a `date` param: it opens on the period holding that day. Previous and Next stay the viewer's.
+
+**An unset optional param drops its comparison**, but only where "dropped" has one meaning: at the top of a filter, or directly inside `and` conditions from the top. Inside `or` or `not` it is an error, because there dropping could mean everything or nothing.
+
+**A missing required param means no query.** The view shows "Status: nothing chosen yet." and asks the server for nothing. A value of the wrong type (a mangled link) counts as missing, even for a param with a default or an optional one: falling back would show other data than the link asked for.
+
+**Params pass by id.** When one view embeds or opens another (a dashboard widget, `addForm`, `editForm`, `rowAction`), the outer view must declare every param the inner one requires, with the same type, and a same-named param must have the same type on both. The host passes one object for the whole page: a view reads the ids it declares and ignores the rest. A param nothing reads is a warning.
+
+**In an address.** The host owns the URL. `parseParams(view, text)` from `@yadad/runtime` turns text (a plain object, `URLSearchParams`, a `Map`) into typed values and lists what it refused: an id given twice, text over 500 characters (a reference id over 200), a number that is not finite, a date that does not exist. It reads only declared ids. `formatParams(values)` is the way back.
+
+**Not read yet.** Until the renderer release that follows this one (RFC 0013, card 110b), renderers ignore the `params` prop. A filter that reads a param then matches nothing instead of widening, and a quick filter default or anchor that reads one is left at its usual start. Resolve params yourself with `resolveParams` and `resolveFilter` from `@yadad/runtime` if you query outside a renderer.
+
 ## Form
 
 A **form** creates a record of one entity, or edits one: a table's `addForm` opens it empty, its `editForm` opens a row's record in it (a host can also give `FormRenderer` a `record`). Sections hold items; each item names a field and can carry `visibleWhen`, `requiredWhen` and `clearWhenHidden` (drop the typed value when the field hides; editing a record, it sets the field to empty). Fields a form does not list are left as they are when it edits a record.
@@ -247,6 +283,8 @@ The board, form and batch form examples above can be embedded the same way. View
 | Board cards | 1,000 in 50 columns | The first 1,000, and a note. |
 | Calendar entries in a period | 2,000 | The first 2,000, and a note. |
 | Records read for a `stat` or a `series` | 5,000 | The value covers what was read and is marked partial. |
+| Params on a view | 12; a label of 1 to 80 characters | The document is refused. |
+| A text param's value | 500 characters (200 for a reference id) | `parseParams` refuses it and lists it; `resolveParams` counts it as missing. Never cut. |
 | Groups in a `series` | `limit`, 50 by default, at most 200 | A date series keeps the newest; any other keeps the first in the chosen order. |
 
 A server may send less than it is asked for. The records protocol's own default is 50 records a request and its cap is 500.

@@ -109,6 +109,18 @@ A view reads the ids it declares and ignores the rest, so a host can keep one ob
 
 **Size.** Two cards: core and runtime, then renderer, testing and editor.
 
+**Decided while building the contract and runtime half (card 110a).** Where the text above is silent, this is what shipped:
+
+- *Limits.* A view declares at most 12 params, a label is 1 to 80 characters, a `text` value is at most 500 characters and a `reference` id at most 200. They keep a link from carrying a megabyte into a filter, a draft key or a query string. A longer value is refused, never cut.
+- *Wrong type* is missing even when the param has a `default` or is `optional`, not only when it is required. Falling back to the default, or dropping an optional comparison, would show other data than the link asked for. `resolveParams` lists such ids in `rejected` so a renderer can warn once.
+- *Where a param is read.* Only the filters above, quick filter defaults and a calendar's `anchor`. A form item's `visibleWhen`/`requiredWhen`, an action's or a table's `editVisibleWhen`, and every viewer condition refuse a `{ "param" }`, and `evaluateCondition` never matches a condition that still holds one (not even an `or` with a true branch).
+- *Dropping.* "From the top" means through nested `and`s: `and` inside `and` is still droppable, an `and` under an `or` or `not` is not. An `and` whose every comparison was dropped is dropped itself, so it can leave no filter.
+- *A quick filter default* may be `{ "param" }` as a whole for text, select, boolean and reference fields; number, date and datetime ranges read a param only in `from` or `to`; time and tags fields take none.
+- *Passing by id* also covers the table behind a `count`, `stat` or `series` widget, and `rowAction.open`. An inner param with a `default` or `optional` needs no declaration outside; one the outer view does declare must have the same type (and the same entity for a reference) even then.
+- *Unresolved is never wider.* Every query path that has not been given resolved params (the renderers until card 110b) turns a filter that still holds a `{ "param" }` into one that matches nothing, warns once on the console, and an unset quick filter default or anchor is left at its usual start.
+- *`parseParams(view, text)`* takes a plain object, `URLSearchParams` or a `Map`, reads only declared ids (so `__proto__` and `constructor` in the address are ignored, and a declared id named like one is a plain own value), and lists each refused id as `repeated`, `too-long` or `invalid`. Numbers must be plain decimals (no hex, spaces or `+`); dates must exist; instants must be in the stored form. `formatParams(values)` is its inverse.
+- *The unused-param warning* is raised by `validateDocuments`, not `validateDocument`, because passing a param down to another view counts as reading it.
+
 ### 2. A row opens any view
 
 **Source.** The workout log: pressing an exercise opens its logging screen for the current day; pressing a calendar entry opens that day. The task app: pressing a list opens its page. Separately, the review UI has 33 lines of CSS that hide the generated "Open … — …" button text and paint its own word, and the workout log reported the same text reading badly.

@@ -321,6 +321,21 @@ const { viewer } = resolveViewer(findViewerDocument(documents), [{ fact: "role",
 
 The rule only changes what the screen offers. The server is the only authority on what a person may read or write, so it must never send data a viewer may not read. See the [records protocol](records-protocol.md).
 
+## Interlude: a value chosen while the app runs
+
+Everything so far is fixed in the document. When a value is chosen while the app runs (a day, a task list, a search text), the view declares it as a **param** and reads it in its filter, and the host passes the value:
+
+```json
+{
+  "kind": "table", "specVersion": 10, "id": "tasks_for_list", "entity": "task", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "list", "label": "List", "type": "reference", "entity": "list" }],
+  "columns": [{ "field": "title" }],
+  "filter": { "op": "eq", "field": "list", "value": { "param": "list" } }
+}
+```
+
+Until the host gives `list` a value the table asks the server for nothing and says "List: nothing chosen yet." It never shows every task by mistake. `@yadad/runtime` turns an address into typed values with `parseParams(view, new URLSearchParams(location.search))`, and back with `formatParams`. A param can start a quick filter and anchor a calendar too; the [reference](reference.md#params) lists where. The renderers do not read params yet (RFC 0013, card 110b), so today this is for the validator, the runtime and your own queries.
+
 ## Step 7: check the documents, and what a mistake looks like
 
 The starter shows validation errors instead of the app, so a mistake in a document is hard to miss. The same check runs from the command line, which is what a build or CI should run:
