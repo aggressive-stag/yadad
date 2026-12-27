@@ -21,7 +21,7 @@ Nothing here moves authority: the server stays the only one, documents decide wh
 
 ### 1. Params: a value chosen while the app runs
 
-**The contract and runtime half is implemented** (card 110a) in `@yadad/core` 0.22.0 and `@yadad/runtime` 0.24.0: the declarations, `{ "param" }`, the static checks, resolving, `parseParams` and `formatParams`. The renderer prop, the state grid axis and the editor are card 110b; until then renderers ignore params.
+**Implemented** (cards 110a and 110b): the contract and runtime in `@yadad/core` 0.22.0 and `@yadad/runtime` 0.24.0; the renderer prop in `@yadad/renderer` 0.25.0, the state grid axis in `@yadad/runtime` 0.25.0 and `@yadad/testing` 0.18.0, and the editor in `@yadad/editor` 0.23.0.
 
 **Source.** Both apps and a third consumer, a review UI.
 
@@ -122,6 +122,16 @@ A view reads the ids it declares and ignores the rest, so a host can keep one ob
 - *Unresolved is never wider.* Every query path that has not been given resolved params (the renderers until card 110b) turns a filter that still holds a `{ "param" }` into one that matches nothing (a `count`, `stat` or `series` figure is refused with an error instead, since 0 would read as a real number), warns once on the console, and an unset quick filter default or anchor is left at its usual start.
 - *`parseParams(view, text)`* takes a plain object, `URLSearchParams` or a `Map`, reads only declared ids (so `__proto__` and `constructor` in the address are ignored, and a declared id named like one is a plain own value), and lists each refused id as `repeated`, `too-long` or `invalid`. Numbers must be plain decimals (no hex, spaces or `+`); dates must exist; instants must be in the stored form. `formatParams(values)` is its inverse.
 - *The unused-param warning* is raised by `validateDocuments`, not `validateDocument`, because passing a param down to another view counts as reading it.
+
+**Decided while building the renderers, the state grid and the editor (card 110b).**
+
+- *Typed text when a value changes.* It is never dropped without a word and never written to another record. An open inline row edit stays if its record is still listed. If it is not, the edit closes, the values are set aside for that record (and saved to the draft store, if the host gave one), a status line says so with a "Discard changes" button, and the edit comes back when the record is listed again. A form keeps its input, also while a param is missing (it is hidden, not thrown away); it is a new record, so there is no wrong one to write to. An open edit form and an open record-action dialog stay open and write to their own record.
+- *A required param goes missing after the view was shown.* The view stays mounted but hidden, with its effects stopped, so what the viewer had (sort, quick filters, an open drill level, typed text) is there when the value returns. A view that was never ready mounts nothing.
+- *Relative defaults* are worked out when the view opens, and again when a given value or `now` changes, so a render can not move "today" and re-read by itself.
+- *An optional param that is set* counts as a filter for the empty text ("No records match the filters.").
+- *A dashboard* passes the values it resolved (its defaults included) to the views it places, and each resolves its own.
+- *State grid.* A param's sample value is today for a date, the grid's instant for a datetime, the default or a fixed sample for the rest. Embedded views use the samples; only the outer view has the `params` axis.
+- *Editor.* A param's id and type are fixed once added. A dashboard will not remove a param a placed view requires.
 
 ### 2. A row opens any view
 
