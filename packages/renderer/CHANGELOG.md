@@ -1,5 +1,22 @@
 # @yadad/renderer
 
+## 0.24.0
+
+### Minor Changes
+
+- ce6736f: A checklist's add box keeps the cursor after an add (RFC 0013 item 12, which changes RFC 0009 item 3). Before, the new step opened for editing with the cursor in it. Now the add box is emptied and focused, the new step is shown as plain text, and the add is still announced. What a user notices: type a step, press Enter, type the next, with no mouse; to change a step just added, click its text. Documents are unchanged.
+- b6cfd9f: `DashboardRenderer` takes `onSaved(itemId, record)` and `onChanged(itemId)` (RFC 0013 item 11). A form embedded in a dashboard calls both when it saves, `onSaved` first; any other embedded view that writes (an in-place edit, a record action, a board move) calls `onChanged`. A reload calls neither. Nothing changes for a host that does not pass them, and users see no difference.
+- 0ef0b7a: After a conflict, an edit form offers "Load the latest version" (RFC 0013 fix 2). It reads the record again, makes it the base of the form and keeps everything typed; nothing is written until the person presses Save, and that save goes under the newer version, so a second conflict is caught the same way. A field the person typed that the other change also touched is named in a status line with its value now ("Also changed by someone else: Title (now Theirs). Saving replaces it with what you typed."). What a user notices: a new button under the conflict message, and no more copying typed text out of the form before reloading. Without a conflict nothing changes.
+
+### Patch Changes
+
+- 760869e: A dashboard's `now` now reaches tables, counts, stats and series, not only calendars and boards (RFC 0013 fix 4). `TableRenderer` takes an optional `now` for the same purpose. What a user notices: only a host that pins `now` (a preview, a test) sees a change, because relative dates in those widgets' filters ("today") now use the pinned moment instead of the real clock. With no `now`, nothing changes.
+- 31b4a2c: A form no longer loses input typed in the last 400 ms (RFC 0013 fix 3). The pending draft write is flushed, under the old record's key, when `FormRenderer` is handed another record, when it unmounts and when the page is hidden or closed; before, it was cancelled. What a user notices: moving to another record, or closing the tab, right after typing keeps what was typed, and it comes back with the "Restored unsaved changes" notice. A saved or discarded form writes nothing afterwards. In `@yadad/runtime`, `clearDrafts` now remembers when it ran and the store drops a draft typed before that moment, so a late flush after sign-out cannot bring a cleared draft back.
+- 6aa94ab: A series names its measure with the field's label, not its id (RFC 0013 fix 5). What a user notices: the chart's value axis reads "Maximum Estimated 1RM" where it read "Maximum est_1rm". A field with no label still shows its id. The `aggregation` prop is unchanged.
+- 6f1d023: A table's `addForm` now receives the table's `viewer` and `drafts` (RFC 0013 fix 1). Before, the form fell back to the viewer document's defaults and kept no draft. What a user notices: the add form shows and hides fields (and applies `requiredWhen`) for the signed-in viewer, the same as the form view does on its own. A field the viewer may not see no longer appears, and one it may see appears even when the defaults hid it. A field that is `required` on the entity but hidden from the viewer blocks the save with the message `"<field>" is required.`, as that form does on its own. With a draft store, unsaved input in the add form is kept and restored.
+- Updated dependencies [31b4a2c]
+  - @yadad/runtime@0.23.1
+
 ## 0.23.0
 
 ### Minor Changes
