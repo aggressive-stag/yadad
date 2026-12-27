@@ -1,8 +1,10 @@
-import { formatDateTime, instantToLocal, localToInstant, LOCAL_DATETIME_PATTERN } from "@yadad/runtime";
+import { formatDateTime, formatNumberValue, instantToLocal, localToInstant, LOCAL_DATETIME_PATTERN } from "@yadad/runtime";
 
 import { isIsoDatetime } from "@yadad/core";
 import type { DiffSegment, Field, FieldValue, Registry } from "@yadad/core";
 import type { ReactNode } from "react";
+import { isFormattedNumber, NumberEntry } from "./number-entry.js";
+import type { NumberFrame } from "./number-entry.js";
 import type { ReferenceSupport } from "./references.js";
 
 /** Props every Input gets besides its field, value and onChange. */
@@ -60,6 +62,7 @@ export function renderInput(
   references: ReferenceSupport,
   formatting?: FieldFormatting,
   placeholder?: string,
+  numberFrame?: NumberFrame,
 ): ReactNode {
   switch (field.type) {
     case "text": {
@@ -68,7 +71,8 @@ export function renderInput(
     }
     case "number": {
       const { Input } = registry.fields.number;
-      return <Input {...common} field={field} value={asNumber(value)} onChange={onChange} />;
+      if (!isFormattedNumber(field)) return <Input {...common} field={field} value={asNumber(value)} onChange={onChange} />;
+      return <NumberEntry key={field.id} registry={registry} field={field} value={asString(value) ?? asNumber(value)} common={common} onChange={onChange} locale={formatting?.locale} frame={numberFrame} />;
     }
     case "boolean": {
       const { Input } = registry.fields.boolean;
@@ -143,7 +147,9 @@ export function renderDisplay(
     }
     case "number": {
       const { Display } = registry.fields.number;
-      return <Display field={field} value={asNumber(value)} />;
+      const number = asNumber(value);
+      const text = number !== undefined && field.format !== undefined ? formatNumberValue(number, field.format, formatting?.locale) : undefined;
+      return <Display field={field} value={number} {...(text !== undefined ? { text } : {})} />;
     }
     case "boolean": {
       const { Display } = registry.fields.boolean;

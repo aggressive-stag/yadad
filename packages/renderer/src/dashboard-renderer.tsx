@@ -8,6 +8,7 @@ import type {
   EntityDocument,
   GridItem,
   Measure,
+  NumberFieldFormat,
   ParamValues,
   Registry,
   ResolvedViewer,
@@ -16,7 +17,7 @@ import type {
   TableView,
 } from "@yadad/core";
 import { conditionFields, jsonPointer } from "@yadad/core";
-import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, resolveRelativeDates, visibleItems, visibleTabs } from "@yadad/runtime";
+import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, formatMeasureValue, formatNumberValue, resolveRelativeDates, visibleItems, visibleTabs } from "@yadad/runtime";
 import type { AggregateResult, ReadyParams, SeriesResult, SeriesSpec } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadFailure, failureOf } from "./load-failure.js";
@@ -29,6 +30,7 @@ import { BoardRenderer } from "./board-renderer.js";
 import { CalendarRenderer } from "./calendar-renderer.js";
 import { FormRenderer } from "./form-renderer.js";
 import type { FormRendererProps } from "./form-renderer.js";
+import { isFormattedNumber } from "./number-entry.js";
 import { useReferences } from "./references.js";
 import type { DrillStep } from "./table-renderer.js";
 import type { OpenTarget } from "./row-open.js";
@@ -302,10 +304,17 @@ function useFigureClock(view: TableView, widget: object, entity: EntityDocument,
 const numberText = (n: number, formatting: FieldFormatting | undefined): string => new Intl.NumberFormat(formatting?.locale, { maximumFractionDigits: 2 }).format(n);
 const NO_VALUE = "\u2014";
 
-/** A stat's value as text: grouped digits, at most two decimals, a dash for nothing. */
-function formatStat(value: AggregateResult["value"], formatting: FieldFormatting | undefined): string {
+/** A stat's value as text: written as its field is (RFC 0013 item 7), else grouped digits and at most two decimals; a dash for nothing. */
+function formatStat(value: AggregateResult["value"], formatting: FieldFormatting | undefined, write?: (n: number) => string): string {
   if (value === undefined) return NO_VALUE;
-  return typeof value === "number" ? numberText(value, formatting) : value;
+  return typeof value === "number" ? (write ? write(value) : numberText(value, formatting)) : value;
+}
+
+/** The format of the field a measure reads: for `min`, `max`, `sum` and `avg` of one field, not for counts or products. */
+function measureFormat(measure: Measure, entity: EntityDocument): NumberFieldFormat | undefined {
+  if (measure.op === "count" || measure.op === "countDistinct" || "product" in measure) return undefined;
+  const field = entity.fields.find((f) => f.id === measure.field);
+  return field?.type === "number" ? field.format : undefined;
 }
 
 /** Loads a count or a stat and shows it through the registry's count component (a labelled number). */
@@ -369,9 +378,11 @@ function CountLoader({
     return <Count label={widget.label} value={result?.total} {...(capped ? { text: `${numberText(AGGREGATE_MAX_RECORDS, formatting)}+` } : {})} />;
   }
   const value = typeof result?.value === "number" ? result.value : undefined;
+  const format = measureFormat(measure, entity);
+  const write = format === undefined ? undefined : (n: number): string => formatMeasureValue(n, format, measure.op, formatting?.locale);
   return (
     <>
-      <Count label={widget.label} value={value} {...(result ? { text: formatStat(result.value, formatting) } : {})} />
+      <Count label={widget.label} value={value} {...(result ? { text: formatStat(result.value, formatting, write) } : {})} />
       {result?.partial ? (
         <small data-yadad-stat-partial="" role="note">
           Partial: the first {numberText(result.read, formatting)}{result.total > result.read ? ` of ${numberText(result.total, formatting)}` : ""} records.
@@ -516,6 +527,7 @@ function SeriesLoader({
   }
 
   const bucket = widget.groupBy.bucket ?? "day";
+  const format = measureFormat(widget.measure, entity);
   const groups = (result?.groups ?? []).map((g) => ({
     key: g.key,
     label:
@@ -527,12 +539,14 @@ function SeriesLoader({
           ? seriesDateLabel(g.key, bucket, formatting)
           : referenceField
             ? references.display(referenceField, g.key).label
-            : g.key,
+            : groupField !== undefined && isFormattedNumber(groupField) && g.key !== "" && Number.isFinite(Number(g.key))
+              ? formatNumberValue(Number(g.key), groupField.format, formatting?.locale)
+              : g.key,
     value: g.value,
-    text: g.value === undefined ? NO_VALUE : numberText(g.value, formatting),
+    text: g.value === undefined ? NO_VALUE : format !== undefined ? formatMeasureValue(g.value, format, widget.measure.op, formatting?.locale) : numberText(g.value, formatting),
   }));
 
-  return <Series label={widget.label} display={widget.display} groups={groups} skipped={result?.skipped ?? 0} {...(result?.partial ? { partial: result.partial } : {})} loading={result === undefined} measureLabel={measureLabel(widget.measure, entity)} aggregation={widget.measure.op} />;
+  return <Series label={widget.label} display={widget.display} groups={groups} skipped={result?.skipped ?? 0} {...(result?.partial ? { partial: result.partial } : {})} loading={result === undefined} measureLabel={measureLabel(widget.measure, entity)} aggregation={widget.measure.op} {...(format !== undefined ? { formatValue: (n: number) => formatMeasureValue(n, format, undefined, formatting?.locale) } : {})} />;
 }
 
 /** Every widget must point at a view that exists and fits it, with its entity and data source. */

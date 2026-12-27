@@ -1,6 +1,6 @@
 import { AdapterError, RecordValidationError, conditionFields } from "@yadad/core";
 import type { FormView, RecordActionItem, BoardCard, BoardColumn, BoardView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, FieldValue, ReferenceField, ReferenceOption, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, resolveFilter, rowActionVisible, viewEditable } from "@yadad/runtime";
+import { formatNumberValue, BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, resolveFilter, rowActionVisible, viewEditable } from "@yadad/runtime";
 import type { BoardColumnDef, BoardLoad, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -166,6 +166,8 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
     const bind = fieldBindings(action);
     const text = (field: string): string => {
       const value = bindingValues(record, entity)[field];
+      const source = entity.fields.find((f) => f.id === field);
+      if (source?.type === "number" && source.format !== undefined && typeof value === "number") return formatNumberValue(value, source.format, formatting?.locale); // RFC 0013 item 7
       return value === undefined || value === null || value === "" ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
     };
     const locked = bind.map((b) => b.to);
@@ -480,7 +482,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
       ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: writes.busy(entity.id, record.id), onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
       : [];
 
-  const plain = (field: Field, record: DataRecord): string => plainText(field, record.values[field.id], references);
+  const plain = (field: Field, record: DataRecord): string => plainText(field, record.values[field.id], references, formatting?.locale);
 
   const doneDef = view.doneField === undefined ? undefined : entity.fields.find((f) => f.id === view.doneField && f.type === "boolean");
   const toggleDone = (record: DataRecord): void => {

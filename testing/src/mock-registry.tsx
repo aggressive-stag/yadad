@@ -14,7 +14,6 @@ import type {
   Field,
   FieldFrameProps,
   InputProps,
-  NumberField,
   PagerProps,
   PanelProps,
   RecordActionItem,
@@ -39,7 +38,7 @@ import { useEffect, useId, useRef, useState } from "react";
 export const mockRegistry: Registry<ReactNode> = {
   fields: {
     text: { type: "text", Input: MockTextInput, Display: MockTextDisplay },
-    number: { type: "number", Input: MockNumberInput, Display: MockDisplay },
+    number: { type: "number", Input: MockNumberInput, Display: MockNumberDisplay },
     boolean: { type: "boolean", Input: MockBooleanInput, Display: MockDisplay },
     select: { type: "select", Input: MockSelectInput, Display: MockDisplay },
     date: { type: "date", Input: MockDateInput, Display: MockDisplay },
@@ -71,8 +70,10 @@ function MockTextInput(props: FieldInputProps<"text">): ReactNode {
   return <input {...controlProps(props)} type="text" maxLength={props.field.maxLength} {...(props.placeholder !== undefined ? { placeholder: props.placeholder } : {})} value={props.value ?? ""} onChange={(e) => props.onChange(orUndefined(e.target.value))} />;
 }
 
-function MockNumberInput(props: InputProps<NumberField, number>): ReactNode {
-  const { field, value, onChange } = props;
+function MockNumberInput(props: FieldInputProps<"number">): ReactNode {
+  const { field, value, onChange, text, onText } = props;
+  // RFC 0013 item 7: a formatted number is typed into a plain text box.
+  if (onText !== undefined) return <input {...controlProps(props)} type="text" value={text ?? ""} onChange={(e) => onText(e.target.value)} />;
   return (
     <input
       {...controlProps(props)}
@@ -163,6 +164,11 @@ function MockReferenceDisplay({ field, label, status, color }: FieldDisplayProps
 function MockDisplay({ field, value }: DisplayProps<Field, string | number | boolean>): ReactNode {
   const text = value === undefined ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
   return <span data-testid={`display-${field.id}`}>{text}</span>;
+}
+
+/** A formatted number shows the renderer's text (RFC 0013 item 7). */
+function MockNumberDisplay({ field, value, text }: FieldDisplayProps<"number">): ReactNode {
+  return <span data-testid={`display-${field.id}`}>{text ?? (value === undefined ? "" : String(value))}</span>;
 }
 
 /** RFC 0007: the `<time>` element carries the stored instant in dateTime and the renderer's formatted text as its content (fallback: the raw instant). */

@@ -1,6 +1,6 @@
 import { optionLabel, optionValue } from "@yadad/core";
 import type { DataAdapter, EntityDocument, Field, ReferenceDisplayExtras, ReferenceField, ReferenceInputExtras, ReferenceOptions } from "@yadad/core";
-import { loadReferenceFilterChoices, loadReferenceOptions, resolveReferences } from "@yadad/runtime";
+import { formatNumberValue, loadReferenceFilterChoices, loadReferenceOptions, resolveReferences } from "@yadad/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /** The label of a record that no longer exists. */
@@ -165,7 +165,7 @@ export function useReferenceFilterChoices(adapter: DataAdapter | undefined, targ
 }
 
 /** A field value as plain text, for accessible names: references by their loaded label. */
-export function plainText(field: Field, value: unknown, references: ReferenceSupport): string {
+export function plainText(field: Field, value: unknown, references: ReferenceSupport, locale?: string): string {
   if (value === undefined || value === null || value === "") return "";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (field.type === "reference" && typeof value === "string") return references.display(field, value).label;
@@ -173,5 +173,6 @@ export function plainText(field: Field, value: unknown, references: ReferenceSup
     const option = field.options.values.find((o) => optionValue(o) === value);
     if (option !== undefined) return optionLabel(option); // RFC 0008 item 5
   }
+  if (field.type === "number" && field.format !== undefined && typeof value === "number") return formatNumberValue(value, field.format, locale); // RFC 0013 item 7
   return String(value);
 }

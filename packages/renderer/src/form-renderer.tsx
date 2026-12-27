@@ -1,13 +1,14 @@
 import { conditionFields, isParamRef, jsonPointer, sectionItems } from "@yadad/core";
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormItem, FormSection, FormView, ParamValue, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
 import { applyFormRules, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, setFieldValue, setTypedValue, startingDraftId, startingValues, submitBatchCreate, submitEdit, submitForm, withoutUnchanged } from "@yadad/runtime";
-import type { DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { DraftStore, FormState, ReadyParams, RestoredDraft, SubmitResult } from "@yadad/runtime";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { DocumentSet } from "./document-set.js";
 import { checkViewSetup } from "./setup.js";
 import { rebaseHeld, useRecordWrites } from "./record-writes.js";
 import { renderDisplay, renderInput } from "./fields.js";
+import { isFormattedNumber, numberTextErrors } from "./number-entry.js";
 import type { CommonInputProps, FieldFormatting } from "./fields.js";
 import { useReferences } from "./references.js";
 import { SubRecordChecklist } from "./sub-records.js";
@@ -214,7 +215,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     owned.current.set(id ?? "", JSON.stringify(store?.load(view.id, id)?.values));
     return { ...next, values, invalidFields: next.invalidFields.filter((e) => e.path.slice(1) in values) };
   };
-  const fromDraft = (draft: RestoredDraft | null): FormState => (draft ? { values: draft.values, errors: draft.invalidFields } : emptyFormState);
+  const fromDraft = (draft: RestoredDraft | null): FormState => (draft ? { values: draft.values, errors: numberTextErrors(entity.fields, draft.values, draft.invalidFields, formatting?.locale) } : emptyFormState);
 
   const [initial] = useState(() => restore(recordProp === undefined ? draftId : record?.id, record));
   // The record being edited, as of the last load or save: its version is the next save's baseVersion.
@@ -444,7 +445,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     const sentFor = subject;
     const sent = state.values;
     const sentSave = copy.send();
-    let result;
+    let result: SubmitResult;
     if (base) {
       const edit = formEditPatch(entity, view, base, state.values, viewer, formatting?.timeZone);
       const flight = writes.start(entity.id, base);
@@ -457,6 +458,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       result = await submitForm(effective.entity, effective.values, adapter);
     }
     setSaving(false);
+    if (!result.ok) result = { ok: false, errors: numberTextErrors(entity.fields, sent, result.errors, formatting?.locale) };
     if (!base && latest.current.subject !== sentFor) {
       // The form moved on to other values while the write was out: what it says belongs to the old ones.
       const entry = stash.current.get(sentFor ?? "");
@@ -560,7 +562,10 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       setBatchNotice((n) => ({ seq: (n?.seq ?? 0) + 1, text: `Added ${count} ${count === 1 ? entity.id : `${entity.id}s`}.` }));
       for (const record of result.records) onSaved?.(record);
     } else {
-      setBatchErrors(result.errors);
+      setBatchErrors(result.errors.map((error) => {
+        const row = /^\/rows\/(\d+)\//.exec(error.path);
+        return row ? numberTextErrors(entity.fields, rows[Number(row[1])]?.values ?? {}, [error], formatting?.locale, ["rows", row[1]!])[0]! : error;
+      }));
     }
   }
 
@@ -623,11 +628,14 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
         setState(put);
       }
     };
-    return (
-      <FieldFrame key={field.id} inputId={inputId} errorId={errorId} label={item.label ?? field.label} required={field.required === true || rowRules.required.has(field.id)} errors={errors}>
-        {renderInput(registry, field, rowValues[field.id], common, onChange, references, formatting)}
+    const frame = (input: ReactNode, problem?: DocumentError): ReactNode => (
+      <FieldFrame key={field.id} inputId={inputId} errorId={errorId} label={item.label ?? field.label} required={field.required === true || rowRules.required.has(field.id)} errors={errors.length === 0 && problem ? [problem] : errors}>
+        {input}
       </FieldFrame>
     );
+    const input = renderInput(registry, field, rowValues[field.id], common, onChange, references, formatting, undefined, { errorId, frame });
+    // A formatted number frames itself, to say what it could not read.
+    return isFormattedNumber(field) ? <Fragment key={field.id}>{input}</Fragment> : frame(input);
   };
 
   const renderSection = (section: FormSection, rowIndex: number, rowKey: string): ReactNode =>

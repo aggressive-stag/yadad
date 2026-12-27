@@ -2,9 +2,10 @@ import { AdapterError, ForbiddenError, RecordConflictError, RecordNotFoundError,
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, RecordAction, RecordActionItem, RecordValues, Registry, ResolvedViewer } from "@yadad/core";
 import { UNANSWERED_WRITE_HINT, actionNeedsDialog, actionInputDefaults, availableActions, serverValidationIssues, validateActionInput } from "@yadad/runtime";
 import type { ActionsView } from "@yadad/runtime";
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { renderDisplay, renderInput } from "./fields.js";
+import { isFormattedNumber, numberTextErrors } from "./number-entry.js";
 import type { FieldFormatting } from "./fields.js";
 import { rebaseHeld, useRecordWrites } from "./record-writes.js";
 import { useReferences } from "./references.js";
@@ -476,7 +477,7 @@ export function useRecordActions(options: {
   /** Confirm: validate first (the server never sees input the document rules already reject), then act. */
   const confirmDialog = (): void => {
     if (dialog === undefined || dialog.working) return;
-    const issues = validateActionInput(dialog.action, dialog.values);
+    const issues = numberTextErrors(dialog.action.input ?? [], dialog.values, validateActionInput(dialog.action, dialog.values), formatting?.locale, ["input"]);
     if (issues.length > 0) {
       setDialog({ ...dialog, errors: issues });
       return;
@@ -533,16 +534,23 @@ export function useRecordActions(options: {
           const errors = fieldErrors(field);
           const inputId = `yadad-action-${open.action.id}-${open.record.id}-${field.id}`;
           const errorId = `${inputId}-errors`;
-          return (
-            <FieldFrame key={field.id} inputId={inputId} errorId={errorId} label={field.label} required={field.required === true} errors={errors}>
-              <div data-yadad-action-input={field.id}>
-                {renderInput(registry, field, open.values[field.id], { inputId, invalid: errors.length > 0, ...(errors.length > 0 ? { describedBy: errorId } : {}) }, (v) =>
-                setDialog((d) => (d === undefined ? d : { ...d, values: { ...d.values, [field.id]: v ?? null } })),
-                noReferences,
-              )}
-              </div>
+          const frame = (input: ReactNode, problem?: DocumentError): ReactNode => (
+            <FieldFrame key={field.id} inputId={inputId} errorId={errorId} label={field.label} required={field.required === true} errors={errors.length === 0 && problem ? [problem] : errors}>
+              <div data-yadad-action-input={field.id}>{input}</div>
             </FieldFrame>
           );
+          const input = renderInput(
+            registry,
+            field,
+            open.values[field.id],
+            { inputId, invalid: errors.length > 0, ...(errors.length > 0 ? { describedBy: errorId } : {}) },
+            (v) => setDialog((d) => (d === undefined ? d : { ...d, values: { ...d.values, [field.id]: v ?? null } })),
+            noReferences,
+            formatting,
+            undefined,
+            { errorId, frame },
+          );
+          return isFormattedNumber(field) ? <Fragment key={field.id}>{input}</Fragment> : frame(input);
         })}
         {open.conflict === undefined && summaryErrors.length > 0 && <ErrorSummary errors={summaryErrors} />}
         {open.conflict !== undefined && (

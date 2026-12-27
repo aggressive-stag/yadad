@@ -1,6 +1,6 @@
 import { AdapterError, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, RecordValidationError, conditionFields, optionLabel, optionValue } from "@yadad/core";
 import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
+import { formatNumberValue, applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
 import type { CalendarLoad, DateRange, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -153,6 +153,8 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
     const bind = fieldBindings(action);
     const text = (field: string): string => {
       const value = bindingValues(record, entity)[field];
+      const source = entity.fields.find((f) => f.id === field);
+      if (source?.type === "number" && source.format !== undefined && typeof value === "number") return formatNumberValue(value, source.format, formatting?.locale); // RFC 0013 item 7
       return value === undefined || value === null || value === "" ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
     };
     const locked = bind.map((b) => b.to);
@@ -422,7 +424,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
       ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: writes.busy(entity.id, record.id), onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
       : [];
 
-  const plain = (field: Field, record: DataRecord): string => plainText(field, record.values[field.id], references);
+  const plain = (field: Field, record: DataRecord): string => plainText(field, record.values[field.id], references, formatting?.locale);
 
   const byDay = groupByDay(records, view.dateField);
   const today = calendarToday(clock());
@@ -430,7 +432,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
   const colorOf = (record: DataRecord): { slot: number; label: string; color?: string } | undefined => {
     if (!colorField || (colorField.type !== "select" && colorField.type !== "reference")) return undefined;
     const value = record.values[colorField.id];
-    const label = plainText(colorField, value, references);
+    const label = plainText(colorField, value, references, formatting?.locale);
     // RFC 0008 item 8: a reference colour field with `colorFrom` paints the target's own colour;
     // the stable hash stays the fallback when colorFrom is absent or the record did not load.
     if (colorField.type === "reference" && typeof value === "string" && colorField.colorFrom !== undefined) {

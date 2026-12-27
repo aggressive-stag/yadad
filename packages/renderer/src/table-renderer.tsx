@@ -1,8 +1,8 @@
 import { MAX_ROW_ACTION_DEPTH, conditionFields, jsonPointer } from "@yadad/core";
 import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableView } from "@yadad/core";
-import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, setTypedValue, submitEdit, visibleColumns, withoutUnchanged } from "@yadad/runtime";
+import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, formatNumberValue, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, setTypedValue, submitEdit, visibleColumns, withoutUnchanged } from "@yadad/runtime";
 import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { FormRenderer } from "./form-renderer.js";
 import { LoadFailure, failureOf } from "./load-failure.js";
@@ -12,6 +12,7 @@ import type { DocumentSet } from "./document-set.js";
 import { checkViewSetup } from "./setup.js";
 import { instantRangeBounds, localToInstant, LOCAL_DATETIME_PATTERN, REFERENCE_OPTION_LIMIT } from "@yadad/runtime";
 import { renderDisplay, renderInput } from "./fields.js";
+import { isFormattedNumber, numberTextErrors } from "./number-entry.js";
 import type { FieldFormatting } from "./fields.js";
 import { plainText, useReferenceFilterChoices, useReferences } from "./references.js";
 import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js";
@@ -226,7 +227,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
   const derived = useMemo(() => {
     const levels: Level[] = [];
     if (!drill) return { levels, failed: false };
-    const inputs = [documents, viewer, view, entity];
+    const inputs = [documents, viewer, view, entity, formatting?.locale];
     if (levelCache.current.inputs.length !== inputs.length || inputs.some((v, i) => v !== levelCache.current.inputs[i])) {
       levelCache.current = { inputs, byKey: new Map() };
     }
@@ -237,7 +238,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
     for (let i = 0; i < drill.length; i++) {
       const step = drill[i];
       path += `${JSON.stringify([step?.viewId, Object.entries(step?.bindings ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))])}/`;
-      const next = cache.get(path) ?? (step && documents && viewer ? levelFromBindings(parent, i, step, documents, viewer) : undefined);
+      const next = cache.get(path) ?? (step && documents && viewer ? levelFromBindings(parent, i, step, documents, viewer, formatting?.locale) : undefined);
       if (!next) return { levels, failed: true };
       kept.set(path, next);
       levels.push(next);
@@ -245,7 +246,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
     }
     levelCache.current.byKey = kept;
     return { levels, failed: false };
-  }, [drill, documents, viewer, view, entity]);
+  }, [drill, documents, viewer, view, entity, formatting?.locale]);
   const stack: readonly Level[] = controlled ? derived.levels : privateStack;
   const [notice, setNotice] = useState(false);
   const failed = controlled && derived.failed;
@@ -287,15 +288,21 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
     return {
       rowAction: {
         label: (record) => {
-          const bound = first ? text(record, first.field) : "";
-          const here = text(record, level.view.columns[0]?.field ?? "");
+          // Names are read by people: a formatted number is written as its cell writes it.
+          const named = (id: string): string => {
+            const field = level.entity.fields.find((f) => f.id === id);
+            const value = record.values[id];
+            return field !== undefined && isFormattedNumber(field) && typeof value === "number" ? formatNumberValue(value, field.format, formatting?.locale) : text(record, id);
+          };
+          const bound = first ? named(first.field) : "";
+          const here = named(level.view.columns[0]?.field ?? "");
           const name = target.title ?? target.id;
           return `Open ${name}${bound ? ` — ${bound}` : ""}${here && here !== bound ? ` (${here})` : ""}`;
         },
         bindings: (record) => Object.fromEntries(bind.map((b) => [b.to, text(record, b.field)])),
         open: (record) => {
           const bindings = Object.fromEntries(bind.map((b) => [b.to, text(record, b.field)]));
-          const opened = levelFromBindings(level, index, { viewId: action.open, bindings }, documents, viewer);
+          const opened = levelFromBindings(level, index, { viewId: action.open, bindings }, documents, viewer, formatting?.locale);
           if (!opened) return;
           const next: Level = { ...opened, originRow: record.id };
           afterRender.current = () => {
@@ -824,7 +831,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       onChanged?.(); // neighbours (a dashboard's counts and stats) refresh too
     } else {
       // A refused save keeps the draft: the text is still there to fix and retry.
-      setEditing({ ...editing, conflict: result.errors.some((e) => e.code === "conflict"), changed: undefined, state: { ...editing.state, errors: result.errors } });
+      setEditing({ ...editing, conflict: result.errors.some((e) => e.code === "conflict"), changed: undefined, state: { ...editing.state, errors: numberTextErrors(entity.fields, editing.state.values, result.errors, formatting?.locale) } });
       // The row on screen is not what the server has: its permissions, its version or the record itself
       // changed. Reload, so the next Edit starts from the current one instead of conflicting for ever.
       if (result.errors.some((e) => e.code === "forbidden" || e.code === "conflict" || e.code === "not-found")) setReloads((n) => n + 1);
@@ -873,7 +880,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       }
     }
     setRestored(restoredDraft ?? undefined);
-    setEditing({ record, at, state: restoredDraft ? { values: restoredDraft.values, errors: restoredDraft.invalidFields } : emptyFormState });
+    setEditing({ record, at, state: restoredDraft ? { values: restoredDraft.values, errors: numberTextErrors(entity.fields, restoredDraft.values, restoredDraft.invalidFields, formatting?.locale) } : emptyFormState });
   };
 
   const forget = (recordId: string): void =>
@@ -958,6 +965,19 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       onChange,
       references,
       formatting,
+      undefined,
+      // A cell has no frame of its own: text that cannot be read is said under the input.
+      {
+        errorId: `${tableId}-${record.id}-${field.id}-unread`,
+        frame: (input, problem) => (
+          <>
+            {input}
+            {problem !== undefined && !errors.some((e) => e.message === problem.message) && (
+              <span role="alert" id={`${tableId}-${record.id}-${field.id}-unread`} data-yadad-cell-error={field.id}>{problem.message}</span>
+            )}
+          </>
+        ),
+      },
     );
   };
 
@@ -972,7 +992,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     const fixed = view.rowAction?.label;
     if (fixed === undefined) return { label: generated(record) };
     const first = columns[0]?.field;
-    const name = first ? plainText(first, record.values[first.id], references) : "";
+    const name = first ? plainText(first, record.values[first.id], references, formatting?.locale) : "";
     return { label: `${fixed} — ${name || recordName(record) || entity.id}`, text: fixed };
   };
   const hostOpenName = (record: DataRecord): string => {
@@ -1189,14 +1209,17 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
                   : { ...filterControl(field), label: `${name} ${word}` };
                 const key = quickRangeKey(end, field.id);
                 const inputId = `${tableId}-filter-${field.id}-${end}`;
-                return (
-                  <FieldFrame key={key} inputId={inputId} errorId={`${inputId}-errors`} label={control.label} required={false} errors={[]}>
-                    {renderInput(registry, control, quick[key], { inputId, invalid: false }, (v) => {
-                      setQuick((q) => ({ ...q, [key]: v ?? null }));
-                      setPage(0);
-                    }, references)}
+                const frame = (input: ReactNode, problem?: DocumentError): ReactNode => (
+                  <FieldFrame key={key} inputId={inputId} errorId={`${inputId}-errors`} label={control.label} required={false} errors={problem ? [problem] : []}>
+                    {input}
                   </FieldFrame>
                 );
+                const input = renderInput(registry, control, quick[key], { inputId, invalid: false }, (v) => {
+                  setQuick((q) => ({ ...q, [key]: v ?? null }));
+                  setPage(0);
+                }, references, formatting?.locale === undefined ? undefined : { locale: formatting.locale }, undefined, { errorId: `${inputId}-errors`, frame });
+                // A formatted number frames itself, to say what it could not read.
+                return isFormattedNumber(control) ? <Fragment key={key}>{input}</Fragment> : frame(input);
               })}
               </div>
             ) : field.type === "reference" ? (
@@ -1337,7 +1360,7 @@ function combineFilters(view: TableView, entity: EntityDocument, quick: RecordVa
  * non-table target, an unloaded entity, or a binding that is missing or does not
  * parse as its source field's type. Both a click and a supplied `drill` go through it.
  */
-function levelFromBindings(parent: Level, parentIndex: number, step: DrillStep, documents: DocumentSet, viewer: ResolvedViewer): Level | undefined {
+function levelFromBindings(parent: Level, parentIndex: number, step: DrillStep, documents: DocumentSet, viewer: ResolvedViewer, locale?: string): Level | undefined {
   const action = parent.view.rowAction;
   if (!action || opensThroughHost(action) || action.open !== step.viewId || parentIndex >= MAX_ROW_ACTION_DEPTH || !rowActionVisible(action, viewer)) return undefined;
   const target = documents.views.get(action.open);
@@ -1365,7 +1388,13 @@ function levelFromBindings(parent: Level, parentIndex: number, step: DrillStep, 
       values[b.field] = text;
     }
   }
-  const chips = bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${step.bindings[b.to] || "(empty)"}`);
+  // The step keeps numbers as they are stored; the heading writes them as the field does (RFC 0013 item 7).
+  const shownBinding = (b: { readonly field: string; readonly to: string }): string => {
+    const field = parent.entity.fields.find((f) => f.id === b.field);
+    const value = values[b.field];
+    return field !== undefined && isFormattedNumber(field) && typeof value === "number" ? formatNumberValue(value, field.format, locale) : step.bindings[b.to] || "(empty)";
+  };
+  const chips = bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${shownBinding(b)}`);
   return {
     view: target,
     entity: targetEntity,
