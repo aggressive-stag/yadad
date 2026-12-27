@@ -345,6 +345,23 @@ const [list, setList] = useState<string>();
 
 When `list` changes the table goes back to page 1. A row edit that was still open is kept and comes back when its record is listed again, so switching lists never loses typed text.
 
+## Interlude: a row that opens another screen
+
+A `rowAction` with `{ "field", "param" }` bindings can open **any** view: a form, a dashboard, a calendar. The target declares params, and the row fills them:
+
+```jsonc
+"rowAction": { "open": "list_page", "label": "Open list", "bind": [{ "field": "id", "param": "list" }] }
+```
+
+The renderer does not draw the target. It calls `onOpen`, and your app decides where the view goes (a route, a panel):
+
+```tsx
+<TableRenderer entity={list} view={lists} documents={documents} registry={registry} dataSources={dataSources}
+  onOpen={({ view, params }) => navigate(`#${view}?${new URLSearchParams(formatParams(params))}`)} />
+```
+
+Pass `params` from the address back through `parseParams` to the renderer of the opened view. `TableRenderer`, `CalendarRenderer`, `BoardRenderer` and `DashboardRenderer` take `onOpen`; see [row actions](reference.md#row-actions).
+
 ## Step 7: check the documents, and what a mistake looks like
 
 The starter shows validation errors instead of the app, so a mistake in a document is hard to miss. The same check runs from the command line, which is what a build or CI should run:

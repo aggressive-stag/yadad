@@ -29,20 +29,22 @@ export function renderState(state: SourceViewState, context: StateRenderContext,
   const viewer = context.omitViewer ? {} : { viewer: context.viewer };
   // RFC 0013 item 1: the values the state gives the view's params.
   const params = state.render.params ? { params: state.render.params } : {};
+  // RFC 0013 item 2: a host shows the view it is handed; here the grid only records it.
+  const onOpen = context.onOpen;
   switch (view.kind) {
     case "form":
       return entity ? <FormRenderer {...params} {...(state.render.kind === "form" && state.render.rows !== undefined ? { initialRows: state.render.rows } : {})} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
     case "table":
-      return entity ? <TableRenderer {...params} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...viewer} /> : null;
+      return entity ? <TableRenderer {...params} onOpen={onOpen} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...viewer} /> : null;
     case "calendar":
       // The state names the mode and the day the calendar opens on; the viewer may still navigate from there.
-      return entity && state.render.kind === "calendar" ? <CalendarRenderer {...params} key={state.id} initialMode={state.render.mode} initialAnchor={state.render.anchor} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} now={now} {...viewer} /> : null;
+      return entity && state.render.kind === "calendar" ? <CalendarRenderer {...params} onOpen={onOpen} key={state.id} initialMode={state.render.mode} initialAnchor={state.render.anchor} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} now={now} {...viewer} /> : null;
     case "board":
       // The state names the field the board is grouped by; `initialGroupBy` seeds it and the viewer may still switch.
-      return entity && state.render.kind === "board" ? <BoardRenderer {...params} key={state.id} initialGroupBy={state.render.groupBy} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...viewer} /> : null;
+      return entity && state.render.kind === "board" ? <BoardRenderer {...params} onOpen={onOpen} key={state.id} initialGroupBy={state.render.groupBy} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...viewer} /> : null;
     case "dashboard":
       // The state names the tab it sits on; `initialTab` opens it on mount, so no tab click is needed.
-      return <DashboardRenderer {...params} key={state.id} dashboard={view} documents={set} registry={registry} dataSources={dataSources} {...(state.render.kind === "dashboard" ? { initialTab: state.render.tab } : {})} {...viewer} />;
+      return <DashboardRenderer {...params} onOpen={onOpen} key={state.id} dashboard={view} documents={set} registry={registry} dataSources={dataSources} {...(state.render.kind === "dashboard" ? { initialTab: state.render.tab } : {})} {...viewer} />;
   }
 }
 
@@ -59,7 +61,7 @@ export function contextFor(state: SourceViewState, view: ViewDocument, docs: rea
     store.save(state.render.view, undefined, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime() });
     drafts = { store };
   }
-  return { view, entity, documents: docs, registry, adapter, dataSources, drafts, now, viewer: state.viewer, omitViewer: state.omitViewer === true };
+  return { view, entity, documents: docs, registry, adapter, dataSources, drafts, now, viewer: state.viewer, omitViewer: state.omitViewer === true, onOpen: () => undefined };
 }
 
 class Boundary extends Component<{ readonly children: ReactNode }, { readonly error: string | undefined }> {

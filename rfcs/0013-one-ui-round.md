@@ -175,6 +175,18 @@ This also covers opening one known record: bind `id` to the reference param that
 
 **Size.** One card, after item 1.
 
+**Decided while building (card 110e).**
+
+- *Components are not quite "none".* A button's name and its visible text were one string, so `ButtonProps` gains `text`: `label` stays the accessible name ("Log sets — Squat") and `text` is what is drawn ("Log sets"). A component set that ignores it draws the whole name. `CalendarEntry` and `BoardCard` gain `openable: false` (this record has nothing to pass, so draw no open control) and `openLabel` (the control's name when the action has a `label`). There the whole entry is the control, so no fixed text is drawn.
+- *Which record a labelled button names.* The first shown column as a person reads it (a reference by its label), else the entity id.
+- *A value of the wrong type* for its param, bound or shared, means no control on that row, optional param or not, with one console warning per param. Leaving it out would let the target's default stand in and show other data.
+- *A required param an outer view declares `optional`* does not count as supplied for a `param` action: a row press has no other source, so `validateDocuments` refuses it.
+- *`"id"`* fills only a reference param on the row's own entity, not a text param.
+- *Forms* read no params until items 3 and 4, so a form param that a row action binds is not reported as unused.
+- *The console warning* for a missing `onOpen` is given once per mounted view.
+- *The state checks* pass `context.onOpen`, press one offered row and report `open-target`.
+- *Editor.* The row action panel is one component for all three views; setting an action keeps its `label` and `visibleWhen`.
+
 ### 3. What a new record starts with
 
 **Source.** The workout log: the form starts from the last set's weight and reps, and keeps them after a save, so the next set is one press. The task app: a task added on a list's page belongs to that list. The workout log also has an action whose date input should start at today.

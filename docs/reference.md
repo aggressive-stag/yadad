@@ -130,7 +130,7 @@ A **param** is a value chosen while the app runs: a day, a record, a search text
 
 **A missing required param means no query.** The view shows "Status: nothing chosen yet." and asks the server for nothing. A value of the wrong type (a mangled link) counts as missing, even for a param with a default or an optional one: falling back would show other data than the link asked for.
 
-**Params pass by id.** When one view embeds or opens another (a dashboard widget, `addForm`, `editForm`, `rowAction`), the outer view must declare every param the inner one requires, with the same type, and a same-named param must have the same type on both. The host passes one object for the whole page: a view reads the ids it declares and ignores the rest. A param nothing reads is a warning.
+**Params pass by id.** When one view embeds or opens another (a dashboard widget, `addForm`, `editForm`, `rowAction`), the outer view must declare every param the inner one requires (except those a [`param` row action](#row-actions) binds), with the same type, and a same-named param must have the same type on both. The host passes one object for the whole page: a view reads the ids it declares and ignores the rest. A param nothing reads is a warning.
 
 **In an address.** The host owns the URL. `parseParams(view, text)` from `@yadad/runtime` turns text (a plain object, `URLSearchParams`, a `Map`) into typed values and lists what it refused: an id given twice, text over 500 characters (a reference id over 200), a number that is not finite, a date that does not exist. It reads only declared ids. `formatParams(values)` is the way back.
 
@@ -190,7 +190,7 @@ Table keys:
 - `addForm` names a form over the same entity; the table then offers an add button that opens it. The form gets the table's viewer and draft store, so its `visibleWhen` and `requiredWhen` follow the signed-in viewer. A field the entity requires but the form hides from this viewer blocks the save with a message naming the field.
 - `editForm` names a form over the same entity that is not a batch composer; each row then gets an Edit button that opens that record in the form, in place of the table. A save sends only the fields the viewer changed, with the loaded version as `baseVersion`, and a record changed elsewhere shows a conflict message in the form, with a "Load the latest version" button: it takes the newer record as the form's base, keeps what was typed, names a field both sides changed, and writes nothing until the person presses Save. Fields the form does not show are left as they are. It can be the same form as `addForm`, and sits beside `rowAction` and editable columns.
 - `editVisibleWhen` (optional, needs `editForm`) is a condition over the row's values and the viewer, written like a form item's `visibleWhen`: only rows it holds for get the Edit button, for example `{ "op": "not", "condition": { "op": "in", "field": "status", "values": ["closed"] } }`. It only narrows: a row with `can.update: false` has no button either way.
-- `rowAction` opens another table view from a row and fills its filter from the row (`bind`). It opens table views only.
+- `rowAction` says what a press on a row opens: see [Row actions](#row-actions).
 - `recordActions` lists the entity's actions this view offers on each row. A press runs, or asks first. An action the record or viewer withholds is not rendered.
 - A column's `compare` shows what changed in a text cell, against the previous or next row, or against another text field of the same record.
 
@@ -217,6 +217,27 @@ Table keys:
   "columns": [{ "field": "text" }, { "field": "done" }]
 }
 ```
+
+### Row actions
+
+`rowAction` is `{ "open", "bind", "label"?, "mode"?, "visibleWhen"? }`, on tables, calendars (a press on an entry) and boards (on a card). Its `bind` entries are all of one kind:
+
+- **`{ "field", "to" }`: a table, in place.** `open` is a table view. It takes the view's place, with a Back button, filtered by `eq(to, row[field])`. Chains are at most 3 hops with no revisits. `mode` may only be `"replace"`.
+- **`{ "field", "param" }`: any view, shown by the host** (RFC 0013 item 2). `open` is any view in the set. The renderer calls `onOpen({ view, params })` and the host shows it. `params` holds the bound values, plus every param the two views share by id (resolved, defaults included), and only params the target declares. A select field fills a `text` param; the reserved field `id` fills a `reference` to the row's own entity. The target must declare each bound param with the field's type, and each other param it requires must be declared here with the same type. `mode` is refused, and these opens count towards no chain.
+
+```jsonc
+"rowAction": { "open": "exercise_page", "label": "Log sets", "bind": [{ "field": "id", "param": "exercise" }] }
+```
+
+`label` is the control's fixed text, 1 to 40 characters; its accessible name still names the record ("Log sets — Squat"). Record values cannot be put inside it. Without `label` the text is "Open <title> — …". On a calendar or board the whole entry is the control, so `label` only names it.
+
+With a `param` action:
+
+- Without `onOpen` the rows are plain, and the console says why once.
+- A row whose bound field is empty has no control when the target requires that param. A row holding a value the param cannot take never has one.
+- A press on an entry's or card's checkbox, Edit, action or move control does not open anything.
+
+`visibleWhen` (a viewer condition) hides either kind from viewers it does not hold for.
 
 When the server answers a page with a `next` cursor and no total, the table pages with Previous and Next. A server can also send a `notice` with a page; the table shows it in a status region.
 

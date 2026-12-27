@@ -89,7 +89,7 @@ createRoot(root).render(
   <StrictMode>
     <App
       registry={registry}
-      initialPage={window.location.hash === "#states" ? "states" : window.location.hash === "#review" ? "review" : window.location.hash === "#day" ? "day" : "views"}
+      initialPage={window.location.hash === "#states" ? "states" : window.location.hash === "#review" ? "review" : window.location.hash === "#day" ? "day" : window.location.hash === "#open" ? "open" : "views"}
       stress={params.get("stress") === "1"}
       empty={params.get("empty") === "1"}
       {...(params.get("stress") === "1" ? { roots: [...defaultRoots, ...STRESS_ROOTS] } : {})}
