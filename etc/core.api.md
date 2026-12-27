@@ -159,6 +159,7 @@ export interface BoardView {
     readonly id: string;
     // (undocumented)
     readonly kind: "board";
+    readonly params?: readonly ParamDeclaration[];
     // (undocumented)
     readonly recordActions?: readonly string[];
     // (undocumented)
@@ -173,6 +174,14 @@ export interface BoardView {
 
 // @public
 export interface BooleanField extends FieldBase {
+    // (undocumented)
+    readonly type: "boolean";
+}
+
+// @public (undocumented)
+export interface BooleanParam extends ParamBase {
+    // (undocumented)
+    readonly default?: boolean;
     // (undocumented)
     readonly type: "boolean";
 }
@@ -313,6 +322,7 @@ export interface CalendarProps<N> {
 
 // @public
 export interface CalendarView {
+    readonly anchor?: ParamRef;
     readonly colorField?: string;
     readonly dataSource: string;
     readonly dateField: string;
@@ -332,6 +342,7 @@ export interface CalendarView {
     readonly listStart?: CalendarListStart;
     readonly maxEntriesPerDay?: number;
     readonly modes?: readonly CalendarMode[];
+    readonly params?: readonly ParamDeclaration[];
     // (undocumented)
     readonly recordActions?: readonly string[];
     // (undocumented)
@@ -364,7 +375,7 @@ export const COMPARE_NEIGHBOURS: readonly ["previousRow", "nextRow"];
 export type CompareNeighbour = (typeof COMPARE_NEIGHBOURS)[number];
 
 // @public
-export type ComparisonValue = Scalar | RelativeDate | RelativeInstant;
+export type ComparisonValue = Scalar | RelativeDate | RelativeInstant | ParamRef;
 
 // @public
 export type Component<P, N> = (props: P) => N;
@@ -387,7 +398,7 @@ export type Condition =
 | {
     readonly op: "contains";
     readonly field: string;
-    readonly value: string;
+    readonly value: string | ParamRef;
 }
 /** No value (missing, null or blank text), or any value. */
 | {
@@ -429,6 +440,9 @@ export function conditionFields(condition: Condition): string[];
 
 // @public (undocumented)
 export type ConditionOp = Condition["op"];
+
+// @public
+export function conditionParams(condition: Condition | undefined): string[];
 
 // @public
 export function conditionViewerFacts(condition: Condition): string[];
@@ -523,6 +537,15 @@ export interface ContractDescription {
         readonly key: string;
         readonly description: string;
     }[];
+    readonly params: {
+        readonly types: readonly ParamType[];
+        readonly max: number;
+        readonly labelMax: number;
+        readonly textMax: number;
+        readonly referenceMax: number;
+        readonly ops: readonly ConditionOp[];
+        readonly example: string;
+    };
     readonly series: {
         readonly displays: readonly SeriesDisplay[];
         readonly buckets: readonly SeriesBucket[];
@@ -585,6 +608,7 @@ export interface DashboardView {
     readonly id: string;
     // (undocumented)
     readonly kind: "dashboard";
+    readonly params?: readonly ParamDeclaration[];
     // (undocumented)
     readonly revision: number;
     // (undocumented)
@@ -631,6 +655,13 @@ export interface DateField extends FieldBase {
     readonly type: "date";
 }
 
+// @public (undocumented)
+export interface DateParam extends ParamBase {
+    readonly default?: string | RelativeDate;
+    // (undocumented)
+    readonly type: "date";
+}
+
 // @public
 export interface DatetimeDisplayExtras {
     // (undocumented)
@@ -651,6 +682,13 @@ export interface DatetimeInputExtras {
     readonly maxLocal?: string;
     // (undocumented)
     readonly minLocal?: string;
+}
+
+// @public (undocumented)
+export interface DatetimeParam extends ParamBase {
+    readonly default?: string | RelativeInstant;
+    // (undocumented)
+    readonly type: "datetime";
 }
 
 // @public
@@ -898,6 +936,7 @@ export interface FormView {
     readonly id: string;
     // (undocumented)
     readonly kind: "form";
+    readonly params?: readonly ParamDeclaration[];
     readonly repeat?: "batch";
     // (undocumented)
     readonly revision: number;
@@ -966,6 +1005,9 @@ export function isIsoDatetime(value: string): boolean;
 
 // @public
 export function isPaletteColor(hex: string): boolean;
+
+// @public
+export function isParamRef(value: unknown): value is ParamRef;
 
 // @public
 export function isRelativeDate(value: unknown): value is RelativeDate;
@@ -1053,6 +1095,14 @@ export interface NumberField extends FieldBase {
     readonly unit?: string;
 }
 
+// @public (undocumented)
+export interface NumberParam extends ParamBase {
+    // (undocumented)
+    readonly default?: number;
+    // (undocumented)
+    readonly type: "number";
+}
+
 // @public
 export function optionColor(option: string | StaticOptionValue): string | undefined;
 
@@ -1113,6 +1163,42 @@ export interface PanelProps<N> {
     readonly title?: string;
 }
 
+// @public
+export const PARAM_LABEL_MAX = 80;
+
+// @public
+export const PARAM_OPS: readonly ["eq", "neq", "gt", "gte", "lt", "lte", "contains"];
+
+// @public
+export const PARAM_REFERENCE_MAX = 200;
+
+// @public
+export const PARAM_TEXT_MAX = 500;
+
+// @public
+export const PARAM_TYPES: readonly ["text", "number", "boolean", "date", "datetime", "reference"];
+
+// @public
+export type ParamDeclaration = TextParam | NumberParam | BooleanParam | DateParam | DatetimeParam | ReferenceParam;
+
+// @public
+export interface ParamRef {
+    // (undocumented)
+    readonly param: string;
+}
+
+// @public
+export const PARAMS_MAX = 12;
+
+// @public (undocumented)
+export type ParamType = (typeof PARAM_TYPES)[number];
+
+// @public
+export type ParamValue = string | number | boolean;
+
+// @public
+export type ParamValues = Readonly<Record<string, ParamValue | undefined>>;
+
 // @public (undocumented)
 export interface PropertySpec {
     // (undocumented)
@@ -1146,14 +1232,14 @@ export interface QuickFilter {
 }
 
 // @public
-export type QuickFilterDefault = string | boolean | readonly string[] | QuickFilterRange;
+export type QuickFilterDefault = string | boolean | readonly string[] | QuickFilterRange | ParamRef;
 
 // @public
 export interface QuickFilterRange {
     // (undocumented)
-    readonly from?: string | number;
+    readonly from?: string | number | ParamRef;
     // (undocumented)
-    readonly to?: string | number;
+    readonly to?: string | number | ParamRef;
 }
 
 // @public
@@ -1318,6 +1404,14 @@ export type ReferenceOptions = {
     readonly options: readonly ReferenceOption[];
     readonly more: boolean;
 };
+
+// @public (undocumented)
+export interface ReferenceParam extends ParamBase {
+    readonly default?: string;
+    readonly entity: string;
+    // (undocumented)
+    readonly type: "reference";
+}
 
 // @public
 export interface Registry<N> {
@@ -1625,6 +1719,7 @@ export interface TableView {
     // (undocumented)
     readonly kind: "table";
     readonly pageSize?: number;
+    readonly params?: readonly ParamDeclaration[];
     readonly quickFilters?: readonly QuickFilter[];
     readonly recordActions?: readonly string[];
     // (undocumented)
@@ -1679,6 +1774,14 @@ export interface TextField extends FieldBase {
 export interface TextInputExtras {
     // (undocumented)
     readonly placeholder?: string;
+}
+
+// @public (undocumented)
+export interface TextParam extends ParamBase {
+    // (undocumented)
+    readonly default?: string;
+    // (undocumented)
+    readonly type: "text";
 }
 
 // @public

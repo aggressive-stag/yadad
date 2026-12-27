@@ -285,7 +285,8 @@ export type ParamValue = string | number | boolean;
  */
 export type ParamValues = Readonly<Record<string, ParamValue | undefined>>;
 
-interface ParamBase {
+/** What every param declaration has, whatever its type. */
+export interface ParamBase {
   /** Unique among the view's params. */
   readonly id: string;
   /** Names the param to a person: "Exercise: nothing chosen yet." 1 to PARAM_LABEL_MAX characters. */

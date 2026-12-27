@@ -4,7 +4,6 @@
 // that cannot be resolved never widens a query: the filter that reads it matches nothing instead.
 
 import {
-  ID_PATTERN,
   PARAM_REFERENCE_MAX,
   PARAM_TEXT_MAX,
   isIsoDate,
@@ -241,6 +240,3 @@ export function calendarAnchor(view: Pick<CalendarView, "anchor">, params: Ready
   const value = params.values.get(view.anchor.param);
   return typeof value === "string" && isIsoDate(value) ? value : undefined;
 }
-
-/** True when `id` could be a param id. `parseParams` only reads declared ids, but a host may check its own keys with this. */
-export const isParamId = (id: string): boolean => ID_PATTERN.test(id);

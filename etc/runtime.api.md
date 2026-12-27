@@ -23,6 +23,9 @@ import type { FormView } from '@yadad/core';
 import type { GridItem } from '@yadad/core';
 import type { Measure } from '@yadad/core';
 import type { Page } from '@yadad/core';
+import type { ParamDeclaration } from '@yadad/core';
+import type { ParamValue } from '@yadad/core';
+import type { ParamValues } from '@yadad/core';
 import type { Query } from '@yadad/core';
 import type { QuickFilter } from '@yadad/core';
 import type { RecordAction } from '@yadad/core';
@@ -114,6 +117,15 @@ export function applyFormRules(entity: EntityDocument, view: FormView, values: R
 };
 
 // @public
+export function applyParams(condition: Condition, params: ReadyParams): Condition | undefined;
+
+// @public (undocumented)
+export function applyParams(condition: Condition | undefined, params: ReadyParams): Condition | undefined;
+
+// @public
+export function applyParamsToQuickFilters(filters: readonly QuickFilter[] | undefined, params: ReadyParams): readonly QuickFilter[] | undefined;
+
+// @public
 export function applyPatch<T>(doc: T, patch: readonly PatchOperation[]): PatchResult<T>;
 
 // @public
@@ -202,6 +214,7 @@ export interface BoardQueryOptions {
     readonly now?: Date;
     // (undocumented)
     readonly offset?: number;
+    readonly params?: ReadyParams;
 }
 
 // @public
@@ -222,6 +235,9 @@ export const CALENDAR_MAX_RECORDS = 2000;
 
 // @public
 export const CALENDAR_PAGE_SIZE = 500;
+
+// @public
+export function calendarAnchor(view: Pick<CalendarView, "anchor">, params: ReadyParams): string | undefined;
 
 // @public
 export interface CalendarDay {
@@ -456,6 +472,9 @@ export function findViewerDocument(documents: Iterable<Document_2>): ViewerDocum
 export function formatDateTime(value: string, options?: DateTimeOptions): string;
 
 // @public
+export function formatParams(values: ParamValues): Record<string, string>;
+
+// @public
 export function formEditPatch(entity: EntityDocument, view: FormView, record: DataRecord, touched: RecordValues, viewer?: ResolvedViewer): {
     readonly entity: EntityDocument;
     readonly patch: RecordValues;
@@ -523,6 +542,9 @@ export function instantToLocal(instant: string, timeZone: string): string;
 export function isoWeekMonday(date: Date): string;
 
 // @public
+export const isParamId: (id: string) => boolean;
+
+// @public
 export type Json = string | number | boolean | null | readonly Json[] | {
     readonly [key: string]: Json;
 };
@@ -572,7 +594,19 @@ export function localIsoDate(now: Date): string;
 export function localToInstant(local: string, timeZone: string): string;
 
 // @public
+export const MATCHES_NOTHING: Condition;
+
+// @public
 export type MeasureValue = number | string | undefined;
+
+// @public
+export interface MissingParams {
+    readonly message: string;
+    readonly missing: readonly ParamDeclaration[];
+    readonly rejected: readonly string[];
+    // (undocumented)
+    readonly status: "missing";
+}
 
 // @public
 export type MoveBlockedReason = "other" | "before-min" | "after-max";
@@ -615,6 +649,33 @@ export type MovePlan =
 export function neighbourQuery(query: Query, column: TableColumn): Query;
 
 // @public
+export const NO_PARAMS: ReadyParams;
+
+// @public
+export type ParamRefusal = "repeated" | "too-long" | "invalid";
+
+// @public
+export interface ParamsHolder {
+    // (undocumented)
+    readonly params?: readonly ParamDeclaration[] | undefined;
+}
+
+// @public
+export type ParamText = Readonly<Record<string, string | readonly string[] | undefined>> | Iterable<readonly [string, string]>;
+
+// @public
+export function paramValueFits(param: ParamDeclaration, value: unknown): value is ParamValue;
+
+// @public (undocumented)
+export interface ParsedParams {
+    readonly refused: readonly RefusedParam[];
+    readonly values: ParamValues;
+}
+
+// @public
+export function parseParams(view: ParamsHolder, text: ParamText): ParsedParams;
+
+// @public
 export function parsePointer(pointer: string): string[];
 
 // @public (undocumented)
@@ -652,6 +713,14 @@ export const quickRangeKey: (end: "from" | "to", fieldId: string) => string;
 
 // @public
 export function rangeCondition(dateField: string, range: DateRange, filter?: Condition, now?: Date): Condition;
+
+// @public
+export interface ReadyParams {
+    // (undocumented)
+    readonly status: "ready";
+    readonly unset: ReadonlySet<string>;
+    readonly values: ReadonlyMap<string, ParamValue>;
+}
 
 // @public
 export const REFERENCE_OPTION_LIMIT = 200;
@@ -694,11 +763,22 @@ export interface ReferenceOptionsResult {
     readonly total: number;
 }
 
+// @public (undocumented)
+export interface RefusedParam {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly reason: ParamRefusal;
+}
+
 // @public
 export function resetDraftWarning(): void;
 
 // @public (undocumented)
 export function resolveComparisonValue(value: ComparisonValue, now: Date | undefined): Scalar;
+
+// @public (undocumented)
+export type ResolvedParams = ReadyParams | MissingParams;
 
 // @public
 export interface ResolvedReference {
@@ -706,6 +786,12 @@ export interface ResolvedReference {
     // (undocumented)
     readonly label: string;
 }
+
+// @public
+export function resolveFilter(condition: Condition | undefined, params?: ReadyParams, now?: Date): Condition | undefined;
+
+// @public
+export function resolveParams(view: ParamsHolder, given: ParamValues | undefined, now?: Date): ResolvedParams;
 
 // @public
 export function resolveReferenceColors(adapter: DataAdapter, target: EntityDocument, colour: Field, ids: readonly string[]): Promise<ReadonlyMap<string, string>>;
