@@ -46,6 +46,8 @@ export type StateCheck =
   | "notice-missing"
   | "axis-missing"
   | "grid-fault"
+  /** A document names a data source key the host does not provide (option `dataSources`). */
+  | "data-source-missing"
   | "params-missing"
   | "params-ignored"
   /** A `param` row action offers the wrong records, or `onOpen` was given the wrong thing. */
@@ -102,6 +104,12 @@ export interface CheckViewStatesOptions {
   readonly render: (state: SourceViewState, context: StateRenderContext) => ReactNode;
   /** Passed to `render` as `context.registry`. Defaults to the mock registry. */
   readonly registry?: Registry<ReactNode>;
+  /**
+   * The data source keys your host provides. Each view among `documents` that names
+   * another key adds one `data-source-missing` problem to the first result. Unset: not checked, and
+   * every key a document names is served.
+   */
+  readonly dataSources?: readonly string[];
   /** The moment relative dates resolve against. Required, so the states are the same on every run. */
   readonly now: Date;
   /** The most data states (see `viewStates`). */
@@ -196,12 +204,23 @@ export async function checkViewStatesReport(options: CheckViewStatesOptions): Pr
     .filter((axis) => !grid.axes.some((a) => a.id === axis))
     .map((axis) => ({ check: "axis-missing" as const, message: `state grid for view "${view.id}" has no "${axis}" axis — its states are silently absent` }));
 
+  const provided = options.dataSources;
+  const missingSources: StateProblem[] =
+    provided === undefined
+      ? []
+      : documents.filter(isView).flatMap((d) =>
+          "dataSource" in d && !provided.includes(d.dataSource)
+            ? [{ check: "data-source-missing" as const, message: `${d.kind} view "${d.id}" uses data source "${d.dataSource}", which the host does not provide. It provides: ${provided.map((k) => `"${k}"`).join(", ") || "none"}.` }]
+            : [],
+        );
+
   const results: StateCheckResult[] = [];
   for (const state of grid.states) {
     const problems = await checkState(state, view, entity, documents, registry, keys, options, skip);
     results.push({ id: state.id, label: state.label, problems: problems.filter((p) => !skip.has(p.check)) });
   }
   const gridProblems: StateProblem[] = [
+    ...(skip.has("data-source-missing") ? [] : missingSources),
     ...(skip.has("axis-missing") ? [] : missingAxes),
     ...(skip.has("grid-fault") ? [] : grid.skipped.filter((s) => s.kind === "fault").map((s) => ({ check: "grid-fault" as const, message: `${s.id}: ${s.reason}` }))),
   ];

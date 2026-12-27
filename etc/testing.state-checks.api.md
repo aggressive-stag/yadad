@@ -23,6 +23,7 @@ export function checkViewStates(options: CheckViewStatesOptions): Promise<StateC
 
 // @public (undocumented)
 export interface CheckViewStatesOptions {
+    readonly dataSources?: readonly string[];
     readonly documents: readonly Document_2[];
     // (undocumented)
     readonly embeddedLimit?: ViewStatesOptions["embeddedLimit"];
@@ -48,7 +49,9 @@ export function checkViewStatesReport(options: CheckViewStatesOptions): Promise<
 export function problems(results: readonly StateCheckResult[]): string[];
 
 // @public
-export type StateCheck = "render-threw" | "console-error" | "yadad-warning" | "field-shown-but-hidden" | "field-missing" | "required-marker" | "accessible-name" | "error-message" | "viewer-visibility" | "editable-offered" | "editable-missing" | "can-fields-offered" | "can-fields-missing" | "group-by-ignored" | "mode-ignored" | "anchor-ignored" | "action-offered" | "action-missing" | "done-missing" | "done-offered" | "saved-filter" | "diff-missing" | "diff-offered" | "sort-offered" | "sort-missing" | "quick-default" | "notice-missing" | "axis-missing" | "grid-fault" | "params-missing" | "params-ignored"
+export type StateCheck = "render-threw" | "console-error" | "yadad-warning" | "field-shown-but-hidden" | "field-missing" | "required-marker" | "accessible-name" | "error-message" | "viewer-visibility" | "editable-offered" | "editable-missing" | "can-fields-offered" | "can-fields-missing" | "group-by-ignored" | "mode-ignored" | "anchor-ignored" | "action-offered" | "action-missing" | "done-missing" | "done-offered" | "saved-filter" | "diff-missing" | "diff-offered" | "sort-offered" | "sort-missing" | "quick-default" | "notice-missing" | "axis-missing" | "grid-fault"
+/** A document names a data source key the host does not provide (option `dataSources`). */
+| "data-source-missing" | "params-missing" | "params-ignored"
 /** A `param` row action offers the wrong records, or `onOpen` was given the wrong thing. */
 | "open-target" | "too-many-skipped";
 

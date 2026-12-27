@@ -344,6 +344,24 @@ A request that gets no answer (offline, a name that does not resolve, a lost con
 
 A server may send less than it is asked for. The records protocol's own default is 50 records a request and its cap is 500.
 
+## Checking your views
+
+`checkViewStates` from `@yadad/testing/state-checks` renders every state of a view with your renderer and reports the ones that break. [The testing README](../testing/README.md#check-every-state-of-your-views) has the setup and every option.
+
+The values it generates stay inside the limits the entity declares (a form's draft may also hold what a condition compares with, and the values just past it, which can be outside them):
+
+| Limit | Generated values |
+|---|---|
+| `maxLength` | Short samples are cut to it. The "long text" record holds exactly that many characters (at most 10,000). |
+| `min`, `max`, `step` | Numbers, dates and times are inside them and on the step. |
+| `options` | A select takes one of them. |
+
+`dataSources` is the list of data source keys your host provides. A view that names another key fails the run with `data-source-missing`, which names the view, the key and the keys provided. Without it, every key a document names is served.
+
+```ts
+const results = await checkViewStates({ view: "task_table", documents, render, now, dataSources: ["tasks"] });
+```
+
 ## Checking a backend
 
 `@yadad/testing/protocol` checks that a server speaks the [records protocol](records-protocol.md), over HTTP. It is for a backend's own CI. It imports `@yadad/core`, `@yadad/runtime` and Vitest, and nothing that needs React or a DOM, so it runs on plain Node.
