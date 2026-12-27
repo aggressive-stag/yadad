@@ -1,7 +1,7 @@
-import { isParamRef, isRelativeDate, isRelativeInstant, optionValue } from "@yadad/core";
-import type { Condition, EntityDocument, Field, FieldValue, ParamDeclaration, ParamRef, Registry, RelativeDate, RelativeInstant, ViewerDocument, ViewerFact } from "@yadad/core";
+import { PERIOD_UNITS, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant, optionValue } from "@yadad/core";
+import type { Condition, EntityDocument, Field, FieldValue, ParamDeclaration, ParamRef, PeriodStart, PeriodUnit, Registry, RelativeDate, RelativeInstant, ViewerDocument, ViewerFact } from "@yadad/core";
 import type { ReactNode } from "react";
-import { buildGroup, describeComparisonValue, isViewerComparison, OPERATOR_WORDS, operatorsFor, paramsFor, parseGroup, roundTrips, takesParam, takesRelativeDate, takesRelativeInstant, takesValue } from "./conditions.js";
+import { buildGroup, describeComparisonValue, isViewerComparison, OPERATOR_WORDS, operatorsFor, paramsFor, parseGroup, roundTrips, takesParam, takesPeriodStart, takesRelativeDate, takesRelativeInstant, takesValue } from "./conditions.js";
 import type { Comparison, Group } from "./conditions.js";
 import { renderInput } from "./inputs.js";
 import { asText, choiceField, describeCondition, pickLabel } from "./ui.js";
@@ -23,7 +23,7 @@ interface DraftComparison {
   readonly field: string;
   /** Only for "fieldEqFact": the viewer fact id the record field is compared with (RFC 0009 item 1). */
   readonly fact?: string | undefined;
-  readonly value?: FieldValue | RelativeDate | DraftRelativeDate | RelativeInstant | DraftRelativeInstant | ParamRef | undefined;
+  readonly value?: FieldValue | RelativeDate | DraftRelativeDate | RelativeInstant | DraftRelativeInstant | PeriodStart | ParamRef | undefined;
   readonly values?: readonly FieldValue[] | undefined;
 }
 
@@ -74,6 +74,11 @@ const isRelative = (v: DraftComparison["value"]): v is RelativeDate | DraftRelat
 const INSTANT_MODES = { fixed: "A fixed date and time", relative: "Hours from now" } as const;
 const isRelativeNow = (v: DraftComparison["value"]): v is RelativeInstant | DraftRelativeInstant => v !== undefined && v !== null && isRelativeInstant(v);
 const HOURS_FIELD: Field = { id: "hours_from_now", type: "number", label: "Hours from now (negative: ago)", step: 1 };
+const PERIOD_MODE = "The start of a day, week, month or year";
+const isPeriod = (v: DraftComparison["value"]): v is PeriodStart => v !== undefined && v !== null && isPeriodStart(v);
+const UNIT_WORDS: Readonly<Record<PeriodUnit, string>> = { day: "Day", week: "Week (from Monday)", month: "Month", year: "Year" };
+const UNIT_FIELD = choiceField("period_unit", "Start of", PERIOD_UNITS.map((u) => UNIT_WORDS[u]));
+const PERIODS_FIELD: Field = { id: "periods_from_now", type: "number", label: "Periods from the current one (negative: before)", step: 1 };
 const FIXED = "A fixed value";
 const paramChoice = (name: string): string => `The chosen ${name}`;
 const isParam = (v: DraftComparison["value"]): v is ParamRef => v !== undefined && v !== null && isParamRef(v);
@@ -157,7 +162,8 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
     // fieldEqFact needs a fact to compare against: default it to the first declared one (RFC 0009 item 1).
     const keepNow = c !== undefined && isRelativeNow(c.value) && takesRelativeInstant("datetime", op);
     const keepParam = c !== undefined && isParam(c.value) && takesParam(op);
-    setComparison(i, { op, fact: op === "fieldEqFact" ? facts[0]?.id : undefined, value: keep || keepNow || keepParam ? c.value : undefined, values: undefined });
+    const keepPeriod = c !== undefined && isPeriod(c.value) && takesPeriodStart("date", op);
+    setComparison(i, { op, fact: op === "fieldEqFact" ? facts[0]?.id : undefined, value: keep || keepNow || keepPeriod || keepParam ? c.value : undefined, values: undefined });
   };
 
   const onSource = (i: number, source: keyof typeof SOURCES) => {
@@ -233,8 +239,9 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
                 ? [{ words: INSTANT_MODES.relative, value: { hoursFromNow: 0 } }]
                 : [];
             const fixedWords = takesRelativeDate(f.type, c.op) ? DATE_MODES.fixed : takesRelativeInstant(f.type, c.op) ? INSTANT_MODES.fixed : FIXED;
-            const sourcesOfValue = [{ words: fixedWords, value: undefined }, ...relative, ...extra];
-            const modeShown = isParam(c.value) ? paramChoice(paramName(c.value.param)) : isRelative(c.value) || isRelativeNow(c.value) ? relative[0]?.words : fixedWords;
+            const periods: typeof extra = takesPeriodStart(f.type, c.op) ? [{ words: PERIOD_MODE, value: { startOf: "week" } }] : [];
+            const sourcesOfValue = [{ words: fixedWords, value: undefined }, ...relative, ...periods, ...extra];
+            const modeShown = isParam(c.value) ? paramChoice(paramName(c.value.param)) : isPeriod(c.value) ? PERIOD_MODE : isRelative(c.value) || isRelativeNow(c.value) ? relative[0]?.words : fixedWords;
             return (
               <div key={i} data-yadad-condition-comparison={`${id}-${i}`} style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)", alignItems: "center", marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
                 {facts.length > 0 && renderInput(registry, choiceField("source", "Compare", Object.values(SOURCES)), SOURCES.field, { inputId: `${id}-source-${i}`, invalid: false }, () => onSource(i, "viewer"))}
@@ -272,7 +279,20 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
                           if (v !== modeShown) setComparison(i, { value: sourcesOfValue.find((x) => x.words === v)?.value });
                         })
                       : null}
-                    {isParam(c.value)
+                    {isPeriod(c.value) && (
+                      <>
+                        {renderInput(registry, UNIT_FIELD, UNIT_WORDS[c.value.startOf], { inputId: `${id}-unit-${i}`, invalid: false }, (v) => {
+                          const unit = PERIOD_UNITS.find((u) => UNIT_WORDS[u] === v);
+                          if (unit && isPeriod(c.value)) setComparison(i, { value: { ...c.value, startOf: unit } });
+                        })}
+                        {renderInput(registry, PERIODS_FIELD, c.value.offset ?? 0, { inputId: `${id}-offset-${i}`, invalid: false }, (v) => {
+                          if (!isPeriod(c.value)) return;
+                          const { offset: _offset, ...rest } = c.value;
+                          setComparison(i, { value: typeof v === "number" && Number.isInteger(v) ? { ...rest, offset: v } : rest });
+                        })}
+                      </>
+                    )}
+                    {isParam(c.value) || isPeriod(c.value)
                       ? null
                       : isRelativeNow(c.value)
                       ? renderInput(registry, HOURS_FIELD, c.value.hoursFromNow, { inputId: `${id}-hours-${i}`, invalid: false }, (v) =>

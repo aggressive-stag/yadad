@@ -752,6 +752,9 @@ export function setTableAddForm(view: TableView, forms: readonly FormView[], for
 export function setTableEditForm(view: TableView | CalendarView | BoardView, forms: readonly FormView[], formId: string | undefined): Result;
 
 // @public
+export function setTableEmptyText(view: TableView, text: string): PatchOperation[];
+
+// @public
 export function setTableFilter(view: TableView, condition: Condition | undefined): Result;
 
 // @public

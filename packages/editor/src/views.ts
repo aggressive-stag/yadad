@@ -367,6 +367,13 @@ export function setTableSort(view: TableView, sort: SortSpec | undefined): Patch
   return setOptional(view.sort !== undefined, "/sort", sort ? [{ field: sort.field, dir: sort.dir }] : undefined);
 }
 
+/** Sets what the table says when it has no records; empty text goes back to "No records yet.". */
+export function setTableEmptyText(view: TableView, text: string): PatchOperation[] {
+  if (text === (view.emptyText ?? "")) return [];
+  const trimmed = text.trim();
+  return setOptional(view.emptyText !== undefined, "/emptyText", trimmed === "" ? undefined : trimmed);
+}
+
 /** Sets rows per page; undefined goes back to the default. */
 export function setPageSize(view: TableView, pageSize: number | undefined): PatchOperation[] {
   return setOptional(view.pageSize !== undefined, "/pageSize", pageSize);

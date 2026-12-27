@@ -14,7 +14,7 @@ import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import type { ConditionDraft } from "./condition-builder.js";
 import { asText, choiceField, describeCondition, propertyInput, toolbarStyle } from "./ui.js";
 import { ViewerRule } from "./viewer-rule.js";
-import { setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
+import { setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableEmptyText, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
 import { EditVisibleRule } from "./edit-visible-rule.js";
 import { QuickFiltersPanel } from "./quick-filters-panel.js";
 import { ParamsPanel } from "./params-panel.js";
@@ -55,6 +55,7 @@ type DirectionLabel = keyof typeof DIRECTIONS;
 
 interface Settings {
   readonly title: string;
+  readonly emptyText: string;
   readonly pageSize: number | undefined;
   readonly sortField: string | undefined;
   readonly sortDir: "asc" | "desc";
@@ -62,6 +63,7 @@ interface Settings {
 
 const settingsOf = (view: TableView): Settings => ({
   title: view.title ?? "",
+  emptyText: view.emptyText ?? "",
   pageSize: view.pageSize,
   sortField: view.sort?.[0]?.field,
   sortDir: view.sort?.[0]?.dir ?? "asc",
@@ -151,6 +153,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
   const applySettings = () =>
     run([
       ...setTableTitle(current, settings.title),
+      ...setTableEmptyText(current, settings.emptyText),
       ...setPageSize(current, settings.pageSize),
       ...setTableSort(current, settings.sortField ? { field: settings.sortField, dir: settings.sortDir } : undefined),
     ]);
@@ -296,6 +299,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
       <Section id={`${base}-settings`} title="Table settings">
         <div data-yadad-editor-toolbar="" style={toolbarStyle}>
           {propertyInput(registry, `${base}-title`, { id: "title", type: "text", label: "Title" }, settings.title, (v) => setSettings((s) => ({ ...s, title: asText(v) })))}
+          {propertyInput(registry, `${base}-empty`, { id: "empty_text", type: "text", label: "Text when there are no records", maxLength: 200 }, settings.emptyText, (v) => setSettings((s) => ({ ...s, emptyText: asText(v) })))}
           {propertyInput(registry, `${base}-page`, { id: "page_size", type: "number", label: "Rows per page", min: 1, max: 1000, step: 1 }, settings.pageSize, (v) =>
             setSettings((s) => ({ ...s, pageSize: typeof v === "number" ? v : undefined })),
           )}

@@ -4,8 +4,8 @@
 // Anything deeper is shown intact in words and can be replaced, never dropped
 // (ARCHITECTURE.md §6).
 
-import { isParamRef, isRelativeDate, isRelativeInstant } from "@yadad/core";
-import type { ComparisonValue, Condition, Field, FieldType, ParamDeclaration, Scalar, ViewerCondition } from "@yadad/core";
+import { isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant } from "@yadad/core";
+import type { PeriodStart, ComparisonValue, Condition, Field, FieldType, ParamDeclaration, Scalar, ViewerCondition } from "@yadad/core";
 
 /** One comparison of a field against a value; "not" applies to the comparison itself. */
 export interface Comparison {
@@ -80,6 +80,21 @@ export function takesRelativeInstant(type: FieldType, op: Comparison["op"]): boo
   return type === "datetime" && (op === "eq" || op === "neq" || op === "gt" || op === "gte" || op === "lt" || op === "lte");
 }
 
+/** The ops on a date or datetime field that can compare with the start of a period (RFC 0013 item 9). */
+export function takesPeriodStart(type: FieldType, op: Comparison["op"]): boolean {
+  return (type === "date" || type === "datetime") && (op === "eq" || op === "neq" || op === "gt" || op === "gte" || op === "lt" || op === "lte");
+}
+
+/** The start of a period in words: "the start of this week", "the start of last month", "the start of the year in 2 years". */
+export function describePeriodStart(value: PeriodStart): string {
+  const offset = value.offset ?? 0;
+  const unit = value.startOf;
+  if (offset === 0) return unit === "day" ? "the start of today" : `the start of this ${unit}`;
+  if (offset === -1) return unit === "day" ? "the start of yesterday" : `the start of last ${unit}`;
+  if (offset === 1) return unit === "day" ? "the start of tomorrow" : `the start of next ${unit}`;
+  return offset < 0 ? `the start of the ${unit} ${-offset} ${unit}s ago` : `the start of the ${unit} in ${offset} ${unit}s`;
+}
+
 /** A relative instant in words: "now", "in 2 hours", "24 hours ago". */
 export function describeRelativeInstant(hours: number): string {
   if (hours === 0) return "now";
@@ -116,6 +131,7 @@ export function describeComparisonValue(value: ComparisonValue | undefined, para
   if (isParamRef(value)) return `the chosen ${paramName(value.param)}`;
   if (isRelativeDate(value)) return Number.isInteger(value.daysFromToday) ? describeRelativeDate(value.daysFromToday) : "…";
   if (isRelativeInstant(value)) return Number.isInteger(value.hoursFromNow) ? describeRelativeInstant(value.hoursFromNow) : "…";
+  if (isPeriodStart(value)) return describePeriodStart(value);
   return typeof value === "boolean" ? (value ? "yes" : "no") : String(value);
 }
 
@@ -208,6 +224,7 @@ export function compareToCondition(c: Comparison): Condition | undefined {
       // A relative date still being typed has no whole number yet.
       if (isRelativeDate(c.value) && !Number.isInteger(c.value.daysFromToday)) return undefined;
       if (isRelativeInstant(c.value) && !Number.isInteger(c.value.hoursFromNow)) return undefined;
+      if (isPeriodStart(c.value) && c.value.offset !== undefined && !Number.isInteger(c.value.offset)) return undefined;
       body = { op: c.op, field: c.field, value: c.value };
       break;
   }
@@ -255,6 +272,7 @@ export function valueFits(type: FieldType, value: ComparisonValue | readonly Sca
   if (isParamRef(value)) return true; // its type is the param's declaration, which `paramsFor` matched
   if (isRelativeDate(value)) return type === "date" && Number.isInteger(value.daysFromToday);
   if (isRelativeInstant(value)) return type === "datetime" && Number.isInteger(value.hoursFromNow);
+  if (isPeriodStart(value)) return (type === "date" || type === "datetime") && (value.offset === undefined || Number.isInteger(value.offset));
   const list: readonly Scalar[] = Array.isArray(value) ? value : [value as Scalar];
   if (list.some((v) => typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")) return false;
   switch (type) {
