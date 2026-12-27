@@ -25,6 +25,7 @@ import type { KeyboardEvent as KeyboardEvent_2 } from 'react';
 import type { Measure } from '@yadad/core';
 import type { MeasureOp } from '@yadad/core';
 import type { NamedFilter } from '@yadad/core';
+import type { ParamDeclaration } from '@yadad/core';
 import type { PatchOperation } from '@yadad/runtime';
 import type { PointerEvent as PointerEvent_2 } from 'react';
 import type { QuickFilterDefault } from '@yadad/core';
@@ -442,6 +443,9 @@ export function optionValuesFromRows(rows: readonly OptionRowDraft[]): readonly 
 export function panelFromInstant(instant: string | undefined): string | null;
 
 // @public
+export type ParamsView = FormView | TableView | CalendarView | BoardView | DashboardView;
+
+// @public
 export function propertiesFromField(field: Field): RecordValues;
 
 // @public
@@ -606,6 +610,9 @@ export function setBoardTitle(view: BoardView, title: string): PatchOperation[];
 export function setBoardTitleField(view: BoardView, entity: EntityDocument, fieldId: string | undefined): PatchOperation[];
 
 // @public
+export function setCalendarAnchor(view: CalendarView, paramId: string | undefined): Result;
+
+// @public
 export function setCalendarColorField(view: CalendarView, fieldId: string | undefined): PatchOperation[];
 
 // @public
@@ -763,6 +770,9 @@ export function setViewerFactDefault(doc: ViewerDocument, factId: string, value:
 
 // @public
 export function setViewerFactLabel(doc: ViewerDocument, factId: string, label: string): Result_3;
+
+// @public
+export function setViewParams(view: ParamsView, params: readonly ParamDeclaration[]): Result;
 
 // @public (undocumented)
 export function startSession<T extends Document_2>(doc: T): EditSession<T>;

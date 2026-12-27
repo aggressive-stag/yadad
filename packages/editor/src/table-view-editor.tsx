@@ -17,6 +17,8 @@ import { ViewerRule } from "./viewer-rule.js";
 import { rowActionTargets, setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, setRowAction, setRowActionVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
 import { EditVisibleRule } from "./edit-visible-rule.js";
 import { QuickFiltersPanel } from "./quick-filters-panel.js";
+import { ParamsPanel } from "./params-panel.js";
+import { paramEntityIds } from "./param-entities.js";
 import { RecordActionsPanel } from "./record-actions.js";
 import type { RowActionContext } from "./views.js";
 
@@ -269,7 +271,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
     run(setTableFilter(current, built), () => {
       setFilterOpen(false);
       setFilterDraft(undefined);
-      announce(built === undefined ? "Rows always match: cleared." : `Rows always match: ${describeCondition(built, label)}.`);
+      announce(built === undefined ? "Rows always match: cleared." : `Rows always match: ${describeCondition(built, label, undefined, (id) => current.params?.find((p) => p.id === id)?.label ?? id)}.`);
     });
   };
   const removeFilter = () => {
@@ -349,7 +351,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
         )}
         {current.filter ? (
           <p>
-            Rows always match: {describeCondition(current.filter, label)}.
+            Rows always match: {describeCondition(current.filter, label, undefined, (id) => current.params?.find((p) => p.id === id)?.label ?? id)}.
             <Button label="Edit rows always match" type="button" variant="secondary" disabled={false} onPress={openFilter} />
           </p>
         ) : (
@@ -365,6 +367,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
               label="rows always match"
               registry={registry}
               entity={entity}
+              params={current.params}
               draft={filterDraft}
               onChange={setFilterDraft}
               current={current.filter}
@@ -378,6 +381,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
           </div>
         )}
       </Section>
+      <ParamsPanel view={current} entityIds={paramEntityIds(entity, context)} registry={registry} run={run} announce={announce} base={base} />
       <SavedFiltersPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
       {context && (
         <Section id={`${base}-row-action`} title="Row action">
@@ -476,7 +480,7 @@ function SavedFiltersPanel({ view, entity, registry, run, announce, base }: Save
       {filters.length === 0 ? <p>None yet.</p> : null}
       {filters.map((f, i) => (
         <p key={f.id} data-yadad-saved-filter={f.id}>
-          {f.name}: {describeCondition(f.condition, label)}.{" "}
+          {f.name}: {describeCondition(f.condition, label, undefined, (id) => view.params?.find((p) => p.id === id)?.label ?? id)}.{" "}
           <Button label={`Edit saved filter ${f.name}`} type="button" variant="secondary" disabled={false} onPress={() => openRow(i)} />{" "}
           <Button label={`Remove saved filter ${f.name}`} type="button" variant="secondary" disabled={false} onPress={() => run(setTableFilters(view, filters.filter((_, j) => j !== i)), () => announce(`Saved filter "${f.name}" removed.`))} />
         </p>
@@ -487,7 +491,7 @@ function SavedFiltersPanel({ view, entity, registry, run, announce, base }: Save
       {editing !== undefined && (
         <div data-yadad-saved-filter-builder="" style={{ marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
           {propertyInput(registry, `${base}-sf-name`, { id: "saved_filter_name", type: "text", label: "Name" }, name, (v) => setName(asText(v)))}
-          <ConditionBuilder id={`${base}-sf-cond`} label="rows match" registry={registry} entity={entity} draft={draft} onChange={setDraft} current={undefined} onReplace={() => setDraft(draftFor(entity, undefined))} />
+          <ConditionBuilder id={`${base}-sf-cond`} label="rows match" registry={registry} entity={entity} params={view.params} draft={draft} onChange={setDraft} current={undefined} onReplace={() => setDraft(draftFor(entity, undefined))} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)", marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
             <Button label="Apply saved filter" type="button" variant="primary" disabled={built === undefined || name.trim() === ""} onPress={applyRow} />
             <Button label="Cancel saved filter" type="button" variant="secondary" disabled={false} onPress={() => setEditing(undefined)} />

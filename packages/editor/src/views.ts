@@ -1,5 +1,5 @@
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES_DEFAULT, FORM_ITEM_LABEL_MAX, MEASURE_FIELD_TYPES, RECORD_ACTIONS_MAX, SERIES_DISPLAYS, SERIES_GROUP_FIELD_TYPES, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, jsonPointer, sectionItems, validateDocuments } from "@yadad/core";
-import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormView, GridItem, Measure, MeasureOp, NamedFilter, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition } from "@yadad/core";
+import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormView, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition } from "@yadad/core";
 import type { Json, PatchOperation } from "@yadad/runtime";
 
 // Patches for form and table views. Views are layout only: they reference
@@ -1143,4 +1143,20 @@ export function setBoardRowAction(view: BoardView, entity: EntityDocument, conte
   if (problem) return { ok: false, error: { path: problem.path, code: problem.code, message: problem.message, hint: problem.hint } };
   if (JSON.stringify(view.rowAction) === JSON.stringify(action)) return ok([]);
   return ok(setOptional(view.rowAction !== undefined, path, action as unknown as Json));
+}
+
+/** Any view document: all five kinds may declare params. */
+export type ParamsView = FormView | TableView | CalendarView | BoardView | DashboardView;
+
+/** Replaces the view's params (RFC 0013 item 1); an empty list removes the key. The validator refuses removing one that is still read. */
+export function setViewParams(view: ParamsView, params: readonly ParamDeclaration[]): Result {
+  if (JSON.stringify(view.params ?? []) === JSON.stringify(params)) return ok([]);
+  return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(view.params !== undefined, "/params", params.length > 0 ? (params as unknown as Json) : undefined)]);
+}
+
+/** Sets or clears the date param a calendar opens on and follows (RFC 0013 item 1). */
+export function setCalendarAnchor(view: CalendarView, paramId: string | undefined): Result {
+  if (paramId !== undefined && !view.params?.some((p) => p.id === paramId && p.type === "date")) return fail(["anchor"], `"${paramId}" is not a date param of this calendar.`, "Add a date param first.");
+  if (view.anchor?.param === paramId) return ok([]);
+  return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(view.anchor !== undefined, "/anchor", paramId === undefined ? undefined : { param: paramId })]);
 }

@@ -1,7 +1,7 @@
-import { isRelativeDate, isRelativeInstant, optionValue } from "@yadad/core";
-import type { Condition, EntityDocument, Field, FieldValue, Registry, RelativeDate, RelativeInstant, ViewerDocument, ViewerFact } from "@yadad/core";
+import { isParamRef, isRelativeDate, isRelativeInstant, optionValue } from "@yadad/core";
+import type { Condition, EntityDocument, Field, FieldValue, ParamDeclaration, ParamRef, Registry, RelativeDate, RelativeInstant, ViewerDocument, ViewerFact } from "@yadad/core";
 import type { ReactNode } from "react";
-import { buildGroup, describeComparisonValue, isViewerComparison, OPERATOR_WORDS, operatorsFor, parseGroup, roundTrips, takesRelativeDate, takesRelativeInstant, takesValue } from "./conditions.js";
+import { buildGroup, describeComparisonValue, isViewerComparison, OPERATOR_WORDS, operatorsFor, paramsFor, parseGroup, roundTrips, takesParam, takesRelativeDate, takesRelativeInstant, takesValue } from "./conditions.js";
 import type { Comparison, Group } from "./conditions.js";
 import { renderInput } from "./inputs.js";
 import { asText, choiceField, describeCondition, pickLabel } from "./ui.js";
@@ -23,7 +23,7 @@ interface DraftComparison {
   readonly field: string;
   /** Only for "fieldEqFact": the viewer fact id the record field is compared with (RFC 0009 item 1). */
   readonly fact?: string | undefined;
-  readonly value?: FieldValue | RelativeDate | DraftRelativeDate | RelativeInstant | DraftRelativeInstant | undefined;
+  readonly value?: FieldValue | RelativeDate | DraftRelativeDate | RelativeInstant | DraftRelativeInstant | ParamRef | undefined;
   readonly values?: readonly FieldValue[] | undefined;
 }
 
@@ -74,6 +74,9 @@ const isRelative = (v: DraftComparison["value"]): v is RelativeDate | DraftRelat
 const INSTANT_MODES = { fixed: "A fixed date and time", relative: "Hours from now" } as const;
 const isRelativeNow = (v: DraftComparison["value"]): v is RelativeInstant | DraftRelativeInstant => v !== undefined && v !== null && isRelativeInstant(v);
 const HOURS_FIELD: Field = { id: "hours_from_now", type: "number", label: "Hours from now (negative: ago)", step: 1 };
+const FIXED = "A fixed value";
+const paramChoice = (name: string): string => `The chosen ${name}`;
+const isParam = (v: DraftComparison["value"]): v is ParamRef => v !== undefined && v !== null && isParamRef(v);
 const DAYS_FIELD: Field = { id: "days_from_today", type: "number", label: "Days from today (negative: ago)", step: 1 };
 
 interface ConditionBuilderProps {
@@ -94,6 +97,8 @@ interface ConditionBuilderProps {
   readonly sources?: "record" | "record+viewer" | "viewer" | undefined;
   /** A field the condition must not reference: the field itself, for "show only when". */
   readonly excludeField?: string | undefined;
+  /** The view's params (RFC 0013 item 1), offered beside a fixed value where the type fits. Omit where a filter may not read one. */
+  readonly params?: readonly ParamDeclaration[] | undefined;
   readonly draft: DraftGroup | undefined;
   readonly onChange: (draft: DraftGroup | undefined) => void;
   /** Shown when the current condition is deeper than the builder edits. */
@@ -108,7 +113,7 @@ interface ConditionBuilderProps {
  * Deeper conditions are shown intact in words, with a way to replace them —
  * never silently dropped.
  */
-export function ConditionBuilder({ id, label, registry, entity, viewer, sources, excludeField, draft, onChange, current, onReplace }: ConditionBuilderProps): ReactNode {
+export function ConditionBuilder({ id, label, registry, entity, viewer, sources, excludeField, params, draft, onChange, current, onReplace }: ConditionBuilderProps): ReactNode {
   const { Button } = registry.layout;
   const mode = sources ?? (viewer ? "record+viewer" : "record");
   const candidates = entity && mode !== "viewer" ? entity.fields.filter((f) => f.id !== excludeField) : [];
@@ -120,6 +125,10 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
   const factOf = (c: DraftComparison): ViewerFact => facts.find((f) => f.id === c.field) ?? facts[0]!;
   const factValues = (fact: ViewerFact): readonly (string | boolean)[] => (fact.type === "select" ? fact.options.values.map(optionValue) : [true, false]); // RFC 0008: card 47a
   const showValue = (v: FieldValue | undefined): string => (typeof v === "boolean" ? (v ? "yes" : "no") : String(v));
+  const paramName = (id: string): string => {
+    const found = params?.find((p) => p.id === id);
+    return found ? pickLabel(found, params!) : id;
+  };
   const SOURCES = { field: "A field of the record", viewer: "The viewer" } as const;
 
   const setComparison = (i: number, patch: { not?: boolean; op?: DraftComparison["op"]; field?: string; fact?: string | undefined; value?: DraftComparison["value"]; values?: readonly FieldValue[] | undefined }) =>
@@ -147,7 +156,8 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
     const keep = c !== undefined && isRelative(c.value) && takesRelativeDate("date", op);
     // fieldEqFact needs a fact to compare against: default it to the first declared one (RFC 0009 item 1).
     const keepNow = c !== undefined && isRelativeNow(c.value) && takesRelativeInstant("datetime", op);
-    setComparison(i, { op, fact: op === "fieldEqFact" ? facts[0]?.id : undefined, value: keep || keepNow ? c.value : undefined, values: undefined });
+    const keepParam = c !== undefined && isParam(c.value) && takesParam(op);
+    setComparison(i, { op, fact: op === "fieldEqFact" ? facts[0]?.id : undefined, value: keep || keepNow || keepParam ? c.value : undefined, values: undefined });
   };
 
   const onSource = (i: number, source: keyof typeof SOURCES) => {
@@ -163,7 +173,7 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
         if (isViewerComparison(c)) return `${c.not ? "not " : ""}the viewer's ${factLabelOf(c.field)} is one of ${(c.values ?? []).map(showValue).join(", ")}`;
         if (c.op === "fieldEqFact") return `${c.not ? "not " : ""}${labelOf(c.field)} equals the viewer's ${factLabelOf(c.fact ?? facts[0]?.id ?? "")}`; // RFC 0009 item 1
         const words = OPERATOR_WORDS[c.op];
-        const value = c.op === "in" ? (c.values ?? []).join(", ") : takesValue(c.op) ? describeComparisonValue(c.value as Comparison["value"]) : "";
+        const value = c.op === "in" ? (c.values ?? []).join(", ") : takesValue(c.op) ? describeComparisonValue(c.value as Comparison["value"], paramName) : "";
         return `${labelOf(c.field)} ${words}${value ? ` ${value}` : ""}`;
       })
     : [];
@@ -172,7 +182,7 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
     <div data-yadad-condition-builder={id}>
       {current !== undefined && !roundTrips(current) ? (
         <>
-          <p data-yadad-condition-readonly="">{describeCondition(current, labelOf, factLabelOf)}</p>
+          <p data-yadad-condition-readonly="">{describeCondition(current, labelOf, factLabelOf, paramName)}</p>
           <p>This is deeper than the builder edits, so it is shown as-is. Replacing it starts a new one.</p>
           {onReplace ? <Button label={`Replace ${label}`} type="button" variant="secondary" disabled={false} onPress={onReplace} /> : null}
         </>
@@ -211,6 +221,20 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
             const opId = `${id}-op-${i}`;
             const ops = facts.length > 0 ? [...operatorsFor(f.type), "fieldEqFact" as const] : operatorsFor(f.type); // RFC 0009 item 1: with a viewer, a field can equal a fact
             const opField = choiceField("op", "Operator", ops.map((o) => OPERATOR_WORDS[o]));
+            // RFC 0013 item 1: what the value may come from besides a fixed one. A param the comparison already
+            // reads is always listed, so it is shown for what it is and never replaced by looking at it.
+            const offered = takesParam(c.op) ? paramsFor(f, params) : [];
+            const readId = isParam(c.value) ? c.value.param : undefined;
+            const paramIds = [...offered.map((p) => p.id), ...(readId !== undefined && !offered.some((p) => p.id === readId) ? [readId] : [])];
+            const extra: readonly { readonly words: string; readonly value: DraftComparison["value"] }[] = paramIds.map((pid) => ({ words: paramChoice(paramName(pid)), value: { param: pid } }));
+            const relative: typeof extra = takesRelativeDate(f.type, c.op)
+              ? [{ words: DATE_MODES.relative, value: { daysFromToday: 0 } }]
+              : takesRelativeInstant(f.type, c.op)
+                ? [{ words: INSTANT_MODES.relative, value: { hoursFromNow: 0 } }]
+                : [];
+            const fixedWords = takesRelativeDate(f.type, c.op) ? DATE_MODES.fixed : takesRelativeInstant(f.type, c.op) ? INSTANT_MODES.fixed : FIXED;
+            const sourcesOfValue = [{ words: fixedWords, value: undefined }, ...relative, ...extra];
+            const modeShown = isParam(c.value) ? paramChoice(paramName(c.value.param)) : isRelative(c.value) || isRelativeNow(c.value) ? relative[0]?.words : fixedWords;
             return (
               <div key={i} data-yadad-condition-comparison={`${id}-${i}`} style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)", alignItems: "center", marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
                 {facts.length > 0 && renderInput(registry, choiceField("source", "Compare", Object.values(SOURCES)), SOURCES.field, { inputId: `${id}-source-${i}`, invalid: false }, () => onSource(i, "viewer"))}
@@ -243,17 +267,14 @@ export function ConditionBuilder({ id, label, registry, entity, viewer, sources,
                 )}
                 {takesValue(c.op) && !(c.op === "in" && f.type === "select") && (
                   <>
-                    {takesRelativeDate(f.type, c.op)
-                      ? renderInput(registry, choiceField("date_mode", "Compare with", Object.values(DATE_MODES)), isRelative(c.value) ? DATE_MODES.relative : DATE_MODES.fixed, { inputId: `${id}-mode-${i}`, invalid: false }, (v) =>
-                          setComparison(i, { value: v === DATE_MODES.relative ? { daysFromToday: 0 } : undefined }),
-                        )
+                    {sourcesOfValue.length > 1
+                      ? renderInput(registry, choiceField(takesRelativeInstant(f.type, c.op) ? "instant_mode" : "date_mode", "Compare with", sourcesOfValue.map((x) => x.words)), modeShown, { inputId: `${id}-mode-${i}`, invalid: false }, (v) => {
+                          if (v !== modeShown) setComparison(i, { value: sourcesOfValue.find((x) => x.words === v)?.value });
+                        })
                       : null}
-                    {takesRelativeInstant(f.type, c.op)
-                      ? renderInput(registry, choiceField("instant_mode", "Compare with", Object.values(INSTANT_MODES)), isRelativeNow(c.value) ? INSTANT_MODES.relative : INSTANT_MODES.fixed, { inputId: `${id}-mode-${i}`, invalid: false }, (v) =>
-                          setComparison(i, { value: v === INSTANT_MODES.relative ? { hoursFromNow: 0 } : undefined }),
-                        )
-                      : null}
-                    {isRelativeNow(c.value)
+                    {isParam(c.value)
+                      ? null
+                      : isRelativeNow(c.value)
                       ? renderInput(registry, HOURS_FIELD, c.value.hoursFromNow, { inputId: `${id}-hours-${i}`, invalid: false }, (v) =>
                           setComparison(i, { value: { hoursFromNow: typeof v === "number" && Number.isInteger(v) ? v : undefined } }),
                         )

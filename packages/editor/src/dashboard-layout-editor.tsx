@@ -1,4 +1,5 @@
 import { useEditSession, FollowDocument } from "./follow-session.js";
+import { ParamsPanel } from "./params-panel.js";
 import { MEASURE_FIELD_TYPES, MEASURE_OPS, SERIES_BUCKETS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX } from "@yadad/core";
 import type { DashboardView, EntityDocument, GridItem, Measure, MeasureOp, Registry, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, ViewDocument, ViewerCondition, ViewerDocument } from "@yadad/core";
 import type { PatchOperation } from "@yadad/runtime";
@@ -209,7 +210,7 @@ function DashboardLayoutEditorBody({ dashboard, registry, onSave, onChange, onCa
     const result = setCountWidgetFilter(current, tab.id, item.id, built);
     if (!Array.isArray(result) && !result.ok) return;
     const patch = Array.isArray(result) ? result : result.patch;
-    change(patch, built === undefined ? `${Noun(item)} filter cleared.` : `${Noun(item)} now matches: ${describeCondition(built, labelOf(entity))}.`, () => setCountFilter(undefined));
+    change(patch, built === undefined ? `${Noun(item)} filter cleared.` : `${Noun(item)} now matches: ${describeCondition(built, labelOf(entity), undefined, (id) => current.params?.find((p) => p.id === id)?.label ?? id)}.`, () => setCountFilter(undefined));
   };
   const removeCountFilter = (item: GridItem) => {
     if (item.widget === "view") return;
@@ -467,7 +468,7 @@ function DashboardLayoutEditorBody({ dashboard, registry, onSave, onChange, onCa
               )}
               {item.widget !== "view" && item.filter !== undefined && countEntityOf(item) !== undefined && (
                 <p style={{ marginBlockStart: "var(--yadad-toolbar-gap, 0.5rem)" }}>
-                  {Noun(item)} now matches: {describeCondition(item.filter, labelOf(countEntityOf(item)!))}.
+                  {Noun(item)} now matches: {describeCondition(item.filter, labelOf(countEntityOf(item)!), undefined, (id) => current.params?.find((p) => p.id === id)?.label ?? id)}.
                 </p>
               )}
               {item.widget !== "view" && countFilter?.id === item.id && (
@@ -482,6 +483,7 @@ function DashboardLayoutEditorBody({ dashboard, registry, onSave, onChange, onCa
                           label={`the ${noun(item)}`}
                           registry={registry}
                           entity={entity}
+                          params={current.params}
                           draft={countFilter.draft}
                           onChange={(draft) => setCountFilter({ tabId: tab.id, id: item.id, draft })}
                           current={item.filter}
@@ -565,6 +567,25 @@ function DashboardLayoutEditorBody({ dashboard, registry, onSave, onChange, onCa
           }}
         />
       </div>
+      <ParamsPanel
+        view={current}
+        entityIds={[...(entities?.keys() ?? [])]}
+        registry={registry}
+        run={(result, onOk) => {
+          if (!Array.isArray(result) && !result.ok) return setStatus(`Not changed: ${result.error.message}`), false;
+          const patch = Array.isArray(result) ? result : result.patch;
+          if (patch.length === 0) return onOk?.(), true;
+          return change(patch, "Params changed.", onOk);
+        }}
+        announce={setStatus}
+        base={base}
+        keeps={(param) => {
+          // Values are passed to placed views by id, so a required one of theirs has to stay declared here.
+          const placed = new Set(current.tabs.flatMap((t) => t.items.map((i) => i.view)));
+          const needs = views.find((v) => placed.has(v.id) && v.params?.some((p) => p.id === param.id && p.default === undefined && p.optional !== true));
+          return needs && `${describeView(needs.id)} needs this value, so it stays.`;
+        }}
+      />
       {viewer && (
         <div data-yadad-tab-viewer-rule="">
           <ViewerRule

@@ -4,8 +4,8 @@
 // Anything deeper is shown intact in words and can be replaced, never dropped
 // (ARCHITECTURE.md §6).
 
-import { isRelativeDate, isRelativeInstant } from "@yadad/core";
-import type { ComparisonValue, Condition, FieldType, Scalar, ViewerCondition } from "@yadad/core";
+import { isParamRef, isRelativeDate, isRelativeInstant } from "@yadad/core";
+import type { ComparisonValue, Condition, Field, FieldType, ParamDeclaration, Scalar, ViewerCondition } from "@yadad/core";
 
 /** One comparison of a field against a value; "not" applies to the comparison itself. */
 export interface Comparison {
@@ -96,9 +96,24 @@ export function describeRelativeDate(days: number): string {
   return days < 0 ? `${-days} days ago` : `in ${days} days`;
 }
 
-/** A comparison value in words: a fixed value as written, a relative date as above. An unfinished one reads "…". */
-export function describeComparisonValue(value: ComparisonValue | undefined): string {
+/** The ops a `{ param }` may stand beside (RFC 0013 item 1). */
+export function takesParam(op: Comparison["op"]): boolean {
+  return op === "eq" || op === "neq" || op === "gt" || op === "gte" || op === "lt" || op === "lte" || op === "contains";
+}
+
+/** The declared params whose type fits a field: the same type (a reference, the same target), and text for a select. */
+export function paramsFor(field: Field, params: readonly ParamDeclaration[] | undefined): readonly ParamDeclaration[] {
+  return (params ?? []).filter((p) => {
+    if (field.type === "reference") return p.type === "reference" && p.entity === field.entity;
+    if (field.type === "select") return p.type === "text";
+    return p.type === field.type;
+  });
+}
+
+/** A comparison value in words: a fixed value as written, a relative date as above, a param by its name. An unfinished one reads "…". */
+export function describeComparisonValue(value: ComparisonValue | undefined, paramName: (id: string) => string = (id) => id): string {
   if (value === undefined) return "…";
+  if (isParamRef(value)) return `the chosen ${paramName(value.param)}`;
   if (isRelativeDate(value)) return Number.isInteger(value.daysFromToday) ? describeRelativeDate(value.daysFromToday) : "…";
   if (isRelativeInstant(value)) return Number.isInteger(value.hoursFromNow) ? describeRelativeInstant(value.hoursFromNow) : "…";
   return typeof value === "boolean" ? (value ? "yes" : "no") : String(value);
@@ -185,7 +200,7 @@ export function compareToCondition(c: Comparison): Condition | undefined {
       body = { op: "fieldEqFact", field: c.field, fact: c.fact };
       break;
     case "contains":
-      if (typeof c.value !== "string") return undefined;
+      if (typeof c.value !== "string" && !(c.value !== undefined && isParamRef(c.value))) return undefined;
       body = { op: "contains", field: c.field, value: c.value };
       break;
     default:
@@ -237,6 +252,7 @@ export function roundTrips(condition: Condition | undefined): boolean {
  */
 export function valueFits(type: FieldType, value: ComparisonValue | readonly Scalar[] | undefined): boolean {
   if (value === undefined) return true;
+  if (isParamRef(value)) return true; // its type is the param's declaration, which `paramsFor` matched
   if (isRelativeDate(value)) return type === "date" && Number.isInteger(value.daysFromToday);
   if (isRelativeInstant(value)) return type === "datetime" && Number.isInteger(value.hoursFromNow);
   const list: readonly Scalar[] = Array.isArray(value) ? value : [value as Scalar];

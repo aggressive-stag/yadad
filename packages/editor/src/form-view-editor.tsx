@@ -8,6 +8,8 @@ import type { DropTarget, RangeSpan, ReorderableRow } from "./drag.js";
 import { flatIndex, insertIndex } from "./drag.js";
 import { useReportChange } from "./report-change.js";
 import { isDirty, redo, undo } from "./session.js";
+import { ParamsPanel } from "./params-panel.js";
+import { paramEntityIds } from "./param-entities.js";
 import { applyEdit, editRunner } from "./save-result.js";
 import { arrowStep, DropIndicator, ReorderGrip, useReorder } from "./reorder.js";
 import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
@@ -543,6 +545,7 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, onSave, 
           onPress={() => run(setFormRepeat(current, current.repeat !== "batch"), () => announce(current.repeat === "batch" ? "Batch composer off: one record per submit." : "Batch composer on: the host can offer this form as a batch."))}
         />
       </div>
+      <ParamsPanel view={current} entityIds={paramEntityIds(entity, { entities: entities ?? [] })} registry={registry} run={run} announce={announce} base={base} />
       <Section id={`${base}-add`} title="Add to the form">
         {missing.length === 0 ? (
           <p>Every field of {entity.id} is on this form.</p>

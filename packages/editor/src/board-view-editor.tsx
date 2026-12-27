@@ -7,6 +7,8 @@ import { flatIndex } from "./drag.js";
 import type { DropTarget, ReorderableRow } from "./drag.js";
 import { useReportChange } from "./report-change.js";
 import { isDirty, redo, undo } from "./session.js";
+import { ParamsPanel } from "./params-panel.js";
+import { paramEntityIds } from "./param-entities.js";
 import { applyEdit, editRunner } from "./save-result.js";
 import { arrowStep, DropIndicator, ReorderGrip, useReorder } from "./reorder.js";
 import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
@@ -261,7 +263,7 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
     run(setBoardFilter(current, built), () => {
       setFilterOpen(false);
       setFilterDraft(undefined);
-      announce(built === undefined ? "Cards always match: cleared." : `Cards always match: ${describeCondition(built, label)}.`);
+      announce(built === undefined ? "Cards always match: cleared." : `Cards always match: ${describeCondition(built, label, undefined, (id) => current.params?.find((p) => p.id === id)?.label ?? id)}.`);
     });
   };
   const removeFilter = () => {
@@ -311,6 +313,7 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
         <Button label="Cancel" type="button" variant="secondary" disabled={false} onPress={onCancel} />
       </div>
       {problems.length > 0 && <ErrorSummary errors={problems} />}
+      <ParamsPanel view={current} entityIds={paramEntityIds(entity, context)} registry={registry} run={run} announce={announce} base={base} />
       <Section id={`${base}-settings`} title="Board settings">
         <div data-yadad-editor-toolbar="" style={toolbarStyle}>
           {propertyInput(registry, `${base}-title`, { id: "title", type: "text", label: "Title" }, settings.title, (v) => setSettings((s) => ({ ...s, title: asText(v) })))}
@@ -342,7 +345,7 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
         <EditFormSettings registry={registry} entity={entity} view={current} context={context} viewer={viewer} noun="card" base={base} run={run} announce={announce} />
         {current.filter ? (
           <p>
-            Cards always match: {describeCondition(current.filter, label)}.
+            Cards always match: {describeCondition(current.filter, label, undefined, (id) => current.params?.find((p) => p.id === id)?.label ?? id)}.
             <Button label="Edit cards always match" type="button" variant="secondary" disabled={false} onPress={openFilter} />
           </p>
         ) : (
@@ -358,6 +361,7 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
               label="cards always match"
               registry={registry}
               entity={entity}
+              params={current.params}
               draft={filterDraft}
               onChange={setFilterDraft}
               current={current.filter}
