@@ -298,6 +298,7 @@ if (failedChecks(results).length > 0) throw new Error(formatConformance(results)
 
 - `runConformance(options)` returns `{ name, ok, status, detail }[]`. `status` is `passed`, `failed`, `skipped` (the backend does not offer it, with the reason in `detail`) or `deviation` (a failure the backend has listed in `knownDeviations`, with its reason). A listed deviation that starts to pass is a `failed` result, so the list cannot go stale.
 - `describeConformance(options)` registers one Vitest `it` per check. Options accept a function for `baseUrl` and `credential`, because a test server's port and a fresh account's cookie exist only once the suite starts.
+- Options say what an entity document cannot: records that are never deleted (`offers.delete: false`), no create (`offers.create: false`, which writes nothing), `unique` fields, `noEmptyState`, `textOrder` and, per action, `actions` with its input and a record it applies to.
 - `conformanceChecks(options)` lists the check names without sending a request; `failedChecks` and `formatConformance` read a result list.
 - Expected answers to a filter or a sort are computed by `@yadad/runtime`'s `evaluateCondition` and sort, over the records the suite made. The suite's own tests run it against an in-process server, once for every check with one planted fault that the check must catch, among them an action that runs on an unknown input and deletes the record.
 

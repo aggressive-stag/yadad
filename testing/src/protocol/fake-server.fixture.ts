@@ -28,6 +28,20 @@ export interface FakeOptions {
   readonly batch?: boolean;
   /** Names the entity ids whose records exist before the run (rows made by hand). */
   readonly preload?: { entity: string; values: Values }[];
+  /** Entity ids whose records are never deleted: a delete is a 403 and every record says `can.delete: false`. */
+  readonly neverDeleted?: readonly string[];
+  /** Entity ids that take no create: every POST is a 403. */
+  readonly noCreate?: readonly string[];
+  /** Fields no two records may share a value of (compared as stored). */
+  readonly unique?: readonly string[];
+  /** Read-only field id to the field its value is derived from. */
+  readonly derived?: Readonly<Record<string, string>>;
+  /** Fields that cannot hold empty: `null` is refused, or puts the default back. */
+  readonly nulls?: Readonly<Record<string, "refused" | { readonly default: FieldValue }>>;
+  /** By action id: the input it insists on, and the records it applies to. */
+  readonly needs?: Readonly<Record<string, { readonly input?: Values; readonly record?: (values: Values) => boolean }>>;
+  /** Send `can` only on a record that refuses something. */
+  readonly quietCan?: boolean;
 }
 
 export interface Fake {
@@ -73,8 +87,32 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
 
   const versionOf = (r: Row): string => (has("version-by-length") ? String(JSON.stringify(r.values).length) : String(r.version));
   const canOf = (r: Row): object => (has("can-malformed") ? { update: "no" } : { update: !r.refuse.has("update"), delete: !r.refuse.has("delete"), actions: Object.fromEntries([...r.refuse].filter((x) => x.startsWith("action:")).map((x) => [x.slice(7), false])) });
+  const keeps = (entity: string): boolean => o.neverDeleted?.includes(entity) === true;
+  const derived = (values: Values): Values => {
+    const out2: Values = { ...values };
+    for (const [to, from] of Object.entries(o.derived ?? {})) if (!isEmpty(values[from])) out2[to] = `#${String(values[from])}`;
+    return out2;
+  };
+  /** A create leaves no field that cannot be empty without its default. */
+  const defaulted = (e: EntityDocument, values: Values): Values => {
+    const out2: Values = { ...values };
+    for (const f of e.fields) {
+      const state = o.nulls?.[f.id];
+      if (typeof state === "object" && out2[f.id] === undefined) out2[f.id] = state.default;
+      if (state === "refused" && out2[f.id] === undefined) out2[f.id] = false;
+    }
+    return out2;
+  };
+  const checkUnique = (e: EntityDocument, values: Values, prefix: string, self?: Row): void => {
+    if (has("unique-ignored")) return;
+    for (const f of o.unique ?? []) {
+      if (!isEmpty(values[f]) && list(e.id).some((r) => r !== self && r.values[f] === values[f])) problem(409, has("unique-wrong-path") ? "" : `${prefix}/${f}`, "conflict", "That name is taken.");
+    }
+  };
   const out = (r: Row): object => {
-    const rec: Record<string, unknown> = { id: r.id, entityId: r.entity, entityRevision: r.revision, version: versionOf(r), values: r.values, can: canOf(r) };
+    const rec: Record<string, unknown> = { id: r.id, entityId: r.entity, entityRevision: r.revision, version: versionOf(r), values: derived(r.values), can: canOf(r) };
+    if (keeps(r.entity) && !has("keep-can-true") && !has("can-malformed")) rec["can"] = { ...(rec["can"] as object), delete: false };
+    if (o.quietCan === true && r.refuse.size === 0) delete rec["can"];
     if (has("create-no-version")) delete rec["version"];
     return rec;
   };
@@ -298,6 +336,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
     if (id === undefined) {
       if (method === "GET") return { status: 200, body: listing(e, url.searchParams) };
       if (method === "POST") {
+        if (o.noCreate?.includes(e.id) === true && !has("create-allowed")) problem(403, "", "forbidden", "This is computed.");
         const v = clean(dropUnknown(valuesOf(body)));
         if (has("required-stored-empty")) {
           validate(e, v, "/values", { skipRequired: true });
@@ -305,7 +344,8 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
           for (const f of e.fields) if (f.required === true && v[f.id] === undefined && f.type === "text") v[f.id] = "filled";
           validate(e, v, "/values");
         } else validate(e, v, "/values");
-        const row = add(e.id, v, revision);
+        checkUnique(e, v, "/values");
+        const row = add(e.id, defaulted(e, v), revision);
         if (has("body-can-honoured") && typeof body["can"] === "object") row.refuse.add("update");
         return { status: 201, body: out(row) };
       }
@@ -322,19 +362,22 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
         const r = list(e.id).find((x) => x.id === d.id);
         if (r === undefined) return void problem(404, `/delete/${i}`, "not-found", "No such record.");
         if (d.baseVersion !== undefined && d.baseVersion !== versionOf(r)) {
+          if (has("keep-409-creates")) for (const c of crt) add(e.id, c.values, revision);
           if (has("batch-stale-path-old")) throw new Problem(409, [{ path: `/delete/${i}`, code: "conflict", message: "Stale", hint: "Reload" }], { current: out(r) });
           throw new Problem(409, [{ path: `/delete/${i}/baseVersion`, code: "conflict", message: "Stale", hint: "Reload" }], { current: out(r) });
         }
         if (d.baseVersion === undefined && has("batch-delete-needs-base")) problem(400, `/delete/${i}/baseVersion`, "required", "baseVersion needed");
         targets.set(d.id, r);
       });
+      if (targets.size > 0 && keeps(e.id) && !has("keep-batch-deletes")) problem(403, "/delete/0", "forbidden", "Records are never deleted.");
       const made: Values[] = [];
       let failAt: Problem | undefined;
       crt.forEach((c, i) => {
         try {
           const v = clean(c.values);
           validate(e, v, has("batch-path-no-index") ? "/create/values" : `/create/${i}/values`);
-          made.push(v);
+          checkUnique(e, v, `/create/${i}/values`);
+          made.push(defaulted(e, v));
         } catch (x) {
           if (!(x instanceof Problem)) throw x;
           failAt ??= x;
@@ -371,6 +414,9 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
         if (!inputFault("action-no-base-ok")) problem(400, "/baseVersion", "required", "baseVersion is required.");
       } else if (base !== versionOf(row)) return stale(row);
       if (!inputFault("action-input-before-version")) checkInput();
+      const needs = o.needs?.[a.id];
+      for (const [k, v] of Object.entries(needs?.input ?? {})) if (input[k] !== v && !(input[k] === undefined && inputFault("action-input-required-skipped"))) problem(400, `/input/${k}`, "invalid-value", "There is no such one.");
+      if (needs?.record !== undefined && !needs.record(row.values)) problem(400, "", "invalid-value", "It does not apply to this record.");
       if (row.refuse.has(`action:${a.id}`) && !inputFault("refused-action-200")) problem(403, "", "forbidden", "Not allowed.");
       if (a.id === "archive") {
         if (!inputFault("action-archive-keeps-record")) rows.set(e.id, list(e.id).filter((x) => x !== row));
@@ -410,10 +456,17 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
       }
       const merged: Values = has("patch-clobbers") ? { ...patch } : { ...row.values, ...dropUnknown(patch, "patch-unknown-dropped") };
       if (has("null-ignored")) for (const k of Object.keys(merged)) if (merged[k] === null) merged[k] = row.values[k]!;
+      for (const [k, v] of Object.entries(patch)) {
+        const state = o.nulls?.[k];
+        if (v !== null || state === undefined || has("null-ignored")) continue;
+        if (state === "refused") problem(400, `/values/${k}`, "required", "It cannot be empty.");
+        else merged[k] = state.default;
+      }
       for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
       if (has("patch-type-unchecked")) {
         if (Object.keys(patch).some((k) => !e.fields.some((f) => f.id === k) && !has("unknown-field-dropped"))) validate(e, merged, "/values");
       } else validate(e, merged, "/values");
+      checkUnique(e, merged, "/values", row);
       row.values = merged;
       if (!has("update-version-same")) row.version += 1;
       row.revision = revision;
@@ -425,6 +478,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
       if (base !== null && base !== versionOf(row) && !has("delete-stale-ignored")) return stale(row);
       if (base === null && has("delete-requires-base")) problem(400, "/baseVersion", "required", "baseVersion is required.");
       if (row.refuse.has("delete") && !has("refused-delete-204")) problem(403, "", "forbidden", "Not allowed.");
+      if (keeps(e.id) && !(has("keep-deletes-with-base") && base !== null) && !(has("keep-deletes-without-base") && base === null)) problem(403, "", "forbidden", "Records are never deleted.");
       if (!has("delete-is-noop")) rows.set(e.id, list(e.id).filter((x) => x !== row));
       return has("delete-body-200") ? { status: 200, body: {} } : { status: 204 };
     }

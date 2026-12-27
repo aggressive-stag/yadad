@@ -4,9 +4,10 @@
 import type { EntityDocument, FieldValue } from "@yadad/core";
 import { beforeAll, describe, it } from "vitest";
 import { buildChecks, type Check } from "./protocol/checks.js";
-import { Ctx, Fail, Skip, type Refusals, type ResolvedConfig } from "./protocol/context.js";
+import { Ctx, Fail, READ_CAP, Skip, type Refusals, type ResolvedAction, type ResolvedConfig } from "./protocol/context.js";
+import { readOnlyChecks } from "./protocol/read-only.js";
 import { Http, type ConformanceCredential } from "./protocol/http.js";
-import { analyze, SEED_COUNT, seedValues } from "./protocol/seed.js";
+import { analyze, SEED_COUNT, seedValues, type Analysis, type Values } from "./protocol/seed.js";
 
 /** The kinds of field the suite gives a part to in its seed. */
 export type ConformanceRole = "text" | "number" | "boolean" | "select" | "date" | "datetime" | "tags";
@@ -41,6 +42,19 @@ export interface ConformanceRefusals {
   readonly release?: (id: string) => Promise<void>;
 }
 
+/** What the suite needs to run an action that a made-up record or input cannot. */
+export interface ConformanceAction {
+  /** Input values by input id, over the ones the suite makes up: a real username, a date that fits. */
+  readonly input?: Later<Readonly<Record<string, FieldValue>>>;
+  /** Makes (or names) a record the action applies to, and returns its id. The action runs on it once. */
+  readonly record?: () => Promise<string>;
+  /** Called with that id afterwards, so the backend can remove it. */
+  readonly release?: (id: string) => Promise<void>;
+}
+
+/** What `null` does to a field that cannot be empty: refused with a 400, or the default is put back. */
+export type ConformanceNoEmptyState = "refused" | { readonly default: FieldValue };
+
 /** A check that fails today and why. The run fails when it starts to pass. */
 export interface ConformanceDeviation {
   /** The name of a check, exactly as `conformanceChecks` lists it. */
@@ -70,8 +84,21 @@ export interface ConformanceOptions {
    * seed uses fixed dates in 2031, and no check depends on a time zone.
    */
   readonly today?: { readonly zone: string };
-  /** What the backend offers. `cursor`: pages by `cursor` and `next` (default false: it pages by offset). `batch` (default true). `total` (default true unless `cursor`). */
-  readonly offers?: { readonly cursor?: boolean; readonly batch?: boolean; readonly total?: boolean };
+  /**
+   * What the backend offers. `cursor`: pages by `cursor` and `next` (default false: it pages by offset). `batch` (default true). `total` (default true unless `cursor`).
+   * `delete: false` (default true): records are never deleted; a delete is checked to be a 403, and what the suite makes stays.
+   * `create: false` (default true): the entity takes no create (computed, or a single record). Nothing is written: the
+   * reads are checked over the records that are there.
+   */
+  readonly offers?: { readonly cursor?: boolean; readonly batch?: boolean; readonly total?: boolean; readonly create?: boolean; readonly delete?: boolean };
+  /** Fields no two records may share a value of. Every record the suite writes gets its own, and a duplicate is checked to be refused. */
+  readonly unique?: readonly string[];
+  /** By action id: input values and a record to run it on. */
+  readonly actions?: Readonly<Record<string, ConformanceAction>>;
+  /** By field id: a field that cannot hold empty, and what the server does with `null`. */
+  readonly noEmptyState?: Readonly<Record<string, ConformanceNoEmptyState>>;
+  /** How the server orders texts: as the runtime does (default), or by the bytes of their UTF-8. */
+  readonly textOrder?: "runtime" | "bytes";
   /** Records that refuse a write, so `can` and 403 can be checked. Without it those checks are skipped. */
   readonly refusals?: ConformanceRefusals;
   /** Checks that fail today. A listed check that passes fails the run. */
@@ -107,12 +134,63 @@ export const CLEANUP_CHECK = "cleanup: everything the suite made is removed";
 
 const realClock = { now: () => new Date(), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 
-function resolve(o: ConformanceOptions, fresh: boolean): ResolvedConfig {
+/** Throws for options that name nothing or could have no effect, before any request. */
+function validateOptions(o: ConformanceOptions): void {
+  const fields = new Map(o.entity.fields.map((f) => [f.id, f]));
+  const writable = (option: string, id: string): void => {
+    const f = fields.get(id);
+    if (f === undefined || f.readOnly === true) throw new Error(`${option} names "${id}", which is not a writable field of ${o.entity.id}`);
+  };
+  if (o.offers?.create === false) {
+    const idle = [
+      o.parent !== undefined && "parent", o.unique !== undefined && "unique", o.noEmptyState !== undefined && "noEmptyState", o.today !== undefined && "today",
+      o.values !== undefined && "values",
+      Object.values(o.actions ?? {}).some((a) => a.record !== undefined) && "actions.record",
+    ].filter((s) => s !== false);
+    if (idle.length > 0) throw new Error(`With offers.create false nothing is written, so these options would do nothing: ${idle.join(", ")}`);
+  }
+  for (const id of o.unique ?? []) writable("unique", id);
+  for (const id of Object.keys(o.noEmptyState ?? {})) {
+    writable("noEmptyState", id);
+    if (fields.get(id)!.required === true) throw new Error(`noEmptyState names "${id}", which is required: the suite never sends null to a required field`);
+  }
+  for (const [id, opt] of Object.entries(o.actions ?? {})) {
+    const action = o.entity.actions?.find((a) => a.id === id);
+    if (action === undefined) throw new Error(`actions names "${id}", which is not an action of ${o.entity.id}`);
+    if (typeof opt.input === "object") knownInputs(id, action.input ?? [], opt.input);
+  }
+}
+
+function knownInputs(action: string, declared: readonly { readonly id: string }[], given: Readonly<Record<string, FieldValue>>): void {
+  for (const id of Object.keys(given)) if (!declared.some((f) => f.id === id)) throw new Error(`actions.${action}.input names "${id}", which the action does not declare`);
+}
+
+/** The action options with their input as it is known now: a function's only once it was called. */
+function actionsOf(o: ConformanceOptions, resolved: Readonly<Record<string, Values>>): Record<string, ResolvedAction> {
+  return Object.fromEntries(
+    Object.entries(o.actions ?? {}).map(([id, a]): [string, ResolvedAction] => {
+      const input = resolved[id] ?? (typeof a.input === "object" ? { ...a.input } : undefined);
+      return [id, {
+        ...(input === undefined ? (a.input === undefined ? {} : { lateInput: true }) : { input }),
+        ...(a.record === undefined ? {} : { record: a.record }),
+        ...(a.release === undefined ? {} : { release: a.release }),
+      }];
+    }),
+  );
+}
+
+function resolve(o: ConformanceOptions, fresh: boolean, inputs: Readonly<Record<string, Values>> = {}): ResolvedConfig {
   const cursor = o.offers?.cursor === true;
   return {
     entity: o.entity,
     offers: { cursor, batch: o.offers?.batch !== false, total: o.offers?.total ?? !cursor },
     fresh,
+    readOnly: o.offers?.create === false,
+    keeps: o.offers?.delete === false,
+    textOrder: o.textOrder ?? "runtime",
+    unique: o.unique ?? [],
+    noEmptyState: o.noEmptyState ?? {},
+    actions: actionsOf(o, inputs),
     hasCredential: o.credential !== undefined,
     refusals: o.refusals as Refusals | undefined,
     parent: o.parent === undefined ? undefined : { entity: o.parent.entity, field: o.parent.field, values: { ...o.parent.values }, ...(o.parent.entityRevision === undefined ? {} : { entityRevision: o.parent.entityRevision }) },
@@ -126,12 +204,32 @@ function dayIn(now: Date, zone: string): { iso: string; seconds: number } {
   return { iso: `${get("year")}-${get("month")}-${get("day")}`, seconds: Number(get("hour")) * 3600 + Number(get("minute")) * 60 + Number(get("second")) };
 }
 
-function plan(o: ConformanceOptions): Check[] {
-  const cfg = resolve(o, true);
-  const seedOptions = { entity: o.entity, ...(o.fields === undefined ? {} : { fields: o.fields }), ...(o.values === undefined ? {} : { values: o.values }), ...(o.parent === undefined ? {} : { parentField: o.parent.field }), ...(o.today === undefined ? {} : { todayIso: dayIn(new Date(), o.today.zone).iso }) };
-  const an = analyze(seedOptions);
+function analysisOf(o: ConformanceOptions, todayIso: string | undefined): Analysis {
+  // A read-only run writes no values, and takes what it compares from the records that are there.
+  if (o.offers?.create === false) return { roles: {}, base: {}, pools: {}, generate: () => undefined };
+  const an = analyze({
+    entity: o.entity,
+    ...(o.fields === undefined ? {} : { fields: o.fields }),
+    ...(o.values === undefined ? {} : { values: o.values }),
+    ...(o.parent === undefined ? {} : { parentField: o.parent.field }),
+    ...(o.unique === undefined ? {} : { unique: o.unique }),
+    ...(o.noEmptyState === undefined ? {} : { pooled: o.entity.fields.filter((f) => f.id in o.noEmptyState! || (f.required !== true && f.readOnly !== true && f.type !== "reference")).map((f) => f.id) }),
+    ...(todayIso === undefined ? {} : { todayIso }),
+  });
   if (an.problem !== undefined) throw new Error(an.problem);
+  return an;
+}
+
+function checksFor(o: ConformanceOptions, cfg: ResolvedConfig, an: Analysis): Check[] {
   const checks = buildChecks(cfg, an);
+  return cfg.readOnly ? readOnlyChecks(checks, cfg, o.fields ?? {}) : checks;
+}
+
+function plan(o: ConformanceOptions): Check[] {
+  validateOptions(o);
+  const cfg = resolve(o, true);
+  const an = analysisOf(o, o.today === undefined ? undefined : dayIn(new Date(), o.today.zone).iso);
+  const checks = checksFor(o, cfg, an);
   const names = new Set<string>();
   for (const c of checks) {
     if (names.has(c.name)) throw new Error(`the suite lists the check "${c.name}" twice`);
@@ -148,7 +246,7 @@ export function conformanceChecks(options: ConformanceOptions): { readonly name:
 /**
  * Runs every check against the backend and returns one result per check, in a fixed order.
  *
- * It WRITES AND DELETES records on the server it is pointed at: it makes a seed of records of the entity (and a
+ * It WRITES AND DELETES records on the server it is pointed at (unless `offers.create` is false, which only reads): it makes a seed of records of the entity (and a
  * parent record if you give one), writes and deletes more while it checks, and removes all of them at the end,
  * also when a check throws. It deletes only records it made, or that its own actions made (found by comparing the
  * record ids around each action). It refuses to start (the promise rejects) when the account already holds
@@ -172,8 +270,8 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
     else if (seconds > 86400 - 90) await clock.sleep((86400 - seconds + 90) * 1000);
   }
   const todayIso = options.today === undefined ? undefined : dayIn(clock.now(), options.today.zone).iso;
-  const an = analyze({ entity: options.entity, ...(options.fields === undefined ? {} : { fields: options.fields }), ...(options.values === undefined ? {} : { values: options.values }), ...(options.parent === undefined ? {} : { parentField: options.parent.field }), ...(todayIso === undefined ? {} : { todayIso }) });
-  if (an.problem !== undefined) throw new Error(an.problem);
+  const an = analysisOf(options, todayIso);
+  const readOnly = options.offers?.create === false;
 
   // Refuse to write into an account that holds records already.
   const probe = new Ctx(resolve(options, true), http, an);
@@ -182,12 +280,22 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
   if (first.status !== 200) throw new Error(`The backend answered ${first.status} to a list of ${options.entity.id}: ${http.scrub(first.text.slice(0, 160))}`);
   const body = first.json as { items?: unknown[]; total?: unknown } | undefined;
   const held = typeof body?.total === "number" ? body.total : (body?.items?.length ?? 0);
-  if (held > 0 && options.allowExistingRecords !== true) {
+  if (readOnly) {
+    if (held === 0) throw new Error(`There is no ${options.entity.id} record. A run with offers.create false reads what is there, so point it at an account that holds some.`);
+    if (held > READ_CAP) throw new Error(`The account holds ${held} ${options.entity.id} records; a read-only run reads at most ${READ_CAP}.`);
+  } else if (held > 0 && options.allowExistingRecords !== true) {
     throw new Error(`The account already holds ${held} ${options.entity.id} record(s). The suite writes and deletes records, so it refuses to start here. Use a fresh test account, or set allowExistingRecords: true if every record there may stay as it is.`);
   }
-  if (held > 400) throw new Error(`The account holds ${held} ${options.entity.id} records; with allowExistingRecords the suite needs fewer than 400.`);
-  const cfg: ResolvedConfig = { ...resolve(options, held === 0), ...(todayIso === undefined ? {} : { todayIso }) };
-  const live = buildChecks(cfg, an);
+  if (!readOnly && held > 400) throw new Error(`The account holds ${held} ${options.entity.id} records; with allowExistingRecords the suite needs fewer than 400.`);
+  const inputs: Record<string, Values> = {};
+  for (const [id, a] of Object.entries(options.actions ?? {})) {
+    if (a.input === undefined) continue;
+    inputs[id] = { ...(await later(a.input)) };
+    knownInputs(id, options.entity.actions!.find((x) => x.id === id)!.input ?? [], inputs[id]);
+  }
+  // A read-only run takes what is there as its seed, so every listed record is one it knows.
+  const cfg: ResolvedConfig = { ...resolve(options, readOnly || held === 0, inputs), ...(todayIso === undefined ? {} : { todayIso }) };
+  const live = checksFor(options, cfg, an);
 
   const c = new Ctx(cfg, http, an);
   c.seedValuesFor = (n) => seedValues(an, n, c.parentRef);
@@ -196,12 +304,20 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
     results.push({ name, ok: status === "passed", status, detail: http.scrub(detail) });
   };
   const everMade = new Set<string>();
+  /** Records a never-deleted entity keeps, and what else the cleanup has to say. */
+  const kept: string[] = [];
+  const remarks: string[] = [];
   const cleanup = async (): Promise<string[]> => {
     const problems: string[] = [];
     for (const id of [...c.mine]) {
       try {
         const r = await c.remove(id);
-        if (r.status !== 204 && r.status !== 404) problems.push(`${id}: delete answered ${r.status}`);
+        if (cfg.keeps) {
+          // Refused is what the option promises; a delete that works says the option is wrong.
+          if (r.status === 403) kept.push(id);
+          else if (r.status === 204) problems.push(`${id}: the record was deleted, but offers.delete is false`);
+          else if (r.status !== 404) problems.push(`${id}: delete answered ${r.status}, not 403`);
+        } else if (r.status !== 204 && r.status !== 404) problems.push(`${id}: delete answered ${r.status}`);
       } catch (e) {
         problems.push(`${id}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -209,15 +325,16 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
     if (c.parentId !== undefined && options.parent !== undefined) {
       try {
         const r = await http.send("DELETE", `/${encodeURIComponent(options.parent.entity)}/${encodeURIComponent(c.parentId)}`);
-        if (r.status !== 204 && r.status !== 404) problems.push(`parent ${options.parent.entity}: delete answered ${r.status}`);
-        else c.parentId = undefined;
+        if (r.status === 204 || r.status === 404) c.parentId = undefined;
+        else if (cfg.keeps) remarks.push(`the parent ${options.parent.entity} record stays too (delete answered ${r.status})`);
+        else problems.push(`parent ${options.parent.entity}: delete answered ${r.status}`);
       } catch (e) {
         problems.push(`parent: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    for (const id of c.released.splice(0)) {
+    for (const { id, release } of c.fixtures) {
       try {
-        await options.refusals?.release?.(id);
+        await release?.(id);
       } catch (e) {
         problems.push(`release ${id}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -226,16 +343,22 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
   };
 
   try {
-    // setup: the parent, then the seed
+    // setup: the parent, then the seed (a read-only run takes the records that are there)
+    let cut = false;
     try {
+      if (readOnly) {
+        c.seed = await c.listAll();
+        for (const r of c.seed) c.seedIds.add(r.id);
+        if (c.seedIds.size !== c.seed.length) c.setupError = "the list returned a record twice";
+      }
       if (options.parent !== undefined) {
         const r = await http.send("POST", `/${encodeURIComponent(options.parent.entity)}`, { body: { values: options.parent.values, entityRevision: options.parent.entityRevision ?? 1 } });
         const id = (r.json as { id?: unknown } | undefined)?.id;
         if (r.status !== 201 || typeof id !== "string") throw new Error(`the parent record was refused: ${r.status} ${r.text.slice(0, 160)}`);
         c.parentId = id;
       }
-      for (let i = 0; i < SEED_COUNT; i += 1) {
-        const values = seedValues(an, i, c.parentRef);
+      for (let i = 0; !readOnly && i < SEED_COUNT; i += 1) {
+        const values = c.claim(seedValues(an, i, c.parentRef));
         c.seedSent.push(values);
         const reply = await c.create(values);
         c.seedReplies.push(reply);
@@ -245,54 +368,69 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
           c.seedIds.add(rec.id);
         }
       }
-      if (c.seed.length < SEED_COUNT) c.setupError = `only ${c.seed.length} of ${SEED_COUNT} seed records could be created, so the other checks cannot run (see the create check)`;
+      if (!readOnly && c.seed.length < SEED_COUNT) c.setupError = `only ${c.seed.length} of ${SEED_COUNT} seed records could be created, so the other checks cannot run (see the create check)`;
     } catch (e) {
+      cut = true;
       c.setupError = `setup failed: ${e instanceof Error ? e.message : String(e)}`;
     }
     for (const id of c.mine) everMade.add(id);
 
-    for (const check of live) {
+    // The can shape is judged last, when every record that carries one has been seen. An entity whose records stay
+    // is read before anything else is added to it, so the reads see the seed alone.
+    const rank = (check: Check): number => (check.name.startsWith("can: a can") ? 2 : cfg.keeps && /^(paging|cursor|filter|sort):/.test(check.name) ? 0 : 1);
+    const reported = new Map<string, () => void>();
+    for (const check of [...live].sort((a, b) => rank(a) - rank(b))) {
       const name = check.name;
+      const say = (status: ConformanceStatus, detail: string): void => void reported.set(name, () => push(name, status, detail));
       const note = known.get(name);
       if (check.skip !== undefined) {
-        push(name, note === undefined ? "skipped" : "failed", note === undefined ? check.skip : `listed as a known deviation (${note}) but it was skipped (${check.skip}); remove it from knownDeviations`);
+        say(note === undefined ? "skipped" : "failed", note === undefined ? check.skip : `listed as a known deviation (${note}) but it was skipped (${check.skip}); remove it from knownDeviations`);
         continue;
       }
       let outcome: { status: ConformanceStatus; detail: string };
       try {
-        if (c.setupError !== undefined && !(name.startsWith("create:") && c.seedReplies.length > 0)) throw new Fail(c.setupError);
-        await check.run(c);
-        outcome = { status: "passed", detail: "" };
+        if (c.setupError !== undefined && !(name.startsWith("create:") && !cut && c.seedReplies.length > 0)) throw new Fail(c.setupError);
+        const seen = await check.run(c);
+        outcome = { status: "passed", detail: [check.note, seen].filter(Boolean).join("; ") };
       } catch (e) {
         if (e instanceof Skip) outcome = { status: "skipped", detail: e.message };
         else outcome = { status: "failed", detail: e instanceof Error ? (e instanceof Fail ? e.message : `threw: ${e.message}`) : String(e) };
+        if (check.note !== undefined) outcome = { status: outcome.status, detail: `${outcome.detail} (${check.note})` };
       }
       // Whatever a check made and did not remove goes now, so the next check starts from the seed.
       for (const id of [...c.mine]) {
-        if (!c.seedIds.has(id)) await c.remove(id).catch(() => undefined);
+        if (!cfg.keeps && !c.seedIds.has(id)) await c.remove(id).catch(() => undefined);
       }
       if (note !== undefined) {
         if (outcome.status === "passed") outcome = { status: "failed", detail: `listed as a known deviation (${note}) but it now passes; remove it from knownDeviations` };
         else if (outcome.status === "failed") outcome = { status: "deviation", detail: `known deviation: ${note}. ${outcome.detail}` };
         else outcome = { status: "failed", detail: `listed as a known deviation (${note}) but it was skipped (${outcome.detail}); remove it from knownDeviations` };
       }
-      push(name, outcome.status, outcome.detail);
+      say(outcome.status, outcome.detail);
     }
+    for (const check of live) reported.get(check.name)!();
   } finally {
     const problems = await cleanup();
     let left = "";
     try {
       const after = await c.list({ limit: 500 });
       const ids = after.status === 200 ? ((after.json as { items?: { id?: unknown }[] }).items ?? []).map((i) => i.id) : [];
+      const mayStay = new Set<unknown>(c.fixtures.filter((f) => f.mayStay && f.release === undefined).map((f) => f.id));
       const stray = ids.filter((id) => typeof id === "string" && (c.seedIds.has(id) || everMade.has(id)));
-      if (stray.length > 0) problems.push(`${stray.length} record(s) the suite made are still listed`);
-      if (cfg.fresh && ids.length > 0 && stray.length === 0) problems.push(`${ids.length} record(s) the suite did not make are listed (an action may have made them)`);
+      const others = ids.filter((id) => !mayStay.has(id));
+      if (cfg.readOnly) remarks.push("offers.create is false: the suite made nothing");
+      else if (cfg.keeps) remarks.push(`offers.delete is false: ${kept.length} record(s) the suite made stay in the account`);
+      else {
+        if (stray.length > 0) problems.push(`${stray.length} record(s) the suite made are still listed`);
+        if (cfg.fresh && others.length > 0 && stray.length === 0) problems.push(`${others.length} record(s) the suite did not make are listed (an action may have made them)`);
+        if (others.length < ids.length) remarks.push("a record an actions.record made was left: it has no release");
+      }
     } catch (e) {
       left = e instanceof Error ? e.message : String(e);
     }
     if (left !== "") problems.push(left);
     const known2 = known.get(CLEANUP_CHECK);
-    push(CLEANUP_CHECK, problems.length === 0 ? (known2 === undefined ? "passed" : "failed") : known2 === undefined ? "failed" : "deviation", problems.length === 0 ? (known2 === undefined ? "" : `listed as a known deviation (${known2}) but it now passes`) : problems.join("; "));
+    push(CLEANUP_CHECK, problems.length === 0 ? (known2 === undefined ? "passed" : "failed") : known2 === undefined ? "failed" : "deviation", problems.length === 0 ? (known2 === undefined ? remarks.join("; ") : `listed as a known deviation (${known2}) but it now passes`) : [...problems, ...remarks].join("; "));
   }
   return results;
 }

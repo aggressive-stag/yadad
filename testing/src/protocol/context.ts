@@ -36,8 +36,38 @@ export interface ResolvedConfig {
   /** The day the seed is built around, when the backend only accepts dates near its own today. */
   readonly todayIso?: string;
   readonly refusals: Refusals | undefined;
+  /** `offers.create: false`: nothing is seeded or written, and the reads are checked over what exists. */
+  readonly readOnly: boolean;
+  /** `offers.delete: false`: a delete is refused, so what the suite makes stays. */
+  readonly keeps: boolean;
+  readonly textOrder: "runtime" | "bytes";
+  readonly unique: readonly string[];
+  readonly noEmptyState: Readonly<Record<string, NoEmptyState>>;
+  /** Per action id: the input given for it (resolved) and how to make a record it applies to. */
+  readonly actions: Readonly<Record<string, ResolvedAction>>;
   readonly parent: { readonly entity: string; readonly field: string; readonly values: Values; readonly entityRevision?: number } | undefined;
 }
+
+export type NoEmptyState = "refused" | { readonly default: FieldValue };
+
+export interface ResolvedAction {
+  /** Undefined when none was given, or when it is a function and no run has called it yet. */
+  readonly input?: Values;
+  readonly lateInput?: boolean;
+  readonly record?: () => Promise<string>;
+  readonly release?: (id: string) => Promise<void>;
+}
+
+/** A record a caller's function made, and how to give it back. */
+export interface Fixture {
+  readonly id: string;
+  readonly release: ((id: string) => Promise<void>) | undefined;
+  /** True when leaving it behind (no release) is expected. */
+  readonly mayStay: boolean;
+}
+
+/** The most records a read-only run reads: the same cap the client's aggregates have. */
+export const READ_CAP = 5000;
 
 export interface Refusals {
   readonly update?: () => Promise<string>;
@@ -69,7 +99,10 @@ export class Ctx {
   parentId: string | undefined;
   /** Every `can` a response carried, for the shape check. */
   readonly cans: unknown[] = [];
-  readonly released: string[] = [];
+  readonly fixtures: Fixture[] = [];
+  /** Every value written so far to each `unique` field, as JSON. */
+  readonly used = new Map<string, Set<string>>();
+  #generated = 0;
 
   constructor(
     readonly cfg: ResolvedConfig,
@@ -86,6 +119,38 @@ export class Ctx {
   get parentRef(): { field: string; id: string } | undefined {
     return this.cfg.parent !== undefined && this.parentId !== undefined ? { field: this.cfg.parent.field, id: this.parentId } : undefined;
   }
+  /** Every record a complete walk must return: what the suite made, or what was there for a read-only run. */
+  known(): ReadonlySet<string> {
+    return this.cfg.readOnly ? this.seedIds : this.mine;
+  }
+
+  /**
+   * `values` with every `unique` field given a value no record has had: the one asked for if it is free,
+   * else the next free one of the field's values.
+   */
+  claim(values: Values): Values {
+    if (this.cfg.unique.length === 0) return values;
+    const out: Values = { ...values };
+    for (const id of this.cfg.unique) {
+      const wanted = out[id];
+      if (isEmptyValue(wanted)) continue;
+      let used = this.used.get(id);
+      if (used === undefined) this.used.set(id, (used = new Set()));
+      const free = (v: FieldValue | undefined): boolean => v !== undefined && !used.has(JSON.stringify(v));
+      let v: FieldValue | undefined = free(wanted) ? wanted : (this.an.pools[id] ?? []).find(free);
+      for (let tries = 0; v === undefined && tries < 1000; tries += 1) {
+        this.#generated += 1;
+        const next = this.an.generate(id, this.#generated);
+        if (next === undefined) break;
+        if (free(next)) v = next;
+      }
+      if (v === undefined) fail(`the suite ran out of distinct values for the unique field "${id}". Pass values: { ${id}: [...] } with at least 100.`);
+      used.add(JSON.stringify(v));
+      out[id] = v!;
+    }
+    return out;
+  }
+
   get seeded(): Seeded[] {
     return this.seed.map((r) => ({ id: r.id, values: r.values }));
   }
@@ -120,7 +185,7 @@ export class Ctx {
 
   /** A seed-shaped record numbered `n` (use n of 100 or more so it cannot collide with the seed). */
   values(n: number): Values {
-    return this.seedValuesFor(n);
+    return this.claim(this.seedValuesFor(n));
   }
   seedValuesFor!: (n: number) => Values;
 
@@ -162,7 +227,18 @@ export class Ctx {
 
   /** Every record the server lists for the query (one request of 500), each shape-checked. */
   async listAll(q: { filter?: Condition; sort?: readonly SortSpec[] } = {}): Promise<Rec[]> {
-    return this.page(await this.list({ ...q, limit: 500 })).items;
+    if (!this.cfg.readOnly) return this.page(await this.list({ ...q, limit: 500 })).items;
+    // A read-only run looks at an account it did not fill, so one page may not hold it all.
+    const all: Rec[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const at = this.cfg.offers.cursor ? (cursor === undefined ? {} : { cursor }) : { offset: all.length };
+      const p = this.page(await this.list({ ...q, ...at, limit: 500 }));
+      all.push(...p.items);
+      if (all.length > READ_CAP) fail(`more than ${READ_CAP} records: point the read-only run at a smaller account`);
+      if (this.cfg.offers.cursor ? p.next === null : p.items.length < 500) return all;
+      cursor = p.next ?? undefined;
+    }
   }
 
   /** The shape of one Record, shared by every response that carries one. */
@@ -196,9 +272,18 @@ export class Ctx {
 
   /** A change to one field that the entity accepts and the record does not hold yet. `n` picks which change. */
   patchFor(rec: Pick<Rec, "values">, n = 0): Values {
+    if (this.cfg.readOnly) {
+      // Only ever sent to a record that must refuse it: another record's value, or no change at all.
+      for (const f of this.cfg.entity.fields) {
+        if (f.readOnly === true) continue;
+        const other = this.seed.find((r) => !isEmptyValue(r.values[f.id]) && !sameValue(r.values[f.id], rec.values[f.id]));
+        if (other !== undefined) return { [f.id]: other.values[f.id]! };
+      }
+      return {};
+    }
     for (const info of Object.values(this.an.roles)) {
       const options = info.values.filter((v) => !sameValue(v, rec.values[info.field.id]));
-      if (options.length > n) return { [info.field.id]: options[n]! };
+      if (options.length > n) return this.claim({ [info.field.id]: options[n]! });
     }
     return fail("the suite found no field it can change to a second valid value");
   }

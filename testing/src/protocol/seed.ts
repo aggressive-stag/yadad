@@ -25,6 +25,10 @@ export interface Analysis {
   readonly roles: Partial<Record<Role, RoleInfo>>;
   /** A valid value for every required field that is not a role field, and for the parent reference. */
   readonly base: Values;
+  /** For each `unique` and `noEmptyState` field: the values the suite takes from, in order. */
+  readonly pools: Readonly<Record<string, readonly FieldValue[]>>;
+  /** A further value for a `unique` field, the `n`th, or undefined when its type has no endless supply. */
+  readonly generate: (id: string, n: number) => FieldValue | undefined;
   /** Why the suite cannot write records for this entity, if it cannot. */
   readonly problem?: string;
 }
@@ -39,6 +43,10 @@ export interface SeedOptions {
   readonly parentField?: string;
   /** Dates near this day, for a server that only accepts those. */
   readonly todayIso?: string;
+  /** Fields no two records may share a value of. */
+  readonly unique?: readonly string[];
+  /** Fields whose values the suite needs beyond the one in `base`. */
+  readonly pooled?: readonly string[];
 }
 
 const PLACEHOLDER_PARENT = "parent";
@@ -87,12 +95,21 @@ function candidates(field: Field, role: Role | "base", o: SeedOptions): FieldVal
 
 const writable = (entity: EntityDocument): Field[] => entity.fields.filter((f) => f.readOnly !== true);
 
+/** The candidate values of `field` that the entity accepts beside `base`. */
+export function validValues(o: SeedOptions, field: Field, role: Role | "base", base: Values): FieldValue[] {
+  const others = Object.fromEntries(Object.entries(base).filter(([k]) => k !== field.id));
+  return candidates(field, role, o).filter((c) => validateRecord(o.entity, { ...others, [field.id]: c }, { mode: "write" }).every((e) => !e.path.startsWith(`/${field.id}`)));
+}
+
 /** The role fields, their valid values and a valid value for every other required field. */
 export function analyze(o: SeedOptions): Analysis {
   const fields = writable(o.entity);
   const roleField = (role: Role): Field | undefined => {
     const id = o.fields?.[role];
-    return id === undefined ? fields.find((f) => f.type === role) : fields.find((f) => f.id === id);
+    if (id !== undefined) return fields.find((f) => f.id === id);
+    // A field that may repeat its values says more in a filter or a sort, so it goes first.
+    const unique = o.unique ?? [];
+    return fields.find((f) => f.type === role && !unique.includes(f.id)) ?? fields.find((f) => f.type === role);
   };
   const roleFields = new Map<string, Role>();
   for (const role of ROLES) {
@@ -100,6 +117,13 @@ export function analyze(o: SeedOptions): Analysis {
     if (f !== undefined) roleFields.set(f.id, role);
   }
   const base: Values = {};
+  const pools: Record<string, readonly FieldValue[]> = {};
+  const generate = (id: string, n: number): FieldValue | undefined => {
+    const f = fields.find((x) => x.id === id);
+    if (f === undefined || o.values?.[id] !== undefined) return undefined;
+    const v = f.type === "text" ? `u${n}` : f.type === "number" ? 1000 + n : f.type === "date" ? addDays("2041-01-01", n) : f.type === "datetime" ? `${addDays("2041-01-01", n)}T00:00:00.000Z` : undefined;
+    return v !== undefined && validateRecord(o.entity, { [id]: v }, { mode: "write" }).every((e) => !e.path.startsWith(`/${id}`)) ? v : undefined;
+  };
   for (const f of fields) {
     if (f.id === o.parentField) {
       base[f.id] = PLACEHOLDER_PARENT;
@@ -107,12 +131,12 @@ export function analyze(o: SeedOptions): Analysis {
     }
     if (f.required !== true) continue;
     const ok = candidates(f, "base", o).find((c) => validateRecord(o.entity, { ...base, [f.id]: c }, { mode: "write" }).every((e) => !e.path.startsWith(`/${f.id}`)));
-    if (ok === undefined) return { roles: {}, base, problem: `The suite cannot find a valid value for the required field "${f.id}". Pass values: { ${f.id}: [...] }.` };
+    if (ok === undefined) return { roles: {}, base, problem: `The suite cannot find a valid value for the required field "${f.id}". Pass values: { ${f.id}: [...] }.`, pools, generate };
     base[f.id] = ok;
   }
   for (const f of fields) {
     if (f.required === true && f.type === "reference" && f.id !== o.parentField) {
-      return { roles: {}, base, problem: `"${f.id}" is a required reference to another entity. Pass parent: { entity, field: "${f.id}", values } so the suite can make one.` };
+      return { roles: {}, base, pools, generate, problem: `"${f.id}" is a required reference to another entity. Pass parent: { entity, field: "${f.id}", values } so the suite can make one.` };
     }
   }
   const roles: Partial<Record<Role, RoleInfo>> = {};
@@ -122,7 +146,11 @@ export function analyze(o: SeedOptions): Analysis {
     const valid = candidates(f, role, o).filter((c) => validateRecord(o.entity, { ...others, [id]: c }, { mode: "write" }).length === 0);
     roles[role] = { role, field: f, values: valid, required: f.required === true };
   }
-  return { roles, base };
+  for (const id of [...(o.unique ?? []), ...(o.pooled ?? [])]) {
+    const f = fields.find((x) => x.id === id);
+    if (f !== undefined) pools[id] = validValues(o, f, f.type === "select" || f.type === "time" || f.type === "reference" ? "base" : f.type, base);
+  }
+  return { roles, base, pools, generate };
 }
 
 /** The number of records the suite seeds. */
@@ -156,18 +184,29 @@ export function expectedIds(records: readonly Seeded[], condition: Condition): S
   return new Set(records.filter((r) => evaluateCondition(condition, r.values)).map((r) => r.id));
 }
 
+/** `compareFieldValues` with texts in the byte order of their UTF-8; empty values stay last. */
+export function compareBytes(a: FieldValue | undefined, b: FieldValue | undefined, dir: "asc" | "desc"): number {
+  if (typeof a !== "string" || typeof b !== "string" || a.trim() === "" || b.trim() === "") return compareFieldValues(a, b, dir);
+  const r = Buffer.compare(Buffer.from(a), Buffer.from(b));
+  return dir === "asc" ? r : -r;
+}
+
 const asRecord = (r: Seeded): DataRecord => ({ id: r.id, entityId: "", entityRevision: 0, version: "", values: r.values });
 
 /**
  * The runtime's order, as groups of records that tie on every sort key. A server may order the members of a
  * group any way it likes (the protocol only asks for a stable order), but it must put the groups in this order.
  */
-export function tieGroups(records: readonly Seeded[], sort: readonly SortSpec[]): string[][] {
-  const sorted = sortRecords(records.map(asRecord), sort);
+export function tieGroups(records: readonly Seeded[], sort: readonly SortSpec[], textOrder: "runtime" | "bytes" = "runtime"): string[][] {
+  const compare = textOrder === "bytes" ? compareBytes : compareFieldValues;
+  const sorted =
+    textOrder === "bytes"
+      ? records.map(asRecord).sort((a, b) => sort.reduce((r, s) => r || compare(a.values[s.field], b.values[s.field], s.dir), 0))
+      : sortRecords(records.map(asRecord), sort);
   const groups: string[][] = [];
   let last: DataRecord | undefined;
   for (const r of sorted) {
-    const tie = last !== undefined && sort.every((s) => compareFieldValues(last!.values[s.field], r.values[s.field], s.dir) === 0);
+    const tie = last !== undefined && sort.every((s) => compare(last!.values[s.field], r.values[s.field], s.dir) === 0);
     if (tie) groups[groups.length - 1]!.push(r.id);
     else groups.push([r.id]);
     last = r;

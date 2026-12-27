@@ -25,3 +25,30 @@ export const item: EntityDocument = {
     { id: "copy", label: "Copy" },
   ],
 };
+
+/** A catalogue whose names are unique, whose records are never deleted, with a value the server derives. */
+export const folder: EntityDocument = {
+  kind: "entity", specVersion: 10, id: "folder", revision: 1,
+  fields: [
+    { id: "name", type: "text", label: "Name", required: true },
+    { id: "colour", type: "text", label: "Colour" },
+    { id: "swatch", type: "text", label: "Swatch", readOnly: true },
+  ],
+};
+
+/** A computed entity: the server makes its records, and every field is read-only. */
+export const summary: EntityDocument = {
+  kind: "entity", specVersion: 10, id: "summary", revision: 1,
+  fields: item.fields.flatMap((f) => (f.type === "reference" ? [] : [{ ...f, readOnly: true }])),
+};
+
+/** Fields a server may be unable to hold empty. */
+export const chore: EntityDocument = {
+  kind: "entity", specVersion: 10, id: "chore", revision: 1,
+  fields: [
+    { id: "title", type: "text", label: "Title", required: true },
+    { id: "note", type: "text", label: "Note" },
+    { id: "done", type: "boolean", label: "Done" },
+    { id: "flag", type: "select", label: "Flag", options: { source: "static", values: ["none", "low", "high"] } },
+  ],
+};

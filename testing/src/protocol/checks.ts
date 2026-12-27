@@ -9,17 +9,26 @@ export interface Check {
   readonly name: string;
   /** Why the check cannot run for this backend, known before any request is sent. */
   readonly skip?: string;
-  readonly run: (c: Ctx) => Promise<void>;
+  /** What an option did to this check; it is part of the result's detail. */
+  readonly note?: string;
+  /** A string returned by a passing run is added to the detail. */
+  readonly run: (c: Ctx) => Promise<string | undefined | void>;
 }
 
 const never = async (): Promise<void> => undefined;
 
-/** A valid value for each required input of an action, with dates near today when the backend needs that. */
-const actionInput = (cfg: ResolvedConfig, fields: NonNullable<ResolvedConfig["entity"]["actions"]>[number]["input"]): { values: Values; problem?: string } => {
-  const r = analyze({ entity: { ...cfg.entity, fields: fields ?? [] }, ...(cfg.todayIso === undefined ? {} : { todayIso: cfg.todayIso }) });
-  return r.problem === undefined ? { values: r.base } : { values: {}, problem: r.problem };
+/** A valid value for each required input of an action, with dates near today when the backend needs that, and over them what the caller gave. */
+export const actionInput = (cfg: ResolvedConfig, action: NonNullable<ResolvedConfig["entity"]["actions"]>[number]): { values: Values; problem?: string; given?: string } => {
+  const opt = cfg.actions[action.id];
+  const supplied = opt?.input ?? {};
+  // A function not called yet may give any input, so it is not a reason to skip.
+  const open = (action.input ?? []).filter((f) => !(f.id in supplied));
+  const r = analyze({ entity: { ...cfg.entity, fields: open }, ...(cfg.todayIso === undefined ? {} : { todayIso: cfg.todayIso }) });
+  const given = Object.keys(supplied).length === 0 ? undefined : `input ${Object.keys(supplied).join(", ")} from actions.${action.id}.input`;
+  if (r.problem !== undefined && opt?.lateInput !== true) return { values: supplied, problem: r.problem };
+  return { values: { ...r.base, ...supplied }, ...(given === undefined ? {} : { given }) };
 };
-const brief = (ids: Iterable<string>): string => [...ids].slice(0, 6).join(", ");
+export const brief = (ids: Iterable<string>): string => [...ids].slice(0, 6).join(", ");
 
 function needRole(an: Analysis, role: Role): string | undefined {
   const info = an.roles[role];
@@ -41,7 +50,7 @@ const absent = (role: Role): FieldValue => (role === "number" ? 123456 : role ==
 // ---- Filters
 
 /** Asks the server for `cond` and compares with what the runtime's evaluateCondition says about the suite's own records. */
-async function matches(c: Ctx, cond: Condition): Promise<void> {
+export async function matches(c: Ctx, cond: Condition): Promise<void> {
   const got = await c.listAll({ filter: cond });
   const want = expectedIds(c.seeded, cond);
   const have = new Set(c.own(got).map((r) => r.id));
@@ -195,20 +204,21 @@ function filterChecks(an: Analysis, total: boolean): Check[] {
 
 // ---- Sorting
 
-const dirs = ["asc", "desc"] as const;
+export const dirs = ["asc", "desc"] as const;
 
 /** The server's order for `sort`, compared with the runtime's, as groups of equal keys. */
-async function ordered(c: Ctx, sort: readonly SortSpec[], filter?: Condition): Promise<void> {
+export async function ordered(c: Ctx, sort: readonly SortSpec[], filter?: Condition): Promise<void> {
   const got = await c.listAll({ sort, ...(filter === undefined ? {} : { filter }) });
   const records: Seeded[] = filter === undefined ? c.seeded : c.seeded.filter((r) => expectedIds([r], filter).size > 0);
-  const groups = tieGroups(records, sort);
+  const groups = tieGroups(records, sort, c.cfg.textOrder);
   const ids = c.own(got).map((r) => r.id);
   const why = orderProblem(ids, groups);
   assert(why === undefined, `${sort.map((s) => `${s.field} ${s.dir}`).join(", ")}: ${why}`);
   if (c.cfg.fresh) assert(got.length === ids.length, "the server returned records that are not the suite's");
 }
 
-function sortChecks(an: Analysis): Check[] {
+function sortChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
+  const bytes = cfg.textOrder === "bytes" ? 'textOrder is "bytes": the server is held to the byte order of its texts, not the runtime\'s' : undefined;
   const out: Check[] = [];
   for (const role of ["number", "date", "datetime", "boolean", "select"] as const) {
     const why = needRole(an, role);
@@ -224,11 +234,17 @@ function sortChecks(an: Analysis): Check[] {
   const t = needRole(an, "text");
   const tf = an.roles.text?.field.id ?? "";
   const plain = (words: readonly string[]): Condition => ({ op: "in", field: tf, values: [...words] });
-  const textCheck = (name: string, words: readonly string[], withEmpty: boolean): Check => ({
+  const textCheck = (name: string, words: readonly string[], withEmpty: boolean, tellsOrders = false): Check => ({
     name,
+    ...(bytes === undefined ? {} : { note: bytes }),
     ...(t === undefined ? {} : { skip: t }),
     run: async (c) => {
       const filter: Condition = withEmpty && !an.roles.text!.required ? { op: "or", conditions: [plain(words), { op: "empty", field: tf }] } : plain(words);
+      if (tellsOrders && c.cfg.textOrder === "bytes") {
+        const held = c.seeded.filter((r) => expectedIds([r], filter).size > 0);
+        const sort: SortSpec[] = [{ field: tf, dir: "asc" }];
+        if (JSON.stringify(tieGroups(held, sort)) === JSON.stringify(tieGroups(held, sort, "bytes"))) skip("these texts order the same by bytes and as the runtime orders them");
+      }
       for (const dir of dirs) await ordered(c, [{ field: tf, dir }], filter);
     },
   });
@@ -236,13 +252,14 @@ function sortChecks(an: Analysis): Check[] {
     textCheck("sort: plain text, both directions, empty values last", PLAIN_TEXT, true),
     // These two follow the runtime's collation (numeric, accents and case ignored when ordering). A backend whose
     // database orders text differently lists them as known deviations.
-    textCheck("sort: text order ignores case and accents", ["alpha", "Alpha", "álpha", "ALPHA two", "beta"], false),
-    textCheck("sort: text order reads digits as numbers", ["item 10", "item 2", "item 9", "alpha"], false),
+    textCheck("sort: text order ignores case and accents", ["alpha", "Alpha", "álpha", "ALPHA two", "beta"], false, true),
+    textCheck("sort: text order reads digits as numbers", ["item 10", "item 2", "item 9", "alpha"], false, true),
   );
   const keys = (["boolean", "select", "text"] as const).find((r) => needRole(an, r) === undefined);
   const second = (["number", "date", "datetime"] as const).find((r) => needRole(an, r) === undefined);
   out.push({
     name: "sort: two keys, the second orders the first's ties",
+    ...(bytes === undefined || keys !== "text" ? {} : { note: bytes }),
     ...(keys === undefined || second === undefined ? { skip: "the entity needs a boolean, select or text field and a number, date or datetime field" } : {}),
     run: async (c) => {
       await ordered(c, [{ field: an.roles[keys!]!.field.id, dir: "asc" }, { field: an.roles[second!]!.field.id, dir: "desc" }]);
@@ -266,7 +283,7 @@ function sortChecks(an: Analysis): Check[] {
 // ---- Paging
 
 /** Every id the server lists, page by page, and how many pages it took. */
-async function walk(c: Ctx, o: { cursor: boolean; limit: number; sort?: readonly SortSpec[]; filter?: Condition }): Promise<{ ids: string[]; pages: number; last: { next: string | null } }> {
+export async function walk(c: Ctx, o: { cursor: boolean; limit: number; sort?: readonly SortSpec[]; filter?: Condition }): Promise<{ ids: string[]; pages: number; last: { next: string | null } }> {
   const ids: string[] = [];
   let cursor: string | undefined;
   let offset = 0;
@@ -286,9 +303,9 @@ async function walk(c: Ctx, o: { cursor: boolean; limit: number; sort?: readonly
   return fail("the walk did not end after 400 pages");
 }
 
-function walkProblem(c: Ctx, ids: readonly string[]): string | undefined {
+export function walkProblem(c: Ctx, ids: readonly string[]): string | undefined {
   if (new Set(ids).size !== ids.length) return `a record came back twice (${brief(ids.filter((id, i) => ids.indexOf(id) !== i))})`;
-  const missing = [...c.mine].filter((id) => !ids.includes(id));
+  const missing = [...c.known()].filter((id) => !ids.includes(id));
   return missing.length > 0 ? `${missing.length} record(s) were never returned (${brief(missing)})` : undefined;
 }
 
@@ -315,7 +332,7 @@ function pagingChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
           const w = await walk(c, { cursor: false, limit, sort: tieSort });
           const why = walkProblem(c, w.ids);
           assert(why === undefined, why!);
-          const order = orderProblem(w.ids.filter((id) => c.seedIds.has(id)), tieGroups(c.seeded, tieSort));
+          const order = orderProblem(w.ids.filter((id) => c.seedIds.has(id)), tieGroups(c.seeded, tieSort, c.cfg.textOrder));
           assert(order === undefined, `the pages are not in the sorted order: ${order}`);
         },
       },
@@ -326,8 +343,9 @@ function pagingChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
           const p = c.page(await c.list({ limit: 0 }));
           assert(p.items.length === 0, `limit=0 returned ${p.items.length} items`);
           assert(p.total !== undefined, "limit=0 answered without a total");
-          if (c.cfg.fresh) assert(p.total === c.mine.size, `total is ${p.total}, the account holds ${c.mine.size} records`);
-          else assert(p.total >= c.mine.size, `total is ${p.total}, the suite alone made ${c.mine.size}`);
+          const known = c.known().size;
+          if (c.cfg.fresh) assert(p.total === known, `total is ${p.total}, the account holds ${known} records`);
+          else assert(p.total >= known, `total is ${p.total}, the suite alone made ${known}`);
         },
       },
       {
@@ -361,7 +379,7 @@ function pagingChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
           const w = await walk(c, { cursor: true, limit });
           const why = walkProblem(c, w.ids);
           assert(why === undefined, why!);
-          assert(w.pages > 1 || c.mine.size <= limit, "the first page had no next although more records exist");
+          assert(w.pages > 1 || c.known().size <= limit, "the first page had no next although more records exist");
         },
       },
       {
@@ -371,7 +389,7 @@ function pagingChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
           const w = await walk(c, { cursor: true, limit, sort: tieSort });
           const why = walkProblem(c, w.ids);
           assert(why === undefined, why!);
-          const order = orderProblem(w.ids.filter((id) => c.seedIds.has(id)), tieGroups(c.seeded, tieSort));
+          const order = orderProblem(w.ids.filter((id) => c.seedIds.has(id)), tieGroups(c.seeded, tieSort, c.cfg.textOrder));
           assert(order === undefined, `the pages are not in the sorted order: ${order}`);
         },
       },
@@ -386,7 +404,7 @@ function pagingChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
           const want = c.seeded.filter((r) => expectedIds([r], filter).size > 0);
           const own = w.ids.filter((id) => c.seedIds.has(id));
           assert(new Set(w.ids).size === w.ids.length, "a record came back twice");
-          const why = orderProblem(own, tieGroups(want, sort));
+          const why = orderProblem(own, tieGroups(want, sort, c.cfg.textOrder));
           assert(why === undefined, `${why}`);
         },
       },
@@ -446,6 +464,7 @@ function baseChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
   return [
     {
       name: "create: 201 with a well-formed record",
+      ...(cfg.unique.length === 0 ? {} : { note: `unique: ${cfg.unique.join(", ")}: no two records the suite writes share a value` }),
       run: async (c) => {
         assert(c.seedReplies.length > 0, "no seed record was attempted");
         for (const [i, reply] of c.seedReplies.entries()) {
@@ -459,6 +478,18 @@ function baseChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
         assert(new Set(c.seed.map((r) => r.id)).size === c.seed.length, "two records got the same id");
       },
     },
+    ...cfg.unique.map((id): Check => ({
+      name: `unique: a second record with the same ${id} is refused at /values/${id}`,
+      run: async (c) => {
+        // An optional field may be left out of a seed-shaped record, so it is given a value here.
+        const base = c.values(160);
+        const first = await c.made(isEmptyValue(base[id]) ? c.claim({ ...base, [id]: c.an.pools[id]?.[0] ?? null }) : base);
+        assert(!isEmptyValue(first.values[id]), `the record does not hold ${id}`);
+        const reply = await c.create({ ...c.values(161), [id]: first.values[id]! });
+        assert(reply.status === 400 || reply.status === 409, `${id} is listed in unique, but a second record with the same value was answered ${describe(reply)}`);
+        c.expectError(reply, reply.status, { code: reply.status === 400 ? "invalid-value" : "conflict", path: `/values/${id}` });
+      },
+    })),
     {
       name: "create: an entityRevision other than the server's is accepted",
       run: async (c) => {
@@ -570,13 +601,19 @@ function baseChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
 const patch = (c: Ctx, id: string, values: unknown, baseVersion?: string) =>
   c.api("PATCH", `/${c.enc(id)}`, { body: { values, entityRevision: c.rev, ...(baseVersion === undefined ? {} : { baseVersion }) } });
 
-function writeChecks(an: Analysis): Check[] {
+function writeChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
+  const noEmpty = Object.entries(cfg.noEmptyState);
   const change = Object.values(an.roles).some((r) => r.values.length >= 2) ? undefined : "the suite found no field it can change";
   const three = Object.values(an.roles).some((r) => r.values.length >= 3) ? undefined : "no field accepts three distinct values";
-  const optional = Object.values(an.roles).find((r) => !r.required && r.values.length >= 2);
+  const clearable = (id: string, required: boolean, values: number): boolean => !required && values >= 2 && !(id in cfg.noEmptyState);
+  const role = Object.values(an.roles).find((r) => clearable(r.field.id, r.required, r.values.length));
+  // With every role field unable to be empty, another optional field still shows that null clears.
+  const other = noEmpty.length === 0 ? undefined : cfg.entity.fields.find((f) => clearable(f.id, f.required === true, an.pools[f.id]?.length ?? 0));
+  const optional = role !== undefined ? { field: role.field.id, value: role.values[0]! } : other === undefined ? undefined : { field: other.id, value: an.pools[other.id]![0]! };
+  const kept = cfg.keeps ? "records are never deleted (offers.delete is false)" : undefined;
   const out: Check[] = [];
-  const w = (name: string, run: (c: Ctx) => Promise<void>, why?: string): void => {
-    out.push({ name, ...(why === undefined ? {} : { skip: why }), run });
+  const w = (name: string, run: Check["run"], why?: string, note?: string): void => {
+    out.push({ name, ...(why === undefined ? {} : { skip: why }), ...(note === undefined ? {} : { note }), run });
   };
   const stale = async (c: Ctx): Promise<{ r: Rec; old: string; cur: Rec }> => {
     const r = await c.made(c.values(110));
@@ -646,15 +683,34 @@ function writeChecks(an: Analysis): Check[] {
     const r = await c.made(c.values(117));
     const upd = c.record((await patch(c, r.id, c.patchFor(r), r.version)).json);
     const changed = Object.keys(c.patchFor(r));
-    for (const [k, v] of Object.entries(r.values)) if (!changed.includes(k)) assert(sameValue(upd.values[k], v), `${k} changed although the update did not name it`);
+    // A read-only value is the server's: it may be derived from the field just changed.
+    const derived = new Set(c.cfg.entity.fields.filter((f) => f.readOnly === true).map((f) => f.id));
+    for (const [k, v] of Object.entries(r.values)) if (!changed.includes(k) && !derived.has(k)) assert(sameValue(upd.values[k], v), `${k} changed although the update did not name it`);
   }, change);
   w("update: null clears an optional field", async (c) => {
-    const f = optional!.field.id;
-    const r = await c.made({ ...c.values(118), [f]: optional!.values[0]! });
+    const f = optional!.field;
+    const r = await c.made(c.claim({ ...c.values(118), [f]: optional!.value }));
     const reply = await patch(c, r.id, { [f]: null }, r.version);
     assert(reply.status === 200, `expected 200, got ${describe(reply)}`);
     assert(isEmptyValue(c.record(reply.json).values[f]), `${f} still holds ${JSON.stringify(c.record(reply.json).values[f])}`);
-  }, optional === undefined ? "the entity has no optional field the suite can write" : undefined);
+  }, optional === undefined ? "the entity has no optional field the suite can write" : undefined, noEmpty.length === 0 ? undefined : `noEmptyState: not tried on ${noEmpty.map(([id]) => id).join(", ")}`);
+  for (const [f, state] of noEmpty) {
+    const name = state === "refused" ? `update: null on ${f}, which has no empty state, is a 400 at /values/${f}` : `update: null on ${f}, which has no empty state, puts back its default`;
+    w(name, async (c) => {
+      const other = (c.an.pools[f] ?? []).find((v) => !isEmptyValue(v) && (state === "refused" || !sameValue(v, state.default)));
+      assert(other !== undefined, `the suite found no value of ${f} to set before clearing it. Pass values: { ${f}: [...] }.`);
+      const r = await c.made(c.claim({ ...c.values(122), [f]: other }));
+      const reply = await patch(c, r.id, { [f]: null }, r.version);
+      if (state === "refused") {
+        c.expectError(reply, 400, { path: `/values/${f}` });
+        await c.untouched(r, "a refused null");
+      } else {
+        assert(reply.status === 200, `expected 200, got ${describe(reply)}`);
+        const now = c.record(reply.json).values[f];
+        assert(sameValue(now, state.default), `noEmptyState says null puts back ${JSON.stringify(state.default)}, got ${JSON.stringify(now)}`);
+      }
+    }, undefined, `noEmptyState: ${f}`);
+  }
   w("update: an unknown record is a 404", async (c) => {
     c.expectError(await patch(c, "zz-no-such-record", { zz: 1 }, "1"), 404, { code: "not-found" });
   });
@@ -664,7 +720,7 @@ function writeChecks(an: Analysis): Check[] {
     const reply = await patch(c, r.id, c.patchFor(r), r.version);
     if (reply.status === 404) c.expectError(reply, 404, { code: "not-found" });
     else assert(c.expectError(reply, 409, { code: "conflict" })["current"] === null, "a 409 for a deleted record must carry current: null");
-  }, change);
+  }, kept ?? change);
   w("delete: a stale baseVersion is a 409 and keeps the record", async (c) => {
     const { r, old } = await stale(c);
     c.expectError(await c.api("DELETE", `/${c.enc(r.id)}`, { query: { baseVersion: old } }), 409, { code: "conflict", path: "/baseVersion" });
@@ -676,17 +732,43 @@ function writeChecks(an: Analysis): Check[] {
     assert(reply.status === 204 && reply.text === "", `expected an empty 204, got ${describe(reply)}`);
     c.mine.delete(r.id);
     c.expectError(await c.api("GET", `/${c.enc(r.id)}`), 404, { code: "not-found" });
-  });
+  }, kept);
   w("delete: without a baseVersion gives 204", async (c) => {
     const r = await c.made(c.values(121));
     const reply = await c.api("DELETE", `/${c.enc(r.id)}`);
     assert(reply.status === 204, `expected 204, got ${describe(reply)}`);
     c.mine.delete(r.id);
-  });
+  }, kept);
   w("delete: an unknown record is a 404", async (c) => {
     c.expectError(await c.api("DELETE", "/zz-no-such-record"), 404, { code: "not-found" });
   });
+  if (cfg.keeps) {
+    const why = "offers.delete is false";
+    const refusedDelete = (name: string, base: boolean): void =>
+      w(name, async (c) => {
+        const r = await c.made(c.values(123));
+        c.expectError(await c.api("DELETE", `/${c.enc(r.id)}`, base ? { query: { baseVersion: r.version } } : {}), 403, { code: "forbidden" });
+        await c.untouched(r, "a refused delete");
+      }, undefined, why);
+    refusedDelete("delete: never deleted: with the current baseVersion it is a 403 and the record stays", true);
+    refusedDelete("delete: never deleted: without a baseVersion it is a 403 and the record stays", false);
+    out.push(neverDeletedCan());
+  }
   return out;
+}
+
+/** Every record of an entity that is never deleted must say so, or a client offers the delete. */
+export function neverDeletedCan(): Check {
+  return {
+    name: "delete: never deleted: every record says can.delete false",
+    note: "offers.delete is false",
+    run: async (c) => {
+      const records = await c.listAll();
+      assert(records.length > 0, "there is no record to look at");
+      const silent = records.filter((r) => !(isObject(r.can) && r.can["delete"] === false));
+      assert(silent.length === 0, `${silent.length} of ${records.length} records do not carry can.delete: false (${brief(silent.map((r) => r.id))})`);
+    },
+  };
 }
 
 // ---- _batch
@@ -695,8 +777,10 @@ function batchChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
   const off = cfg.offers.batch ? undefined : "the backend does not offer _batch (offers.batch is false)";
   const send = (c: Ctx, body: Record<string, unknown>) => c.api("POST", "/_batch", { body: { entityRevision: c.rev, ...body } });
   const out: Check[] = [];
-  const b = (name: string, run: (c: Ctx) => Promise<void>): void => {
-    out.push({ name, ...(off === undefined ? {} : { skip: off }), run });
+  const kept = cfg.keeps ? "records are never deleted (offers.delete is false)" : undefined;
+  const b = (name: string, run: Check["run"], why?: string, note?: string): void => {
+    const skipped = off ?? why;
+    out.push({ name, ...(skipped === undefined ? {} : { skip: skipped }), ...(note === undefined ? {} : { note }), run });
   };
   const track = (c: Ctx, json: unknown): Rec[] => {
     assert(isObject(json) && Array.isArray(json["created"]) && Array.isArray(json["deleted"]), `the batch answer has no created and deleted lists: ${JSON.stringify(json)?.slice(0, 120)}`);
@@ -719,13 +803,13 @@ function batchChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
     c.mine.delete(r.id);
     assert(created.length === 1 && sameValue((reply.json as { deleted: unknown }).deleted, [r.id]), `expected one created and deleted [${r.id}], got ${describe(reply)}`);
     c.expectError(await c.api("GET", `/${c.enc(r.id)}`), 404, { code: "not-found" });
-  });
+  }, kept);
   b("batch: a delete without a baseVersion works", async (c) => {
     const r = await c.made(c.values(134));
     const reply = await send(c, { delete: [{ id: r.id }] });
     assert(reply.status === 200 && sameValue((reply.json as { deleted?: unknown })?.deleted, [r.id]), `expected 200 with deleted [${r.id}], got ${describe(reply)}`);
     c.mine.delete(r.id);
-  });
+  }, kept);
   b("batch: an invalid item is a 400 at /create/<index>/values/<field>", async (c) => {
     const { field, value } = c.invalidValue();
     c.expectError(await send(c, { create: [{ values: c.values(135) }, { values: { ...c.values(136), [field]: value } }] }), 400, { path: `/create/1/values/${field}` });
@@ -740,21 +824,34 @@ function batchChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
   b("batch: a stale delete is a 409 at /delete/<index>/baseVersion", async (c) => {
     const a = await c.made(c.values(139));
     const s = await c.made(c.values(140));
-    const reply = await send(c, { delete: [{ id: a.id, baseVersion: a.version }, { id: s.id, baseVersion: "zz-stale" }] });
-    c.expectError(reply, 409, { code: "conflict", path: "/delete/1/baseVersion" });
-  });
+    const first = c.cfg.keeps ? [] : [{ id: a.id, baseVersion: a.version }];
+    const reply = await send(c, { delete: [...first, { id: s.id, baseVersion: "zz-stale" }] });
+    c.expectError(reply, 409, { code: "conflict", path: `/delete/${first.length}/baseVersion` });
+  }, undefined, kept === undefined ? undefined : "offers.delete is false: the stale delete is the only one, since a current one is a 403");
   b("batch: a 409 writes nothing", async (c) => {
     const a = await c.made(c.values(141));
     const s = await c.made(c.values(142));
     const before = (await c.listAll()).length;
-    const reply = await send(c, { delete: [{ id: a.id, baseVersion: a.version }, { id: s.id, baseVersion: "zz-stale" }], create: [{ values: c.values(143) }] });
+    const first = c.cfg.keeps ? [] : [{ id: a.id, baseVersion: a.version }];
+    const reply = await send(c, { delete: [...first, { id: s.id, baseVersion: "zz-stale" }], create: [{ values: c.values(143) }] });
     c.expectError(reply, 409, { code: "conflict" });
     assert((await c.listAll()).length === before, "the batch changed the account although it failed");
     assert((await c.api("GET", `/${c.enc(a.id)}`)).status === 200, "the first delete was applied although the second failed");
-  });
+  }, undefined, kept === undefined ? undefined : "offers.delete is false: the stale delete is the only one, since a current one is a 403");
   b("batch: an unknown entity is a 404", async (c) => {
     c.expectError(await c.http.send("POST", "/zz_no_such_entity/_batch", { body: { entityRevision: 1, create: [] } }), 404, { code: "not-found" });
   });
+  if (cfg.keeps) {
+    b("batch: never deleted: a delete is a 403 at /delete/0 and nothing is written", async (c) => {
+      const r = await c.made(c.values(144));
+      const before = (await c.listAll()).length;
+      const reply = await send(c, { delete: [{ id: r.id, baseVersion: r.version }], create: [{ values: c.values(145) }] });
+      if (reply.status === 200) track(c, reply.json);
+      c.expectError(reply, 403, { code: "forbidden", path: "/delete/0" });
+      assert((await c.listAll()).length === before, "the batch changed the account although it was refused");
+      await c.untouched(r, "a refused batch delete");
+    }, undefined, "offers.delete is false");
+  }
   void an;
   return out;
 }
@@ -786,7 +883,13 @@ function actionChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
   }
   for (const a of actions) {
     const n = `action ${a.id}`;
-    const inp = actionInput(cfg, a.input);
+    const inp = actionInput(cfg, a);
+    const opt = cfg.actions[a.id];
+    const ran = [
+      inp.given,
+      opt?.record === undefined ? undefined : `ran on the record actions.${a.id}.record named`,
+      cfg.keeps ? "offers.delete is false: a 204 fails" : undefined,
+    ].filter((s) => s !== undefined).join("; ");
     const required = (a.input ?? []).filter((f) => f.required === true);
     out.push(
       {
@@ -828,8 +931,17 @@ function actionChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
       {
         name: `${n}: runs with valid input and answers the record or 204`,
         ...(inp.problem === undefined ? {} : { skip: inp.problem }),
+        ...(ran === "" ? {} : { note: ran }),
         run: async (c) => {
-          const r = await c.made(c.values(155));
+          let r: Rec;
+          if (opt?.record === undefined) r = await c.made(c.values(155));
+          else {
+            const id = await opt.record();
+            c.fixtures.push({ id, release: opt.release, mayStay: true });
+            const got = await c.api("GET", `/${c.enc(id)}`);
+            assert(got.status === 200, `the record actions.${a.id}.record named is not readable: ${describe(got)}`);
+            r = c.record(got.json);
+          }
           const before = new Set((await c.listAll()).map((x) => x.id));
           const reply = await act(c, a.id, r, { input: inp.values, baseVersion: r.version });
           // Remove whatever the action made (a copy, say), found by comparing the ids around this one request.
@@ -839,6 +951,7 @@ function actionChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
             assert(c.record(reply.json).id === r.id, "the answer is another record");
             c.note(reply.json);
           } else {
+            assert(!c.cfg.keeps, "the action removed the record, but offers.delete is false: records are never deleted");
             assert(reply.text === "", "a 204 must have no body");
             c.mine.delete(r.id);
             c.expectError(await c.api("GET", `/${c.enc(r.id)}`), 404, { code: "not-found" });
@@ -874,7 +987,7 @@ function canChecks(cfg: ResolvedConfig, an: Analysis): Check[] {
   ];
   const refused = async (c: Ctx, make: () => Promise<string>, key: "update" | "delete"): Promise<Rec> => {
     const id = await make();
-    c.released.push(id);
+    c.fixtures.push({ id, release: rf!.release, mayStay: false });
     const reply = await c.api("GET", `/${c.enc(id)}`);
     assert(reply.status === 200, `the refusal fixture's record is not readable: ${describe(reply)}`);
     c.note(reply.json);
@@ -909,13 +1022,15 @@ function canChecks(cfg: ResolvedConfig, an: Analysis): Check[] {
     out.push({
       name: `can: a refused action ${a.id} is a 403 and changes nothing`,
       ...(make === undefined ? { skip: none } : {}),
+      ...(actionInput(cfg, a).given === undefined ? {} : { note: actionInput(cfg, a).given! }),
       run: async (c) => {
         const id = await make!();
-        c.released.push(id);
+        c.fixtures.push({ id, release: rf!.release, mayStay: false });
         const reply = await c.api("GET", `/${c.enc(id)}`);
         assert(reply.status === 200, `the refusal fixture's record is not readable: ${describe(reply)}`);
+        c.note(reply.json);
         const r = c.record(reply.json);
-        const inp = actionInput(cfg, a.input);
+        const inp = actionInput(cfg, a);
         e403(c, await c.api("POST", `/${c.enc(r.id)}/actions/${c.enc(a.id)}`, { body: { input: inp.values, entityRevision: c.rev, baseVersion: r.version } }));
         await c.untouched(r, "a refused action");
       },
@@ -930,8 +1045,8 @@ export function buildChecks(cfg: ResolvedConfig, an: Analysis): Check[] {
     ...baseChecks(an, cfg),
     ...pagingChecks(an, cfg),
     ...filterChecks(an, cfg.offers.total),
-    ...sortChecks(an),
-    ...writeChecks(an),
+    ...sortChecks(an, cfg),
+    ...writeChecks(an, cfg),
     ...batchChecks(an, cfg),
     ...actionChecks(an, cfg),
     ...canChecks(cfg, an),

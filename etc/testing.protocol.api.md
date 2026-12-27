@@ -11,6 +11,13 @@ import type { FieldValue } from '@yadad/core';
 export const CLEANUP_CHECK = "cleanup: everything the suite made is removed";
 
 // @public
+export interface ConformanceAction {
+    readonly input?: Later<Readonly<Record<string, FieldValue>>>;
+    readonly record?: () => Promise<string>;
+    readonly release?: (id: string) => Promise<void>;
+}
+
+// @public
 export function conformanceChecks(options: ConformanceOptions): {
     readonly name: string;
     readonly skip?: string;
@@ -29,8 +36,14 @@ export interface ConformanceDeviation {
     readonly reason: string;
 }
 
+// @public
+export type ConformanceNoEmptyState = "refused" | {
+    readonly default: FieldValue;
+};
+
 // @public (undocumented)
 export interface ConformanceOptions {
+    readonly actions?: Readonly<Record<string, ConformanceAction>>;
     readonly allowExistingRecords?: boolean;
     readonly baseUrl: Later<string>;
     readonly clock?: {
@@ -41,17 +54,22 @@ export interface ConformanceOptions {
     readonly entity: EntityDocument;
     readonly fields?: Partial<Record<ConformanceRole, string>>;
     readonly knownDeviations?: readonly ConformanceDeviation[];
+    readonly noEmptyState?: Readonly<Record<string, ConformanceNoEmptyState>>;
     readonly offers?: {
         readonly cursor?: boolean;
         readonly batch?: boolean;
         readonly total?: boolean;
+        readonly create?: boolean;
+        readonly delete?: boolean;
     };
     readonly parent?: ConformanceParent;
     readonly refusals?: ConformanceRefusals;
+    readonly textOrder?: "runtime" | "bytes";
     readonly timeoutMs?: number;
     readonly today?: {
         readonly zone: string;
     };
+    readonly unique?: readonly string[];
     readonly values?: Readonly<Record<string, readonly FieldValue[]>>;
 }
 
