@@ -29,7 +29,12 @@ export interface Rec {
 
 export interface ResolvedConfig {
   readonly entity: EntityDocument;
-  readonly offers: { readonly cursor: boolean; readonly batch: boolean; readonly total: boolean };
+  readonly offers: {
+    readonly cursor: boolean;
+    /** What `_batch` takes; false when the backend has none. */
+    readonly batch: false | { readonly create: boolean; readonly delete: boolean; readonly update: boolean };
+    readonly total: boolean;
+  };
   /** True when the account was empty at the start, so every record the server lists is the suite's own. */
   readonly fresh: boolean;
   readonly hasCredential: boolean;

@@ -1,6 +1,5 @@
 // The catalogue of checks. `buildChecks` lists every check by name, with the reason it is skipped when the
 // entity or the options say it cannot run; the run itself only needs the names and the `run` functions.
-// Card 110m adds `update` to `_batch`: its checks go in `batchChecks`, next to the ones for create and delete.
 import type { Condition, FieldValue, SortSpec } from "@yadad/core";
 import { assert, describe, fail, isEmptyValue, isObject, sameValue, skip, type Rec, type Ctx, type ResolvedConfig } from "./context.js";
 import { PLAIN_TEXT, ROLE_NEEDS, analyze, expectedIds, orderProblem, tieGroups, type Analysis, type Role, type RoleInfo, type Values, type Seeded } from "./seed.js";
@@ -775,7 +774,12 @@ export function neverDeletedCan(): Check {
 // ---- _batch
 
 function batchChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
-  const off = cfg.offers.batch ? undefined : "the backend does not offer _batch (offers.batch is false)";
+  const offered = cfg.offers.batch;
+  const off = offered === false ? "the backend does not offer _batch (offers.batch is false)" : undefined;
+  const { create, delete: remove, update } = offered === false ? { create: true, delete: true, update: true } : offered;
+  const noCreate = create ? undefined : "the backend takes no create in _batch (offers.batch.create is false)";
+  const noDelete = remove ? undefined : "the backend takes no delete in _batch (offers.batch.delete is false)";
+  const noUpdate = update ? undefined : "the backend takes no update in _batch (offers.batch.update is false)";
   const send = (c: Ctx, body: Record<string, unknown>) => c.api("POST", "/_batch", { body: { entityRevision: c.rev, ...body } });
   const out: Check[] = [];
   const kept = cfg.keeps ? "records are never deleted (offers.delete is false)" : undefined;
@@ -789,13 +793,15 @@ function batchChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
     for (const r of created) c.mine.add(r.id);
     return created;
   };
+  /** The creates that go with a delete or an update under test, when the backend takes any. */
+  const also = (c: Ctx, n: number) => (create ? { create: [{ values: c.values(n) }] } : {});
   b("batch: create answers 200 with created records and an empty deleted list", async (c) => {
     const reply = await send(c, { create: [{ values: c.values(130) }, { values: c.values(131) }] });
     assert(reply.status === 200, `expected 200, got ${describe(reply)}`);
     const created = track(c, reply.json);
     assert(created.length === 2 && (reply.json as { deleted: unknown[] }).deleted.length === 0, "expected two created records and none deleted");
     c.note(reply.json);
-  });
+  }, noCreate);
   b("batch: a delete and a create in one request", async (c) => {
     const r = await c.made(c.values(132));
     const reply = await send(c, { delete: [{ id: r.id, baseVersion: r.version }], create: [{ values: c.values(133) }] });
@@ -804,56 +810,231 @@ function batchChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
     c.mine.delete(r.id);
     assert(created.length === 1 && sameValue((reply.json as { deleted: unknown }).deleted, [r.id]), `expected one created and deleted [${r.id}], got ${describe(reply)}`);
     c.expectError(await c.api("GET", `/${c.enc(r.id)}`), 404, { code: "not-found" });
-  }, kept);
+  }, kept ?? noCreate ?? noDelete);
   b("batch: a delete without a baseVersion works", async (c) => {
     const r = await c.made(c.values(134));
     const reply = await send(c, { delete: [{ id: r.id }] });
     assert(reply.status === 200 && sameValue((reply.json as { deleted?: unknown })?.deleted, [r.id]), `expected 200 with deleted [${r.id}], got ${describe(reply)}`);
     c.mine.delete(r.id);
-  }, kept);
+  }, kept ?? noDelete);
   b("batch: an invalid item is a 400 at /create/<index>/values/<field>", async (c) => {
     const { field, value } = c.invalidValue();
     c.expectError(await send(c, { create: [{ values: c.values(135) }, { values: { ...c.values(136), [field]: value } }] }), 400, { path: `/create/1/values/${field}` });
-  });
+  }, noCreate);
   b("batch: a 400 writes nothing", async (c) => {
     const before = (await c.listAll()).length;
     const { field, value } = c.invalidValue();
     const reply = await send(c, { create: [{ values: c.values(137) }, { values: { ...c.values(138), [field]: value } }] });
     c.expectError(reply, 400);
     assert((await c.listAll()).length === before, "the first item was written although the second failed");
-  });
+  }, noCreate);
   b("batch: a stale delete is a 409 at /delete/<index>/baseVersion", async (c) => {
     const a = await c.made(c.values(139));
     const s = await c.made(c.values(140));
     const first = c.cfg.keeps ? [] : [{ id: a.id, baseVersion: a.version }];
     const reply = await send(c, { delete: [...first, { id: s.id, baseVersion: "zz-stale" }] });
     c.expectError(reply, 409, { code: "conflict", path: `/delete/${first.length}/baseVersion` });
-  }, undefined, kept === undefined ? undefined : "offers.delete is false: the stale delete is the only one, since a current one is a 403");
+  }, noDelete, kept === undefined ? undefined : "offers.delete is false: the stale delete is the only one, since a current one is a 403");
   b("batch: a 409 writes nothing", async (c) => {
     const a = await c.made(c.values(141));
     const s = await c.made(c.values(142));
     const before = (await c.listAll()).length;
     const first = c.cfg.keeps ? [] : [{ id: a.id, baseVersion: a.version }];
-    const reply = await send(c, { delete: [...first, { id: s.id, baseVersion: "zz-stale" }], create: [{ values: c.values(143) }] });
+    const reply = await send(c, { delete: [...first, { id: s.id, baseVersion: "zz-stale" }], ...also(c, 143) });
     c.expectError(reply, 409, { code: "conflict" });
     assert((await c.listAll()).length === before, "the batch changed the account although it failed");
     assert((await c.api("GET", `/${c.enc(a.id)}`)).status === 200, "the first delete was applied although the second failed");
-  }, undefined, kept === undefined ? undefined : "offers.delete is false: the stale delete is the only one, since a current one is a 403");
+  }, noDelete, kept === undefined ? undefined : "offers.delete is false: the stale delete is the only one, since a current one is a 403");
   b("batch: an unknown entity is a 404", async (c) => {
-    c.expectError(await c.http.send("POST", "/zz_no_such_entity/_batch", { body: { entityRevision: 1, create: [] } }), 404, { code: "not-found" });
+    const body = create ? { create: [] } : { update: [] };
+    c.expectError(await c.http.send("POST", "/zz_no_such_entity/_batch", { body: { entityRevision: 1, ...body } }), 404, { code: "not-found" });
   });
   if (cfg.keeps) {
     b("batch: never deleted: a delete is a 403 at /delete/0 and nothing is written", async (c) => {
       const r = await c.made(c.values(144));
       const before = (await c.listAll()).length;
-      const reply = await send(c, { delete: [{ id: r.id, baseVersion: r.version }], create: [{ values: c.values(145) }] });
+      const reply = await send(c, { delete: [{ id: r.id, baseVersion: r.version }], ...also(c, 145) });
       if (reply.status === 200) track(c, reply.json);
       c.expectError(reply, 403, { code: "forbidden", path: "/delete/0" });
       assert((await c.listAll()).length === before, "the batch changed the account although it was refused");
       await c.untouched(r, "a refused batch delete");
     }, undefined, "offers.delete is false");
   }
+  if (!create) {
+    b("batch: a create the backend does not take there is a 403 at /create/0 and writes nothing", async (c) => {
+      const before = (await c.listAll()).length;
+      const reply = await send(c, { create: [{ values: c.values(146) }] });
+      if (reply.status === 200) track(c, reply.json);
+      c.expectError(reply, 403, { code: "forbidden", path: "/create/0" });
+      assert((await c.listAll()).length === before, "the record was created although the answer refused it");
+    });
+  }
+  if (!remove && !cfg.keeps) {
+    b("batch: a delete the backend does not take there is a 403 at /delete/0 and writes nothing", async (c) => {
+      const r = await c.made(c.values(147));
+      const reply = await send(c, { delete: [{ id: r.id, baseVersion: r.version }] });
+      if (reply.status === 200) c.mine.delete(r.id);
+      c.expectError(reply, 403, { code: "forbidden", path: "/delete/0" });
+      await c.untouched(r, "a refused batch delete");
+    });
+  }
+  out.push(...batchUpdateChecks(cfg, { send, off: off ?? noUpdate, noCreate, noDelete: kept ?? noDelete, track }));
   void an;
+  return out;
+}
+
+/** `update` in `_batch` (RFC 0013 item 6). */
+function batchUpdateChecks(
+  cfg: ResolvedConfig,
+  h: {
+    readonly send: (c: Ctx, body: Record<string, unknown>) => ReturnType<Ctx["api"]>;
+    readonly off: string | undefined;
+    readonly noCreate: string | undefined;
+    readonly noDelete: string | undefined;
+    readonly track: (c: Ctx, json: unknown) => Rec[];
+  },
+): Check[] {
+  const { send, off } = h;
+  const out: Check[] = [];
+  const u = (name: string, run: Check["run"], why?: string): void => {
+    const skipped = off ?? why;
+    out.push({ name, ...(skipped === undefined ? {} : { skip: skipped }), run });
+  };
+  const read = async (c: Ctx, id: string): Promise<Rec> => {
+    const reply = await c.api("GET", `/${c.enc(id)}`);
+    assert(reply.status === 200, `the record could not be read: ${describe(reply)}`);
+    return c.record(reply.json);
+  };
+  /** Two records, read after both exist: a backend may give all records stored together one version. */
+  const two = async (c: Ctx, n: number): Promise<[Rec, Rec]> => {
+    const a = await c.made(c.values(n));
+    const b = await c.made(c.values(n + 1));
+    return [await read(c, a.id), await read(c, b.id)];
+  };
+  const change = (c: Ctx, r: Rec, n = 0) => ({ id: r.id, values: c.patchFor(r, n), baseVersion: r.version });
+  const nothing = async (c: Ctx, why: string, ...records: Rec[]): Promise<void> => {
+    for (const r of records) await c.untouched(r, why);
+  };
+  const updatedOf = (c: Ctx, reply: Awaited<ReturnType<Ctx["api"]>>, ids: readonly string[]): Rec[] => {
+    assert(reply.status === 200, `expected 200, got ${describe(reply)}`);
+    const json = reply.json;
+    assert(isObject(json) && Array.isArray(json["updated"]), `the batch answer has no updated list: ${describe(reply)}`);
+    const updated = (json["updated"] as unknown[]).map((r) => c.record(r));
+    assert(updated.length === ids.length && ids.every((id) => updated.some((r) => r.id === id)), `updated must list exactly [${ids.join(", ")}], got [${updated.map((r) => r.id).join(", ")}]`);
+    return ids.map((id) => updated.find((r) => r.id === id)!);
+  };
+
+  u("batch: update answers 200 with exactly the updated records, changed and under new versions", async (c) => {
+    const [a, b] = await two(c, 148);
+    const items = [change(c, a), change(c, b)];
+    const reply = await send(c, { update: items });
+    const updated = updatedOf(c, reply, [a.id, b.id]);
+    const json = reply.json as { created?: unknown; deleted?: unknown };
+    assert(sameValue(json.created, []) && sameValue(json.deleted, []), `expected empty created and deleted, got ${describe(reply)}`);
+    for (const [i, before] of [a, b].entries()) {
+      const stored = await read(c, before.id);
+      for (const [k, v] of Object.entries(items[i]!.values)) assert(sameValue(stored.values[k], v) && sameValue(updated[i]!.values[k], v), `"${k}" of ${before.id} was not changed`);
+      assert(updated[i]!.version !== before.version && updated[i]!.version === stored.version, `${before.id} has no new version, or not the one the answer says`);
+    }
+  });
+  u("batch: update leaves the fields it does not name", async (c) => {
+    const [a] = await two(c, 150);
+    const item = change(c, a);
+    const [now] = updatedOf(c, await send(c, { update: [item] }), [a.id]);
+    for (const [k, v] of Object.entries(a.values)) {
+      if (k in item.values || c.cfg.entity.fields.find((f) => f.id === k)?.readOnly === true) continue;
+      assert(sameValue(now!.values[k], v), `"${k}" was not in the update and changed`);
+    }
+  });
+  u("batch: an update with empty values changes nothing and keeps the version", async (c) => {
+    const [a] = await two(c, 152);
+    const [now] = updatedOf(c, await send(c, { update: [{ id: a.id, values: {}, baseVersion: a.version }] }), [a.id]);
+    assert(now!.version === a.version, "the version changed although nothing did");
+    await nothing(c, "an empty update", a);
+  });
+  u("batch: a stale update is a 409 at /update/<index>/baseVersion with the current record", async (c) => {
+    const [a, b] = await two(c, 154);
+    const body = c.expectError(await send(c, { update: [change(c, a), { ...change(c, b), baseVersion: "zz-stale" }] }), 409, { code: "conflict", path: "/update/1/baseVersion" });
+    assert(isObject(body["current"]) && c.record(body["current"]).id === b.id, `the 409 has no current record of ${b.id}`);
+  });
+  u("batch: a stale update writes nothing", async (c) => {
+    const [a, b] = await two(c, 156);
+    c.expectError(await send(c, { update: [change(c, a), { ...change(c, b), baseVersion: "zz-stale" }] }), 409);
+    await nothing(c, "a refused batch of updates", a, b);
+  });
+  u("batch: a stale update with empty values is still a 409", async (c) => {
+    const [a, b] = await two(c, 158);
+    c.expectError(await send(c, { update: [change(c, a), { id: b.id, values: {}, baseVersion: "zz-stale" }] }), 409, { code: "conflict", path: "/update/1/baseVersion" });
+    await nothing(c, "a refused batch of updates", a);
+  });
+  u("batch: an update without a baseVersion is a 400 at /update/<index>/baseVersion", async (c) => {
+    const [a, b] = await two(c, 162);
+    c.expectError(await send(c, { update: [change(c, a), { id: b.id, values: c.patchFor(b) }] }), 400, { path: "/update/1/baseVersion" });
+    await nothing(c, "a refused batch of updates", a, b);
+  });
+  u("batch: an invalid update is a 400 at /update/<index>/values/<field>", async (c) => {
+    const [a, b] = await two(c, 164);
+    const { field, value } = c.invalidValue();
+    c.expectError(await send(c, { update: [change(c, a), { id: b.id, values: { [field]: value }, baseVersion: b.version }] }), 400, { path: `/update/1/values/${field}` });
+  });
+  u("batch: an unknown field in an update is a 400 at /update/<index>/values/<field>", async (c) => {
+    const [a] = await two(c, 166);
+    c.expectError(await send(c, { update: [{ id: a.id, values: { zz_no_such_field: "x" }, baseVersion: a.version }] }), 400, { path: "/update/0/values/zz_no_such_field" });
+    await nothing(c, "a refused update", a);
+  });
+  u("batch: a 400 on an update writes nothing", async (c) => {
+    const [a, b] = await two(c, 168);
+    const { field, value } = c.invalidValue();
+    c.expectError(await send(c, { update: [change(c, a), { id: b.id, values: { [field]: value }, baseVersion: b.version }] }), 400);
+    await nothing(c, "a refused batch of updates", a, b);
+  });
+  u("batch: a stale update wins over an invalid value", async (c) => {
+    const [a] = await two(c, 170);
+    const { field, value } = c.invalidValue();
+    c.expectError(await send(c, { update: [{ id: a.id, values: { [field]: value }, baseVersion: "zz-stale" }] }), 409, { code: "conflict" });
+  });
+  u("batch: an update of an unknown record is a 404 at /update/<index> and writes nothing", async (c) => {
+    const [a] = await two(c, 172);
+    c.expectError(await send(c, { update: [change(c, a), { id: "zz-no-such-record", values: {}, baseVersion: a.version }] }), 404, { code: "not-found", pathStarts: "/update/1" });
+    await nothing(c, "a refused batch of updates", a);
+  });
+  u("batch: an id twice in update is a 400 and writes nothing", async (c) => {
+    const [a] = await two(c, 174);
+    c.expectError(await send(c, { update: [change(c, a), change(c, a, 0)] }), 400, { pathStarts: "/update/1" });
+    await nothing(c, "a batch naming a record twice", a);
+  });
+  u("batch: an id in both delete and update is a 400 and writes nothing", async (c) => {
+    const [a] = await two(c, 176);
+    c.expectError(await send(c, { delete: [{ id: a.id, baseVersion: a.version }], update: [change(c, a)] }), 400, { pathStarts: "/update/0" });
+    await nothing(c, "a batch naming a record twice", a);
+  }, h.noDelete);
+  u("batch: a delete, an update and a create in one request", async (c) => {
+    const [a, b] = await two(c, 178);
+    const item = change(c, b);
+    const reply = await send(c, { delete: [{ id: a.id, baseVersion: a.version }], update: [item], create: [{ values: c.values(180) }] });
+    const [now] = updatedOf(c, reply, [b.id]);
+    const created = h.track(c, reply.json);
+    c.mine.delete(a.id);
+    assert(created.length === 1 && sameValue((reply.json as { deleted: unknown }).deleted, [a.id]), `expected one created and deleted [${a.id}], got ${describe(reply)}`);
+    for (const [k, v] of Object.entries(item.values)) assert(sameValue(now!.values[k], v), `"${k}" was not changed`);
+    c.expectError(await c.api("GET", `/${c.enc(a.id)}`), 404, { code: "not-found" });
+  }, h.noDelete ?? h.noCreate);
+  u("batch: a failing create leaves the updates unwritten", async (c) => {
+    const [a] = await two(c, 181);
+    const { field, value } = c.invalidValue();
+    c.expectError(await send(c, { update: [change(c, a)], create: [{ values: { ...c.values(183), [field]: value } }] }), 400, { path: `/create/0/values/${field}` });
+    await nothing(c, "a refused batch", a);
+  }, h.noCreate);
+  const rf = cfg.refusals;
+  u("batch: a refused update is a 403 at /update/<index> and writes nothing", async (c) => {
+    const [a] = await two(c, 184);
+    const id = await rf!.update!();
+    c.fixtures.push({ id, release: rf!.release, mayStay: false });
+    const locked = await read(c, id);
+    const open = await read(c, a.id);
+    c.expectError(await send(c, { update: [change(c, open), change(c, locked)] }), 403, { code: "forbidden", pathStarts: "/update/1" });
+    await nothing(c, "a refused batch of updates", open, locked);
+  }, rf?.update === undefined ? "no refusal fixture was given, so there is no record the credential may read but not change" : undefined);
   return out;
 }
 

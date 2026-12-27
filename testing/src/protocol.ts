@@ -85,12 +85,15 @@ export interface ConformanceOptions {
    */
   readonly today?: { readonly zone: string };
   /**
-   * What the backend offers. `cursor`: pages by `cursor` and `next` (default false: it pages by offset). `batch` (default true). `total` (default true unless `cursor`).
+   * What the backend offers. `cursor`: pages by `cursor` and `next` (default false: it pages by offset).
+   * `batch` (default true): `_batch` creates, deletes and updates. `false`: there is none. An object says which of the
+   * three it takes (each default true), e.g. `{ create: false, delete: false }` for updates only: a create or a delete
+   * in a batch is then checked to be refused. `total` (default true unless `cursor`).
    * `delete: false` (default true): records are never deleted; a delete is checked to be a 403, and what the suite makes stays.
    * `create: false` (default true): the entity takes no create (computed, or a single record). Nothing is written: the
    * reads are checked over the records that are there.
    */
-  readonly offers?: { readonly cursor?: boolean; readonly batch?: boolean; readonly total?: boolean; readonly create?: boolean; readonly delete?: boolean };
+  readonly offers?: { readonly cursor?: boolean; readonly batch?: boolean | { readonly create?: boolean; readonly delete?: boolean; readonly update?: boolean }; readonly total?: boolean; readonly create?: boolean; readonly delete?: boolean };
   /** Fields no two records may share a value of. Every record the suite writes gets its own, and a duplicate is checked to be refused. */
   readonly unique?: readonly string[];
   /** By action id: input values and a record to run it on. */
@@ -179,11 +182,18 @@ function actionsOf(o: ConformanceOptions, resolved: Readonly<Record<string, Valu
   );
 }
 
+/** Which of the three `_batch` takes, or false for none. */
+function batchOf(offered: NonNullable<ConformanceOptions["offers"]>["batch"]): ResolvedConfig["offers"]["batch"] {
+  if (offered === false) return false;
+  const of = typeof offered === "object" ? offered : {};
+  return { create: of.create !== false, delete: of.delete !== false, update: of.update !== false };
+}
+
 function resolve(o: ConformanceOptions, fresh: boolean, inputs: Readonly<Record<string, Values>> = {}): ResolvedConfig {
   const cursor = o.offers?.cursor === true;
   return {
     entity: o.entity,
-    offers: { cursor, batch: o.offers?.batch !== false, total: o.offers?.total ?? !cursor },
+    offers: { cursor, batch: batchOf(o.offers?.batch), total: o.offers?.total ?? !cursor },
     fresh,
     readOnly: o.offers?.create === false,
     keeps: o.offers?.delete === false,

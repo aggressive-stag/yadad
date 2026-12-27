@@ -26,6 +26,10 @@ export interface FakeOptions {
   readonly credential?: { header: string; value: string };
   readonly cursor?: boolean;
   readonly batch?: boolean;
+  /** What `_batch` refuses with a 403, e.g. a server that only updates there. */
+  readonly batchRefuses?: readonly ("create" | "delete" | "update")[];
+  /** Every record has one version, that of the last write: a list stored together. */
+  readonly listVersion?: boolean;
   /** Names the entity ids whose records exist before the run (rows made by hand). */
   readonly preload?: { entity: string; values: Values }[];
   /** Entity ids whose records are never deleted: a delete is a 403 and every record says `can.delete: false`. */
@@ -85,7 +89,8 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
   const fieldType = (e: EntityDocument, id: string | undefined): string => e.fields.find((f) => f.id === id)?.type ?? "text";
   const has = (name: string, arg?: string): boolean => F.has(arg === undefined ? name : `${name}:${arg}`);
 
-  const versionOf = (r: Row): string => (has("version-by-length") ? String(JSON.stringify(r.values).length) : String(r.version));
+  let writes = 0;
+  const versionOf = (r: Row): string => (o.listVersion === true ? String(writes) : has("version-by-length") ? String(JSON.stringify(r.values).length) : String(r.version));
   const canOf = (r: Row): object => (has("can-malformed") ? { update: "no" } : { update: !r.refuse.has("update"), delete: !r.refuse.has("delete"), actions: Object.fromEntries([...r.refuse].filter((x) => x.startsWith("action:")).map((x) => [x.slice(7), false])) });
   const keeps = (entity: string): boolean => o.neverDeleted?.includes(entity) === true;
   const derived = (values: Values): Values => {
@@ -345,6 +350,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
           validate(e, v, "/values");
         } else validate(e, v, "/values");
         checkUnique(e, v, "/values");
+        writes += 1;
         const row = add(e.id, defaulted(e, v), revision);
         if (has("body-can-honoured") && typeof body["can"] === "object") row.refuse.add("update");
         return { status: 201, body: out(row) };
@@ -356,6 +362,13 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
       if (o.batch === false) return problem(404, "", "not-found", "No batch here.");
       const del = (Array.isArray(body["delete"]) ? body["delete"] : []) as { id: string; baseVersion?: string }[];
       const crt = (Array.isArray(body["create"]) ? body["create"] : []) as { values: Values }[];
+      const upd = (has("batch-update-ignored") || !Array.isArray(body["update"]) ? [] : body["update"]) as { id: string; values: Values; baseVersion?: string }[];
+      for (const [kind, items] of [["delete", del], ["update", upd], ["create", crt]] as const) {
+        if (items.length === 0 || o.batchRefuses?.includes(kind) !== true) continue;
+        if (kind === "create" && has("batch-refused-create-ok")) continue;
+        if (kind === "delete" && has("batch-refused-delete-ok")) continue;
+        problem(403, `/${kind}/0`, "forbidden", "Not offered in a batch.");
+      }
       const targets = new Map<string, Row>();
       del.forEach((d, i) => {
         if (has("batch-409-partial")) for (const t of targets.values()) if (d.baseVersion === "zz-stale") rows.set(e.id, list(e.id).filter((x) => x !== t));
@@ -370,6 +383,58 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
         targets.set(d.id, r);
       });
       if (targets.size > 0 && keeps(e.id) && !has("keep-batch-deletes")) problem(403, "/delete/0", "forbidden", "Records are never deleted.");
+      // Every update is checked against the records as they are now, then all are written.
+      const changes: { row: Row; values: Values }[] = [];
+      let updateFail: Problem | undefined;
+      const named = new Set(del.map((d) => d.id));
+      upd.forEach((u, i) => {
+        const at = has("batch-update-path-no-index") ? "/update" : `/update/${i}`;
+        try {
+          const twice = named.has(u.id) && !(changes.some((c) => c.row.id === u.id) ? has("batch-update-twice-ok") : has("batch-update-delete-twice-ok"));
+          if (twice) problem(400, `${at}/id`, "invalid-value", "Named twice.");
+          named.add(u.id);
+          const r = list(e.id).find((x) => x.id === u.id);
+          if (r === undefined) return has("batch-update-unknown-skipped") ? undefined : problem(404, `${at}/id`, "not-found", "No such record.");
+          if (r.refuse.has("update") && !has("batch-update-refused-ok")) problem(403, at, "forbidden", "Not allowed.");
+          const check = (): void => {
+            const merged: Values = { ...r.values, ...(has("batch-update-unknown-dropped") ? Object.fromEntries(Object.entries(u.values).filter(([k]) => e.fields.some((f) => f.id === k))) : u.values) };
+            for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
+            if (Object.keys(u.values).length > 0) validate(e, merged, `${at}/values`);
+            changes.push({ row: r, values: has("batch-update-clobbers") ? { ...u.values } : merged });
+          };
+          if (u.baseVersion === undefined) {
+            if (!has("batch-update-no-base-ok")) problem(400, `${at}/baseVersion`, "required", "baseVersion needed");
+          } else {
+            const current = has("batch-update-after-each") ? String(writes + i) : versionOf(r);
+            const unchecked = Object.keys(u.values).length === 0 && has("batch-update-empty-unchecked");
+            if (u.baseVersion !== current && !unchecked) {
+              if (has("batch-update-validate-first")) check();
+              throw new Problem(409, [{ path: has("batch-update-stale-path") ? `${at}` : `${at}/baseVersion`, code: "conflict", message: "Stale", hint: "Reload" }], { current: out(r) });
+            }
+          }
+          const before = changes.length;
+          check();
+          if (Object.keys(u.values).length === 0 && !has("batch-update-empty-bumps")) changes[before]!.values = r.values;
+        } catch (x) {
+          if (!(x instanceof Problem)) throw x;
+          updateFail ??= x;
+        }
+      });
+      const apply = (): Row[] =>
+        changes.map(({ row, values }) => {
+          if (values !== row.values || has("batch-update-empty-bumps")) {
+            row.values = values;
+            row.version += 1;
+            row.revision = revision;
+          }
+          return row;
+        });
+      if (updateFail !== undefined) {
+        const status = updateFail.status;
+        if ((status === 409 && has("batch-update-409-partial")) || (status === 400 && has("batch-update-400-partial"))) apply();
+        throw updateFail;
+      }
+      if (has("batch-update-before-create-fails")) apply();
       const made: Values[] = [];
       let failAt: Problem | undefined;
       crt.forEach((c, i) => {
@@ -389,8 +454,11 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
         throw failAt;
       }
       if (!has("batch-skips-delete")) for (const r of targets.values()) rows.set(e.id, list(e.id).filter((x) => x !== r));
+      const updated = apply();
       const created = made.map((v) => add(e.id, v, revision));
-      return { status: 200, body: has("batch-answer-shape") ? { created: created.map(out) } : { created: created.map(out), deleted: [...targets.keys()] } };
+      writes += 1;
+      const answer = { created: created.map(out), deleted: [...targets.keys()], ...(Array.isArray(body["update"]) && !has("batch-update-ignored") ? { updated: updated.map(out) } : {}) };
+      return { status: 200, body: has("batch-answer-shape") ? { created: created.map(out) } : answer };
     }
 
     const row = list(e.id).find((r) => r.id === id);
@@ -468,6 +536,7 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
       } else validate(e, merged, "/values");
       checkUnique(e, merged, "/values", row);
       row.values = merged;
+      writes += 1;
       if (!has("update-version-same")) row.version += 1;
       row.revision = revision;
       return { status: 200, body: out(row) };

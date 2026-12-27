@@ -237,3 +237,40 @@ describe("the subpath", () => {
     expect(list.find((c) => c.name.startsWith("auth:"))?.skip).toMatch(/no credential/);
   });
 });
+
+describe("update in _batch (RFC 0013 item 6)", () => {
+  const updatesOnly = { offers: { batch: { create: false, delete: false } } };
+  const refuses = { batchRefuses: ["create", "delete"] as const };
+  const createRefused = "batch: a create the backend does not take there is a 403 at /create/0 and writes nothing";
+  const deleteRefused = "batch: a delete the backend does not take there is a 403 at /delete/0 and writes nothing";
+  const updates = "batch: update answers 200 with exactly the updated records, changed and under new versions";
+
+  it("passes a backend that only updates in a batch, and checks that it refuses the rest", async () => {
+    const { results } = await against([], updatesOnly, refuses);
+    expect(failedChecks(results)).toEqual([]);
+    for (const name of [createRefused, deleteRefused, updates, "batch: a 400 on an update writes nothing"]) expect(by(results, name), name).toMatchObject({ status: "passed" });
+    expect(by(results, "batch: create answers 200 with created records and an empty deleted list")).toMatchObject({ status: "skipped", detail: expect.stringContaining("offers.batch.create is false") as string });
+    expect(by(results, "batch: a failing create leaves the updates unwritten")).toMatchObject({ status: "skipped" });
+  }, 60_000);
+
+  it.each([
+    [createRefused, "batch-refused-create-ok"],
+    [deleteRefused, "batch-refused-delete-ok"],
+  ])("%s fails against %s", async (check, fault) => {
+    const { results } = await against([fault], updatesOnly, refuses);
+    expect(by(results, check).status, by(results, check).detail).toBe("failed");
+  }, 60_000);
+
+  it("skips the update checks of a backend that does not offer update", async () => {
+    const { results } = await against([], { offers: { batch: { update: false } } }, { batchRefuses: ["update"] });
+    expect(failedChecks(results)).toEqual([]);
+    expect(by(results, updates)).toMatchObject({ status: "skipped", detail: expect.stringContaining("offers.batch.update is false") as string });
+  }, 60_000);
+
+  it("compares every baseVersion with the records as they were before the batch", async () => {
+    // A list stored together has one version, so a server that judges the second item after writing the first refuses it.
+    const only = (results: readonly ConformanceResult[]) => by(results, updates);
+    expect(only((await against([], {}, { listVersion: true })).results)).toMatchObject({ status: "passed" });
+    expect(only((await against(["batch-update-after-each"], {}, { listVersion: true })).results)).toMatchObject({ status: "failed" });
+  }, 60_000);
+});
