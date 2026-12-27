@@ -91,7 +91,9 @@ export interface DashboardRendererProps {
     readonly formatting?: FieldFormatting;
     readonly initialTab?: string;
     readonly now?: Date;
+    readonly onChanged?: (itemId: string) => void;
     readonly onDrillChange?: (itemId: string, drill: readonly DrillStep[]) => void;
+    readonly onSaved?: (itemId: string, record: DataRecord) => void;
     readonly onTabChange?: (tab: string) => void;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
@@ -155,7 +157,7 @@ export const LOAD_FAILURE_HINT = "Retry, or reload the page.";
 export function loadFailure(message: string, hint?: string): DocumentError;
 
 // @public
-export function measureLabel(measure: Measure): string;
+export function measureLabel(measure: Measure, entity?: EntityDocument): string;
 
 // @public (undocumented)
 export function SubRecordChecklist(input: SubRecordSectionProps): ReactNode;
@@ -192,6 +194,7 @@ export interface TableRendererProps {
     // (undocumented)
     readonly entity: EntityDocument;
     readonly formatting?: FieldFormatting;
+    readonly now?: Date;
     readonly onChanged?: () => void;
     readonly onDrillChange?: (drill: readonly DrillStep[]) => void;
     readonly onSavedFilterChange?: (id: string | undefined) => void;
