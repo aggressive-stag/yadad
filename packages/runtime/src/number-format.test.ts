@@ -1,6 +1,7 @@
-import type { NumberFieldFormat } from "@yadad/core";
+import type { EntityDocument, TableView, NumberFieldFormat } from "@yadad/core";
 import { describe, expect, it } from "vitest";
 import { formatMeasureValue, formatNumberValue, numberInputText, parseNumberText } from "./number-format.js";
+import { viewStates } from "./view-states.js";
 
 const LOCALES = ["en-US", "en-GB", "de-DE", "de-CH", "fr-FR", "es-ES", "pl-PL", "sv-SE", "en-IN", "hi-IN-u-nu-deva", "bn-BD", "ar-EG", "fa-IR", "he-IL", "th-TH-u-nu-thai", "ja-JP", "pt-BR", "nb-NO", "lt-LT", "zh-CN-u-nu-hanidec", "my-MM"];
 const SECONDS: NumberFieldFormat = { duration: "seconds" };
@@ -147,5 +148,22 @@ describe("writing and reading numbers", () => {
     expect(formatMeasureValue(1500, SECONDS, undefined, "en-US")).toBe("25:00");
     expect(formatMeasureValue(0.25, places(0), undefined, "en-US")).toBe("0.25");
     expect(formatMeasureValue(1e21, places(1), "sum", "en-US")).toBe(formatNumberValue(1e21, places(1), "en-US"));
+  });
+});
+
+describe("state samples", () => {
+  it("shows a duration of an hour or more and a value with more decimals than asked", () => {
+    const entity: EntityDocument = {
+      kind: "entity", specVersion: 10, id: "set", revision: 1,
+      fields: [
+        { id: "time", type: "number", label: "Time", min: 0, step: 1, format: { duration: "seconds" } },
+        { id: "weight", type: "number", label: "Weight", format: { decimals: 1 } },
+      ],
+    };
+    const view: TableView = { kind: "table", specVersion: 10, id: "set_table", entity: "set", revision: 1, dataSource: "main", columns: [{ field: "time" }, { field: "weight" }], filter: { op: "gt", field: "time", value: 60 } };
+    const { axes, states } = viewStates(view, [entity, view], { now: new Date("2026-10-19T12:00:00Z") });
+    expect(axes.find((a) => a.id.endsWith("time"))?.values.map((v) => v.id)).toContain("v:3725");
+    // The record with long values carries both.
+    expect(states.some((s) => JSON.stringify(s).includes('"time":3725,"weight":1.05'))).toBe(true);
   });
 });

@@ -375,7 +375,17 @@ function variedValue(field: Field, index: number, today: string, datetime?: stri
 function longValue(field: Field, today: string, datetime?: string): FieldValue {
   if (field.type === "text") return longText(field.maxLength);
   if (field.type === "select") { const vs = field.options.values.map(optionValue); return vs.sort((a, b) => b.length - a.length)[0] ?? typicalValue(field, today, datetime); } // RFC 0008: card 47a
-  return typicalValue(field, today, datetime);
+  return (field.type === "number" ? wideNumber(field) : undefined) ?? typicalValue(field, today, datetime);
+}
+
+/**
+ * RFC 0013 item 7: a formatted number at its widest, where the field's limits allow one: a duration of an
+ * hour or more, or more decimals than the format asks for.
+ */
+function wideNumber(field: Field & { readonly type: "number" }): number | undefined {
+  const places = field.format?.decimals;
+  const wide = field.format?.duration !== undefined ? [3725, 3600] : places !== undefined ? [1 + 5 / 10 ** (places + 1), 12.3456789] : [];
+  return wide.find((v) => validFor(field, v));
 }
 
 // --- date helpers (calendar dates as "YYYY-MM-DD", via UTC so nothing shifts) ---
@@ -515,6 +525,8 @@ function fieldCandidates(field: Field, probes: Probes, ctx: CandidateContext): F
         const typical = typicalValue(field, ctx.today, ctx.datetime);
         if (typeof typical === "number") values.push(typical);
       }
+      const extra = wideNumber(field); // RFC 0013 item 7
+      if (extra !== undefined) values.push(extra);
       all.push(emptyCandidate, ...unique(values).sort((a, b) => a - b).map((v) => valued(v)));
       break;
     }
