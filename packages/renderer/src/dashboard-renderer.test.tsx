@@ -602,7 +602,7 @@ describe("series widgets", () => {
     show(board([series("by_modality", { field: "modality" }, { measure: { op: "sum", field: "weight" } })]), db, registry);
     await waitFor(() => expect(groupTexts()).toHaveLength(2));
     expect(groupTexts()).toEqual(["cardio|cardio|0", "strength|strength|160"]);
-    expect(document.querySelector("[data-testid='series-measure']")!.textContent).toBe("Sum of weight");
+    expect(document.querySelector("[data-testid='series-measure']")!.textContent).toBe("Sum of Weight"); // the field's label, not its id (RFC 0013 fix 5)
     expect(calls().at(-1)!.display).toBe("bar");
     expect(calls().at(-1)!.loading).toBe(false);
   });
@@ -613,7 +613,7 @@ describe("series widgets", () => {
     show(board([series("min_weight", { field: "modality" }, { measure: { op: "min", field: "weight" } })]), db, registry);
     await waitFor(() => expect(groupTexts()).toHaveLength(2));
     const props = calls().at(-1)!;
-    expect(props.measureLabel).toBe("Minimum weight");
+    expect(props.measureLabel).toBe("Minimum Weight");
     expect(props.aggregation).toBe("min"); // components branch on this, never on the label's first word
   });
 

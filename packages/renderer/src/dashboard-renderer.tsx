@@ -344,20 +344,22 @@ function seriesDateLabel(key: string, bucket: "day" | "week" | "month", formatti
 }
 
 /** What each group's number is, in words — the value-axis label the chart shows (RFC 0001 slice 2, decision 6). */
-export function measureLabel(measure: Measure): string {
+export function measureLabel(measure: Measure, entity?: EntityDocument): string {
+  // The field's own label, as the form and the table show it; its id only when there is no such field.
+  const name = (id: string): string => entity?.fields.find((f) => f.id === id)?.label ?? id;
   switch (measure.op) {
     case "count":
       return "Count";
     case "countDistinct":
-      return `Distinct ${measure.field}`;
+      return `Distinct ${name(measure.field)}`;
     case "min":
-      return `Minimum ${measure.field}`;
+      return `Minimum ${name(measure.field)}`;
     case "max":
-      return `Maximum ${measure.field}`;
+      return `Maximum ${name(measure.field)}`;
     case "sum":
     case "avg": {
       const what = measure.op === "sum" ? "Sum" : "Average";
-      return "product" in measure ? `${what} of ${measure.product[0]} \u00d7 ${measure.product[1]}` : `${what} of ${measure.field}`;
+      return "product" in measure ? `${what} of ${name(measure.product[0])} \u00d7 ${name(measure.product[1])}` : `${what} of ${name(measure.field)}`;
     }
   }
 }
@@ -473,7 +475,7 @@ function SeriesLoader({
     text: g.value === undefined ? NO_VALUE : numberText(g.value, formatting),
   }));
 
-  return <Series label={widget.label} display={widget.display} groups={groups} skipped={result?.skipped ?? 0} {...(result?.partial ? { partial: result.partial } : {})} loading={result === undefined} measureLabel={measureLabel(widget.measure)} aggregation={widget.measure.op} />;
+  return <Series label={widget.label} display={widget.display} groups={groups} skipped={result?.skipped ?? 0} {...(result?.partial ? { partial: result.partial } : {})} loading={result === undefined} measureLabel={measureLabel(widget.measure, entity)} aggregation={widget.measure.op} />;
 }
 
 /** Every widget must point at a view that exists and fits it, with its entity and data source. */
