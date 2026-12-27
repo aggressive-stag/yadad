@@ -135,6 +135,8 @@ A view reads the ids it declares and ignores the rest, so a host can keep one ob
 
 ### 2. A row opens any view
 
+**Implemented** (card 110e): `@yadad/core` 0.23.0, `@yadad/runtime` 0.26.0, `@yadad/renderer` 0.26.0, `@yadad/testing` 0.19.0 and `@yadad/editor` 0.24.0.
+
 **Source.** The workout log: pressing an exercise opens its logging screen for the current day; pressing a calendar entry opens that day. The task app: pressing a list opens its page. Separately, the review UI has 33 lines of CSS that hide the generated "Open … — …" button text and paint its own word, and the workout log reported the same text reading badly.
 
 **Problem.** `rowAction.open` accepts table views only. Hosts listen to `onDrillChange` and reroute it.
