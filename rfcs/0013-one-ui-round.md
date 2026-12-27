@@ -447,6 +447,8 @@ A form's save calls both, `onSaved` first. A reload calls neither. **Contract, s
 
 ### 14. A conformance suite for records-protocol backends
 
+**Implemented** in `@yadad/testing` 0.17.0, as `@yadad/testing/protocol`. Beyond the text below: each result also has a `status` (`passed`, `failed`, `skipped`, `deviation`) and `ok` is true only for `passed`; `baseUrl` and `credential` may be functions, because a test server's port and a fresh account exist only once the run starts; `can` and `403` need records the backend makes itself (`refusals`), and are skipped without them; the order of text is checked against the runtime's collation in two checks of their own, so a backend can list them; a run refuses to start on an account that already holds records of the entity.
+
 **Source.** The protocol has two independent Python backends. Each found its own protocol bugs through its UI. The contract kit in `@yadad/testing` checks a `DataAdapter` in process and never a server. A prototype run against both found seven deviations, one of them destructive: an action with an unknown input ran anyway and deleted a record.
 
 **Options.** (a) A subpath, `@yadad/testing/protocol`. (b) A package with its own command: more to release, and neither consumer needs it. (c) A script in each app: two copies that drift.
@@ -465,6 +467,8 @@ The prototype did not cover cursor paging, `datetime` and `tags` filters, or `ca
 **Contract.** None. **Size.** One card, with item 15.
 
 ### 15. Protocol wording
+
+**Implemented** in `@yadad/testing` 0.17.0 (documentation: `docs/records-protocol.md`). Also stated there, because the suite needed it: a filter error path starts with `/filter`; an `offset` past the end is an empty page; a server never reduces `limit`; records with equal sort keys keep one order across pages; an empty `tags` list is empty and stored as `null`; a wrong-typed or unknown value is a `400` at `/values/<field>`; an unsupported method or a body that is not JSON still answers with the protocol's error body.
 
 The suite needs answers the protocol document does not give. These are the proposed ones. Each is testable.
 
