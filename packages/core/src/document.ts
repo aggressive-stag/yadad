@@ -460,13 +460,38 @@ export interface RowBinding {
   readonly to: string;
 }
 
-/** Opens a table view, filtered by the clicked row. The documents are never modified. */
+/** Fills the target view's param `param` with the clicked row's `field` value (RFC 0013 item 2). */
+export interface RowParamBinding {
+  /** Id of a field on this table's entity, or the reserved "id" for the record's own id (when the entity declares no field named "id"; it binds to a reference param on this entity). */
+  readonly field: string;
+  /** Id of a param the target view declares, of the same type as the field (a select field fills a text param). */
+  readonly param: string;
+}
+
+/** True for a binding that fills a param (`{ field, param }`); false for one that filters (`{ field, to }`). */
+export function isRowParamBinding(binding: RowBinding | RowParamBinding): binding is RowParamBinding {
+  return "param" in binding;
+}
+
+/** The most characters a `rowAction.label` may have (RFC 0013 item 2). */
+export const ROW_ACTION_LABEL_MAX = 40;
+
+/**
+ * What a press on a row does. The documents are never modified. All bindings are of one kind:
+ * with `to`, the target is a table that opens in place, filtered by the row; with `param`, the
+ * target is any view and the host shows it (the renderer's `onOpen`).
+ */
 export interface RowAction {
-  /** Id of a table view. */
+  /** Id of the target view: a table for `to` bindings, any view for `param` bindings. */
   readonly open: string;
-  /** At least one; every binding adds an `eq(to, row[field])` condition to the target's own filter. */
-  readonly bind: readonly RowBinding[];
-  /** Defaults to "replace". */
+  /**
+   * At least one. A `to` binding adds an `eq(to, row[field])` condition to the target's own filter;
+   * a `param` binding gives the target's param the row's value.
+   */
+  readonly bind: readonly RowBinding[] | readonly RowParamBinding[];
+  /** The control's fixed text, 1 to ROW_ACTION_LABEL_MAX characters. Its accessible name still names the record. */
+  readonly label?: string;
+  /** Defaults to "replace". Refused with `param` bindings: the host decides how the target is shown. */
   readonly mode?: RowActionMode;
   /** Open the target only while this holds for the viewer (RFC 0006). Absent: always. */
   readonly visibleWhen?: ViewerCondition;

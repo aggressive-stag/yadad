@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "exercises",
+    "entity": "exercise",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "name"
+      }
+    ],
+    "rowAction": {
+      "open": "nowhere",
+      "bind": [
+        {
+          "field": "id",
+          "param": "exercise"
+        }
+      ]
+    }
+  }
+]

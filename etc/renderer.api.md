@@ -45,6 +45,7 @@ export interface BoardRendererProps {
     readonly now?: Date;
     readonly onChanged?: () => void;
     readonly onGroupByChange?: (field: string) => void;
+    readonly onOpen?: (target: OpenTarget) => void;
     readonly params?: ParamValues;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
@@ -70,6 +71,7 @@ export interface CalendarRendererProps {
     readonly initialMode?: CalendarMode;
     readonly now?: Date;
     readonly onChanged?: () => void;
+    readonly onOpen?: (target: OpenTarget) => void;
     readonly params?: ParamValues;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
@@ -96,6 +98,7 @@ export interface DashboardRendererProps {
     readonly now?: Date;
     readonly onChanged?: (itemId: string) => void;
     readonly onDrillChange?: (itemId: string, drill: readonly DrillStep[]) => void;
+    readonly onOpen?: (target: OpenTarget) => void;
     readonly onSaved?: (itemId: string, record: DataRecord) => void;
     readonly onTabChange?: (tab: string) => void;
     readonly params?: ParamValues;
@@ -164,6 +167,14 @@ export function loadFailure(message: string, hint?: string): DocumentError;
 // @public
 export function measureLabel(measure: Measure, entity?: EntityDocument): string;
 
+// @public
+export interface OpenTarget {
+    // (undocumented)
+    readonly params: ParamValues;
+    // (undocumented)
+    readonly view: string;
+}
+
 // @public (undocumented)
 export function SubRecordChecklist(input: SubRecordSectionProps): ReactNode;
 
@@ -202,6 +213,7 @@ export interface TableRendererProps {
     readonly now?: Date;
     readonly onChanged?: () => void;
     readonly onDrillChange?: (drill: readonly DrillStep[]) => void;
+    readonly onOpen?: (target: OpenTarget) => void;
     readonly onSavedFilterChange?: (id: string | undefined) => void;
     readonly params?: ParamValues;
     // (undocumented)

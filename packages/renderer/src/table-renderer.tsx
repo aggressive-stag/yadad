@@ -11,7 +11,9 @@ import { checkViewSetup } from "./setup.js";
 import { instantRangeBounds, localToInstant, LOCAL_DATETIME_PATTERN, REFERENCE_OPTION_LIMIT } from "@yadad/runtime";
 import { renderDisplay, renderInput } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
-import { useReferenceFilterChoices, useReferences } from "./references.js";
+import { plainText, useReferenceFilterChoices, useReferences } from "./references.js";
+import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js";
+import type { OpenTarget } from "./row-open.js";
 import type { ReferenceFilterChoicesState } from "./references.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
@@ -95,6 +97,11 @@ export interface TableRendererProps {
   readonly drill?: readonly DrillStep[];
   /** Called with the whole drill after a push, a Back, or a stale `drill` was cut back to its valid prefix. */
   readonly onDrillChange?: (drill: readonly DrillStep[]) => void;
+  /**
+   * Called when a row action with `{ field, param }` bindings is pressed (RFC 0013 item 2): show `target.view`
+   * with `target.params`. Without it such rows are plain (one console warning). `to` bindings never call it.
+   */
+  readonly onOpen?: (target: OpenTarget) => void;
 }
 
 /** One hop of a drill: the opened view and the clicked row's bound values, by target field id, as text. */
@@ -112,6 +119,8 @@ interface RowActionHandle {
 }
 
 interface TableBodyProps extends Omit<TableRendererProps, "documents" | "viewer"> {
+  /** Where a `param` row action looks its target up. */
+  readonly actionDocuments?: DocumentSet | undefined;
   /** The view's resolved params; `params` is what the add and edit forms are given. */
   readonly ready: ReadyParams;
   /** RFC 0008 item 4: the "Add" control for the view's `addForm` (top level only); the panel opens under the table. */
@@ -184,7 +193,7 @@ export function TableRenderer({ params, ...props }: TableRendererProps): ReactNo
 }
 
 /** The table and the drill levels opened from it; `ready` is the top table's params. */
-function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange, onOpen }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -250,7 +259,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
   const resolveAction = (index: number): Pick<TableBodyProps, "rowAction" | "extraErrors"> => {
     const level = levels[index];
     const action = level?.view.rowAction;
-    if (!level || !action) return {};
+    if (!level || !action || opensThroughHost(action)) return {}; // a `param` action is the level's own business
     const fail = (message: string, hint: string): Pick<TableBodyProps, "extraErrors"> => ({ extraErrors: [{ path: "/rowAction/open", code: "invalid-value", message, hint }] });
     const target = documents?.views.get(action.open);
     if (!documents) return fail(`View "${level.view.id}" has a row action, but no documents were passed to look up "${action.open}".`, "Pass the document set as the documents prop.");
@@ -263,7 +272,8 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
       const value = bindingValues(record, level.entity)[field];
       return value === undefined || value === null || value === "" ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
     };
-    const first = action.bind[0];
+    const bind = fieldBindings(action);
+    const first = bind[0];
     return {
       rowAction: {
         label: (record) => {
@@ -272,9 +282,9 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
           const name = target.title ?? target.id;
           return `Open ${name}${bound ? ` — ${bound}` : ""}${here && here !== bound ? ` (${here})` : ""}`;
         },
-        bindings: (record) => Object.fromEntries(action.bind.map((b) => [b.to, text(record, b.field)])),
+        bindings: (record) => Object.fromEntries(bind.map((b) => [b.to, text(record, b.field)])),
         open: (record) => {
-          const bindings = Object.fromEntries(action.bind.map((b) => [b.to, text(record, b.field)]));
+          const bindings = Object.fromEntries(bind.map((b) => [b.to, text(record, b.field)]));
           const opened = levelFromBindings(level, index, { viewId: action.open, bindings }, documents, viewer);
           if (!opened) return;
           const next: Level = { ...opened, originRow: record.id };
@@ -426,6 +436,8 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
             {...(drafts !== undefined ? { drafts } : {})}
             {...(savedFilter !== undefined ? { savedFilter } : {})}
             {...(onSavedFilterChange !== undefined ? { onSavedFilterChange } : {})}
+            {...(documents ? { actionDocuments: documents } : {})}
+            {...(onOpen ? { onOpen } : {})}
             {...mergeResolved(resolveAction(i), resolveEditForm(level))}
           />
         </div>
@@ -450,8 +462,9 @@ function mergeResolved(a: Pick<TableBodyProps, "rowAction" | "extraErrors">, b: 
   return { ...a, ...b, ...(errors.length > 0 ? { extraErrors: errors } : {}) };
 }
 
-function TableBody({ ready, params, entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange }: TableBodyProps): ReactNode {
+function TableBody({ ready, params, entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange, actionDocuments, onOpen }: TableBodyProps): ReactNode {
   const tableId = useId();
+  const hostRow = useHostRowAction(view.id, entity, view.rowAction, actionDocuments, viewer, onOpen);
   const [sort, setSort] = useState<readonly SortSpec[]>(view.sort ?? []);
   const [page, setPage] = useState(0);
   // RFC 0007 cursor paging: the cursors visited so Previous works without backward cursors.
@@ -685,7 +698,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     ...(view.filter ? conditionFields(view.filter).map((field) => ({ field, path: ["filter"] })) : []),
     ...(view.quickFilters ?? []).map((f, i) => ({ field: f.field, path: ["quickFilters", i, "field"] })),
   ];
-  const setupErrors = [...checkViewSetup(entity, view, adapter, refs), ...extraErrors, ...recordActionSetupErrors(entity, view, adapter, registry)];
+  const setupErrors = [...checkViewSetup(entity, view, adapter, refs), ...extraErrors, ...hostRow.errors, ...recordActionSetupErrors(entity, view, adapter, registry)];
   const { Table, Button, ErrorSummary, Section, FieldFrame, Pager } = registry.layout;
   if (setupErrors.length > 0) return <ErrorSummary errors={setupErrors} />;
   // RFC 0008 item 11: the registry's styled pager when it has one, today's nav otherwise.
@@ -716,9 +729,10 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   if (shownColumns.length === 0) return <p data-yadad-table-view={view.id} data-yadad-table-nothing="">There is nothing to show you here.</p>;
   const canEditRows = columns.some((c) => c.editable);
   const editsInForm = editForm !== undefined;
-  const hasActions = canEditRows || rowAction !== undefined || editsInForm;
+  const opensRows = rowAction !== undefined || hostRow.target !== undefined;
+  const hasActions = canEditRows || opensRows || editsInForm;
   // Headed after what the column holds, so it never repeats the record-actions column's "Actions".
-  const rowButtonsLabel = (canEditRows || editsInForm) && rowAction !== undefined ? "Edit and open" : rowAction !== undefined ? "Open" : "Edit";
+  const rowButtonsLabel = (canEditRows || editsInForm) && opensRows ? "Edit and open" : opensRows ? "Open" : "Edit";
   const headerId = (columnId: string) => `${tableId}-col-${columnId}`;
   const editErrorsId = `${tableId}-edit-errors`;
 
@@ -867,6 +881,26 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     const value = first !== undefined && first.type === "text" ? record.values[first.id] : undefined;
     return typeof value === "string" && value.trim() !== "" ? value.trim() : "";
   };
+  /** A row control's text: today's generated name, or the action's fixed `label`, still named after the record. */
+  const openText = (record: DataRecord, generated: (record: DataRecord) => string): { label: string; text?: string } => {
+    const fixed = view.rowAction?.label;
+    if (fixed === undefined) return { label: generated(record) };
+    const first = columns[0]?.field;
+    const name = first ? plainText(first, record.values[first.id], references) : "";
+    return { label: `${fixed} — ${name || recordName(record) || entity.id}`, text: fixed };
+  };
+  const hostOpenName = (record: DataRecord): string => {
+    const action = view.rowAction!;
+    const target = actionDocuments?.views.get(action.open);
+    const first = action.bind[0];
+    const value = (field: string): string => {
+      const raw = bindingValues(record, entity)[field];
+      return raw === undefined || raw === null || raw === "" ? "" : typeof raw === "boolean" ? (raw ? "Yes" : "No") : String(raw);
+    };
+    const bound = first ? value(first.field) : "";
+    const here = value(view.columns[0]?.field ?? "");
+    return `Open ${(target && "title" in target ? target.title : undefined) ?? action.open}${bound ? ` — ${bound}` : ""}${here && here !== bound ? ` (${here})` : ""}`;
+  };
   const openForm = (record: DataRecord): void => {
     returnFocusTo.current = record.id;
     setFormRecord(record);
@@ -893,7 +927,12 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         )}
         {rowAction && (
           <span data-yadad-row-open={record.id} data-yadad-row-bindings={JSON.stringify(rowAction.bindings(record))}>
-            <Button label={rowAction.label(record)} type="button" variant="secondary" disabled={saving} onPress={() => rowAction.open(record)} />
+            <Button {...openText(record, rowAction.label)} type="button" variant="secondary" disabled={saving} onPress={() => rowAction.open(record)} />
+          </span>
+        )}
+        {hostRow.target?.(record, ready) !== undefined && (
+          <span data-yadad-row-open={record.id}>
+            <Button {...openText(record, hostOpenName)} type="button" variant="secondary" disabled={saving} onPress={() => hostRow.open(record, ready)} />
           </span>
         )}
       </>
@@ -1189,13 +1228,14 @@ function combineFilters(view: TableView, entity: EntityDocument, quick: RecordVa
  */
 function levelFromBindings(parent: Level, parentIndex: number, step: DrillStep, documents: DocumentSet, viewer: ResolvedViewer): Level | undefined {
   const action = parent.view.rowAction;
-  if (!action || action.open !== step.viewId || parentIndex >= MAX_ROW_ACTION_DEPTH || !rowActionVisible(action, viewer)) return undefined;
+  if (!action || opensThroughHost(action) || action.open !== step.viewId || parentIndex >= MAX_ROW_ACTION_DEPTH || !rowActionVisible(action, viewer)) return undefined;
   const target = documents.views.get(action.open);
   if (!target || target.kind !== "table") return undefined;
   const targetEntity = documents.entities.get(target.entity);
   if (!targetEntity) return undefined;
+  const bind = fieldBindings(action);
   const values: Record<string, FieldValue> = {};
-  for (const b of action.bind) {
+  for (const b of bind) {
     const text = step.bindings[b.to];
     if (text === undefined) return undefined;
     const type = parent.entity.fields.find((f) => f.id === b.field)?.type;
@@ -1214,12 +1254,12 @@ function levelFromBindings(parent: Level, parentIndex: number, step: DrillStep, 
       values[b.field] = text;
     }
   }
-  const chips = action.bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${step.bindings[b.to] || "(empty)"}`);
+  const chips = bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${step.bindings[b.to] || "(empty)"}`);
   return {
     view: target,
     entity: targetEntity,
-    baseFilter: bindFilter(values, action.bind, target.filter),
-    lockedFields: action.bind.map((b) => b.to),
+    baseFilter: bindFilter(values, bind, target.filter),
+    lockedFields: bind.map((b) => b.to),
     heading: `${target.title ?? target.id}: ${chips.join(", ")}`,
     step: { viewId: step.viewId, bindings: step.bindings },
   };

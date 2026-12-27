@@ -96,6 +96,8 @@ export interface BoardCard<N> {
     readonly id: string;
     readonly label: string;
     readonly movable: boolean;
+    readonly openable?: false;
+    readonly openLabel?: string;
     readonly pending: boolean;
 }
 
@@ -197,11 +199,11 @@ export interface BooleanViewerFact extends ViewerFactBase {
 export interface ButtonProps {
     // (undocumented)
     readonly disabled: boolean;
-    // (undocumented)
     readonly label: string;
     // (undocumented)
     readonly onPress?: () => void;
     readonly pressed?: boolean;
+    readonly text?: string;
     readonly tone?: "neutral" | "danger";
     readonly type: "submit" | "button";
     // (undocumented)
@@ -272,6 +274,8 @@ export interface CalendarEntry<N> {
     readonly id: string;
     readonly label: string;
     readonly movable: boolean;
+    readonly openable?: false;
+    readonly openLabel?: string;
     readonly pending: boolean;
 }
 
@@ -1016,6 +1020,9 @@ export function isRelativeDate(value: unknown): value is RelativeDate;
 export function isRelativeInstant(value: unknown): value is RelativeInstant;
 
 // @public
+export function isRowParamBinding(binding: RowBinding | RowParamBinding): binding is RowParamBinding;
+
+// @public
 export function isStaticOptionValue(option: string | StaticOptionValue): option is StaticOptionValue;
 
 // @public
@@ -1474,11 +1481,15 @@ export interface ResolvedViewer {
 }
 
 // @public
+export const ROW_ACTION_LABEL_MAX = 40;
+
+// @public
 export const ROW_ACTION_MODES: readonly ["replace"];
 
 // @public
 export interface RowAction {
-    readonly bind: readonly RowBinding[];
+    readonly bind: readonly RowBinding[] | readonly RowParamBinding[];
+    readonly label?: string;
     readonly mode?: RowActionMode;
     readonly open: string;
     readonly visibleWhen?: ViewerCondition;
@@ -1491,6 +1502,12 @@ export type RowActionMode = (typeof ROW_ACTION_MODES)[number];
 export interface RowBinding {
     readonly field: string;
     readonly to: string;
+}
+
+// @public
+export interface RowParamBinding {
+    readonly field: string;
+    readonly param: string;
 }
 
 // @public

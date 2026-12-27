@@ -1,4 +1,4 @@
-import type { ColumnCompare, DocumentError, EntityDocument, Field, FieldValue, FormView, NamedFilter, Registry, RowAction, TableView, ViewerDocument } from "@yadad/core";
+import type { ColumnCompare, DocumentError, EntityDocument, FieldValue, FormView, NamedFilter, Registry, TableView, ViewerDocument } from "@yadad/core";
 import type { PatchOperation } from "@yadad/runtime";
 import { useEditSession, FollowDocument } from "./follow-session.js";
 import { useId, useState } from "react";
@@ -12,14 +12,15 @@ import type { EditorResult } from "./save-result.js";
 import { arrowStep, DropIndicator, ReorderGrip, useReorder } from "./reorder.js";
 import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import type { ConditionDraft } from "./condition-builder.js";
-import { asText, choiceField, describeCondition, pickLabel, propertyInput, toolbarStyle } from "./ui.js";
+import { asText, choiceField, describeCondition, propertyInput, toolbarStyle } from "./ui.js";
 import { ViewerRule } from "./viewer-rule.js";
-import { rowActionTargets, setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, setRowAction, setRowActionVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
+import { setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
 import { EditVisibleRule } from "./edit-visible-rule.js";
 import { QuickFiltersPanel } from "./quick-filters-panel.js";
 import { ParamsPanel } from "./params-panel.js";
 import { paramEntityIds } from "./param-entities.js";
 import { RecordActionsPanel } from "./record-actions.js";
+import { RowActionSettings } from "./row-action-settings.js";
 import type { RowActionContext } from "./views.js";
 
 export interface TableViewEditorProps {
@@ -282,33 +283,6 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
     });
   };
 
-  // The row action ("click a row to open another table, scoped to it"): one
-  // target table and one pair of same-typed fields, checked by the validator.
-  const targets = context ? rowActionTargets(current, context) : [];
-  const targetLabel = (t: TableView) => (t.title ? `${t.title} (${t.id})` : t.id);
-  const targetEntity = (t: TableView | undefined) => context?.entities.find((e) => e.id === t?.entity);
-  const [rowTarget, setRowTarget] = useState<string | undefined>(undefined);
-  const [rowFrom, setRowFrom] = useState<string | undefined>(undefined);
-  const [rowTo, setRowTo] = useState<string | undefined>(undefined);
-  const pickedTarget = targets.find((t) => t.id === rowTarget) ?? targets[0];
-  const pickedFrom = entity.fields.find((f) => f.id === rowFrom) ?? entity.fields[0];
-  const sameKind = (a: Field | undefined, b: Field): boolean => a?.type === b.type && (a.type !== "reference" || (b.type === "reference" && a.entity === b.entity));
-  const toFields = targetEntity(pickedTarget)?.fields.filter((f) => sameKind(pickedFrom, f)) ?? [];
-  const pickedTo = toFields.find((f) => f.id === rowTo) ?? toFields[0];
-  const action = current.rowAction;
-  const describeAction = (a: RowAction): string => {
-    const t = context?.tables.find((x) => x.id === a.open);
-    const te = targetEntity(t);
-    const pairs = a.bind.map((b) => `${label(b.field)} to ${te?.fields.find((f) => f.id === b.to)?.label ?? b.to}`);
-    return `Clicking a row opens ${t ? targetLabel(t) : a.open}, matching ${pairs.join(", ")}.`;
-  };
-  const applyRowAction = () => {
-    if (!pickedTarget || !pickedFrom || !pickedTo) return;
-    run(setRowAction(current, entity, context ?? { tables: [], entities: [] }, { open: pickedTarget.id, bind: [{ field: pickedFrom.id, to: pickedTo.id }], mode: "replace" }), () =>
-      announce(`Row action set: opens ${targetLabel(pickedTarget)}.`),
-    );
-  };
-
   return (
     <div data-yadad-table-editor={view.id}>
       <p id={`${base}-help`}>Drag a column by its grip to reorder it; with the keyboard, focus a grip and use the arrow keys (Left back, Right forward). Esc cancels a drag. The Move buttons step one place.</p>
@@ -383,33 +357,7 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
       </Section>
       <ParamsPanel view={current} entityIds={paramEntityIds(entity, context)} registry={registry} run={run} announce={announce} base={base} />
       <SavedFiltersPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
-      {context && (
-        <Section id={`${base}-row-action`} title="Row action">
-          {action ? <p>{describeAction(action)}</p> : <p>Clicking a row does nothing.</p>}
-          {action && viewer && <ViewerRule registry={registry} viewer={viewer} rule="Open rows" target="row action" condition={action.visibleWhen} otherwise="Rows open for everyone" onSet={(c) => run(setRowActionVisibleWhen(current, c), () => announce("Row action: updated who it opens for."))} />}
-          {targets.length === 0 ? (
-            <p>There is no other table view to open.</p>
-          ) : (
-            <div data-yadad-editor-toolbar="" style={toolbarStyle}>
-              {propertyInput(registry, `${base}-ra-open`, choiceField("row_action_open", "Open table", targets.map(targetLabel)), pickedTarget ? targetLabel(pickedTarget) : undefined, (v) => {
-                setRowTarget(targets.find((t) => targetLabel(t) === v)?.id);
-                setRowTo(undefined);
-              })}
-              {propertyInput(registry, `${base}-ra-from`, choiceField("row_action_from", "Match this field", entityIds.map(label)), pickedFrom ? label(pickedFrom.id) : undefined, (v) => {
-                setRowFrom(byLabel(entityIds, v));
-                setRowTo(undefined);
-              })}
-              {toFields.length === 0 ? (
-                <p>{`${pickedTarget ? targetLabel(pickedTarget) : "The target"} has no ${pickedFrom?.type ?? "matching"} field to match.`}</p>
-              ) : (
-                propertyInput(registry, `${base}-ra-to`, choiceField("row_action_to", "With this field of the target", toFields.map((f) => pickLabel(f, toFields))), pickedTo && pickLabel(pickedTo, toFields), (v) => setRowTo(toFields.find((f) => pickLabel(f, toFields) === v)?.id))
-              )}
-              <Button label="Set row action" type="button" variant="secondary" disabled={!pickedTarget || !pickedFrom || !pickedTo} onPress={applyRowAction} />
-              {action && <Button label="Remove row action" type="button" variant="secondary" disabled={false} onPress={() => run(setRowAction(current, entity, context, undefined), () => announce("Row action removed."))} />}
-            </div>
-          )}
-        </Section>
-      )}
+      {context && <RowActionSettings view={current} entity={entity} context={context} registry={registry} viewer={viewer} base={base} activating="Clicking a row" run={run} announce={announce} />}
       <Section id={`${base}-columns`} title="Columns">
         {missing.length > 0 && (
           <div data-yadad-editor-toolbar="" style={toolbarStyle}>

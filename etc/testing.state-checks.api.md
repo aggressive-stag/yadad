@@ -9,6 +9,7 @@ import type { DataRecord } from '@yadad/core';
 import type { Document as Document_2 } from '@yadad/core';
 import type { DraftStore } from '@yadad/runtime';
 import type { EntityDocument } from '@yadad/core';
+import type { ParamValues } from '@yadad/core';
 import type { ReactNode } from 'react';
 import type { Registry } from '@yadad/core';
 import type { ResolvedViewer } from '@yadad/core';
@@ -47,7 +48,9 @@ export function checkViewStatesReport(options: CheckViewStatesOptions): Promise<
 export function problems(results: readonly StateCheckResult[]): string[];
 
 // @public
-export type StateCheck = "render-threw" | "console-error" | "yadad-warning" | "field-shown-but-hidden" | "field-missing" | "required-marker" | "accessible-name" | "error-message" | "viewer-visibility" | "editable-offered" | "editable-missing" | "can-fields-offered" | "can-fields-missing" | "group-by-ignored" | "mode-ignored" | "anchor-ignored" | "action-offered" | "action-missing" | "done-missing" | "done-offered" | "saved-filter" | "diff-missing" | "diff-offered" | "sort-offered" | "sort-missing" | "quick-default" | "notice-missing" | "axis-missing" | "grid-fault" | "params-missing" | "params-ignored" | "too-many-skipped";
+export type StateCheck = "render-threw" | "console-error" | "yadad-warning" | "field-shown-but-hidden" | "field-missing" | "required-marker" | "accessible-name" | "error-message" | "viewer-visibility" | "editable-offered" | "editable-missing" | "can-fields-offered" | "can-fields-missing" | "group-by-ignored" | "mode-ignored" | "anchor-ignored" | "action-offered" | "action-missing" | "done-missing" | "done-offered" | "saved-filter" | "diff-missing" | "diff-offered" | "sort-offered" | "sort-missing" | "quick-default" | "notice-missing" | "axis-missing" | "grid-fault" | "params-missing" | "params-ignored"
+/** A `param` row action offers the wrong records, or `onOpen` was given the wrong thing. */
+| "open-target" | "too-many-skipped";
 
 // @public (undocumented)
 export interface StateCheckReport {
@@ -91,6 +94,10 @@ export interface StateRenderContext {
     readonly entity: EntityDocument | undefined;
     readonly now: Date;
     readonly omitViewer: boolean;
+    readonly onOpen: (target: {
+        readonly view: string;
+        readonly params: ParamValues;
+    }) => void;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
     readonly view: ViewDocument;

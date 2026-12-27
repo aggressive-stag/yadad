@@ -37,8 +37,8 @@ const set: DocumentSet = { entities, views, ...(viewerDocument ? { viewer: viewe
  * whole-set bundle the renderers get; everything else is identical.
  */
 const renderFor = (entityMap: Map<string, EntityDocument>, documentSet: DocumentSet): CheckViewStatesOptions["render"] =>
-  (state, { view, entity, registry, dataSources, drafts, now, viewer, omitViewer }) => {
-    const v = { ...(omitViewer ? {} : { viewer }), ...(state.render.params ? { params: state.render.params } : {}) };
+  (state, { view, entity, registry, dataSources, drafts, now, viewer, omitViewer, onOpen }) => {
+    const v = { onOpen, ...(omitViewer ? {} : { viewer }), ...(state.render.params ? { params: state.render.params } : {}) };
     switch (view.kind) {
       case "form":
         return <FormRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={entityMap} documents={documentSet} {...(drafts ? { drafts } : {})} {...v} />;
@@ -158,5 +158,28 @@ describe("RFC 0010 states on fixtures/valid-sets/rfc-0010-v9.json", () => {
     const registry = { ...mockRegistry, fields: { ...mockRegistry.fields, text: { ...mockRegistry.fields.text, Input: (p: Parameters<typeof Input>[0]) => Input(p.field.id === "title" ? { ...p, value: "" } : p) } } };
     const checks = (await run(tickets, registry)).results.flatMap((r) => r.problems.map((p) => p.check));
     expect(checks).toContain("quick-default");
+  }, 60_000);
+});
+
+// RFC 0013 item 2: rows, entries and cards that hand a view to the host.
+describe("row actions that open any view", () => {
+  const openSet = (JSON.parse(readFileSync(join(setDir, "row-open.json"), "utf8")) as unknown[]).map((doc) => {
+    const result = validateDocument(doc);
+    if (!result.ok) throw new Error("row-open.json is invalid");
+    return result.value;
+  });
+  const openEntities = new Map(openSet.filter((d): d is EntityDocument => d.kind === "entity").map((d) => [d.id, d]));
+  const openViews = new Map(openSet.filter((d): d is ViewDocument => d.kind !== "entity" && d.kind !== "viewer").map((d) => [d.id, d]));
+  const full = renderFor(openEntities, { entities: openEntities, views: openViews });
+  const sources = ["exercises", "exercises_form", "exercises_history", "set_days", "plan_board"].map((id) => [id, openViews.get(id)!] as const);
+
+  test.each(sources)("%s passes every required param to onOpen", async (_id, view) => {
+    const results = await checkViewStates({ view, documents: openSet, registry: mockRegistry, now: NOW, manyRecords: 10, render: full });
+    expect(problems(results)).toEqual([]);
+  }, 60_000);
+
+  test.each(sources)("%s without onOpen is reported", async (_id, view) => {
+    const results = await checkViewStates({ view, documents: openSet, registry: mockRegistry, now: NOW, manyRecords: 3, render: (state, context) => full(state, { ...context, onOpen: undefined as unknown as typeof context.onOpen }) });
+    expect(problems(results).map((p) => JSON.stringify(p)).join("\n")).toContain("yadad-warning");
   }, 60_000);
 });

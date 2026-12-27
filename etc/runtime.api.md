@@ -36,6 +36,7 @@ import type { ReferenceOption } from '@yadad/core';
 import type { ResolvedViewer } from '@yadad/core';
 import type { RowAction } from '@yadad/core';
 import type { RowBinding } from '@yadad/core';
+import type { RowParamBinding } from '@yadad/core';
 import type { Scalar } from '@yadad/core';
 import type { SeriesBucket } from '@yadad/core';
 import type { SeriesSortBy } from '@yadad/core';
@@ -830,6 +831,27 @@ export function restoreDraft(entity: EntityDocument, draft: Draft, recordVersion
 
 // @public
 export function rowActionVisible(action: RowAction, viewer: ResolvedViewer): boolean;
+
+// @public
+export type RowOpen =
+/** `params` holds every param the target requires and nothing it does not declare. */
+    {
+    readonly status: "open";
+    readonly params: ParamValues;
+}
+/** A param the target requires has no value for this row (the bound field is empty): offer no control. */
+| {
+    readonly status: "empty";
+    readonly param: string;
+}
+/** The row holds a value the param can not take: offer no control, and never hand the value over. */
+| {
+    readonly status: "rejected";
+    readonly param: string;
+};
+
+// @public
+export function rowOpenParams(bind: readonly RowParamBinding[], row: RecordValues, target: ParamsHolder, source: ReadyParams): RowOpen;
 
 // @public
 export function runQuery(records: readonly DataRecord[], query: Query, paging?: "cursor", now?: Date): Page<DataRecord>;

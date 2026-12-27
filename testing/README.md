@@ -191,6 +191,7 @@ Checks per state, each a named problem:
 | `notice-missing` | in a `notice-info` or `notice-warning` state, the server's text is in no `role="status"` region, or its tone differs from `data-tone` |
 | `params-missing` | in a state where a required param has no value: the view does not say "nothing chosen yet." exactly once, or it read from the adapter |
 | `params-ignored` | a state that gives every required param a value still says "nothing chosen yet." (the host's render did not pass `state.render.params` on) |
+| `open-target` | a row action that binds params offers its control on the wrong records, or a press does not give `onOpen` every param the target requires and only ones it declares (pass `context.onOpen` to the renderer) |
 | `axis-missing` | an id in `expectAxes` is absent from the grid (added to the first result, not per state) |
 | `grid-fault` | the grid itself could not build a state because of a bug (for example a generated record fails validation). Report it rather than skipping the check |
 | `too-many-skipped` | more states were skipped by a declared limit than `maxSkipped` allows (added to the report, not per state) |

@@ -300,10 +300,10 @@ function MockPager({ label, hasPrevious, hasNext, page, pageCount, onPrevious, o
   );
 }
 
-function MockButton({ label, type, variant, disabled, tone, pressed, onPress }: ButtonProps): ReactNode {
+function MockButton({ label, text, type, variant, disabled, tone, pressed, onPress }: ButtonProps): ReactNode {
   return (
-    <button type={type} data-variant={variant} {...(tone !== undefined ? { "data-tone": tone } : {})} {...(pressed !== undefined ? { "aria-pressed": pressed } : {})} disabled={disabled} onClick={onPress}>
-      {label}
+    <button type={type} {...(text !== undefined ? { "aria-label": label } : {})} data-variant={variant} {...(tone !== undefined ? { "data-tone": tone } : {})} {...(pressed !== undefined ? { "aria-pressed": pressed } : {})} disabled={disabled} onClick={onPress}>
+      {text ?? label}
     </button>
   );
 }
@@ -577,8 +577,8 @@ function MockCalendar({
                   <ul>
                     {(day.overflow === undefined || expanded.has(day.date) ? day.entries : day.entries.slice(0, day.overflow.shown)).map((entry) => (
                       <li key={entry.id} data-testid={`entry-${entry.id}`} data-pending={entry.pending} data-slot={entry.color?.slot} {...(entry.color?.color === undefined ? {} : { "data-color": entry.color.color })}>
-                        {onOpenEntry ? (
-                          <button type="button" aria-label={entry.label} onClick={() => onOpenEntry(entry.id)}>
+                        {onOpenEntry && entry.openable !== false ? (
+                          <button type="button" aria-label={entry.openLabel ?? entry.label} onClick={() => onOpenEntry(entry.id)}>
                             {entry.content}
                           </button>
                         ) : (
@@ -713,8 +713,8 @@ function MockBoard({
             <ul data-testid={`cards-${column.id}`}>
               {column.cards.map((card) => (
                 <li key={card.id} data-testid={`card-${card.id}`} data-pending={card.pending}>
-                  {onOpenCard ? (
-                    <button type="button" aria-label={card.label} onClick={() => onOpenCard(card.id)}>
+                  {onOpenCard && card.openable !== false ? (
+                    <button type="button" aria-label={card.openLabel ?? card.label} onClick={() => onOpenCard(card.id)}>
                       {card.content}
                     </button>
                   ) : (

@@ -559,10 +559,14 @@ export interface RowActionContext {
     readonly forms?: readonly FormView[];
     // (undocumented)
     readonly tables: readonly TableView[];
+    readonly views?: readonly ViewDocument[];
 }
 
 // @public
 export function rowActionTargets(view: TableView, context: RowActionContext): TableView[];
+
+// @public
+export function rowActionViews(view: ViewDocument, context: RowActionContext): readonly ViewDocument[];
 
 // @public
 export const SERIES_DISPLAY_CHOICES: readonly SeriesDisplay[];
@@ -773,6 +777,9 @@ export function setViewerFactLabel(doc: ViewerDocument, factId: string, label: s
 
 // @public
 export function setViewParams(view: ParamsView, params: readonly ParamDeclaration[]): Result;
+
+// @public
+export function setViewRowAction(view: TableView | CalendarView | BoardView, entity: EntityDocument, context: RowActionContext, action: RowAction | undefined): Result;
 
 // @public (undocumented)
 export function startSession<T extends Document_2>(doc: T): EditSession<T>;

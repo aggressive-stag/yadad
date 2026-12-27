@@ -1,0 +1,96 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "muscle",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "track",
+    "entity": "muscle",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "name"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "exercises",
+    "entity": "exercise",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "name"
+      }
+    ],
+    "rowAction": {
+      "open": "page",
+      "bind": [
+        {
+          "field": "id",
+          "param": "muscle"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "dashboard",
+    "specVersion": 10,
+    "id": "page",
+    "revision": 1,
+    "params": [
+      {
+        "id": "muscle",
+        "label": "Muscle",
+        "type": "reference",
+        "entity": "muscle"
+      }
+    ],
+    "tabs": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "id": "t",
+            "widget": "view",
+            "view": "track",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 1
+          }
+        ],
+        "title": "Main"
+      }
+    ]
+  }
+]

@@ -20,7 +20,7 @@ import { asText, choiceField, describeCondition, pickLabel, propertyInput, toolb
 import {
   addCalendarDetailField,
   calendarDoneFieldsOf,
-  calendarRowActionTargets,
+  
   dateFieldsOf,
   fieldsNotInCalendarDetails,
   moveCalendarDetailField,
@@ -33,9 +33,9 @@ import {
   setCalendarFilter,
   setCalendarListStart,
   setCalendarMaxEntriesPerDay,
-  setCalendarAnchor, setCalendarRowAction,
+  setCalendarAnchor, 
   setCalendarEditableWhen,
-  setRowActionVisibleWhen,
+  
   setCalendarSort,
   setCalendarTitle,
   setCalendarTitleField,
@@ -43,6 +43,7 @@ import {
   toggleCalendarMode,
 } from "./views.js";
 import { RecordActionsPanel } from "./record-actions.js";
+import { RowActionSettings } from "./row-action-settings.js";
 import type { RowActionContext } from "./views.js";
 
 export interface CalendarViewEditorProps {
@@ -279,34 +280,6 @@ function CalendarViewEditorBody({ view, entity, registry, context, viewer, onSav
   const toggleMode = (mode: CalendarMode) => run(toggleCalendarMode(current, mode, !modes.includes(mode)), () => announce(`${mode} ${modes.includes(mode) ? "turned off" : "turned on"}.`));
   const makeDefaultMode = (mode: CalendarMode) => run(setCalendarDefaultMode(current, mode), () => announce(`${mode} is now the default period.`));
 
-  // The row action ("activate an entry to open a table, scoped to it"): one
-  // target table and one pair of same-typed fields, checked by the validator.
-  const targets = context ? calendarRowActionTargets(context) : [];
-  const targetLabel = (t: (typeof targets)[number]) => (t.title ? `${t.title} (${t.id})` : t.id);
-  const targetEntity = (t: (typeof targets)[number] | undefined) => context?.entities.find((e) => e.id === t?.entity);
-  const [rowTarget, setRowTarget] = useState<string | undefined>(undefined);
-  const [rowFrom, setRowFrom] = useState<string | undefined>(undefined);
-  const [rowTo, setRowTo] = useState<string | undefined>(undefined);
-  const pickedTarget = targets.find((t) => t.id === rowTarget) ?? targets[0];
-  const pickedFrom = entity.fields.find((f) => f.id === rowFrom) ?? entity.fields[0];
-  const sameKind = (a: typeof pickedFrom, b: (typeof entity.fields)[number]): boolean => a?.type === b.type && (a.type !== "reference" || (b.type === "reference" && a.entity === b.entity));
-  const toFields = targetEntity(pickedTarget)?.fields.filter((f) => sameKind(pickedFrom, f)) ?? [];
-  const pickedTo = toFields.find((f) => f.id === rowTo) ?? toFields[0];
-  const action = current.rowAction;
-  const describeAction = (): string => {
-    if (!action) return "";
-    const t = context?.tables.find((x) => x.id === action.open);
-    const te = targetEntity(t);
-    const pairs = action.bind.map((b) => `${label(b.field)} to ${te?.fields.find((f) => f.id === b.to)?.label ?? b.to}`);
-    return `Activating an entry opens ${t ? targetLabel(t) : action.open}, matching ${pairs.join(", ")}.`;
-  };
-  const applyRowAction = () => {
-    if (!pickedTarget || !pickedFrom || !pickedTo) return;
-    run(setCalendarRowAction(current, entity, context ?? { tables: [], entities: [] }, { open: pickedTarget.id, bind: [{ field: pickedFrom.id, to: pickedTo.id }], mode: "replace" }), () =>
-      announce(`Row action set: opens ${targetLabel(pickedTarget)}.`),
-    );
-  };
-
   return (
     <div data-yadad-calendar-editor={view.id}>
       <p id={`${base}-help`}>
@@ -414,33 +387,7 @@ function CalendarViewEditorBody({ view, entity, registry, context, viewer, onSav
           )}
         </div>
       </Section>
-      {context && (
-        <Section id={`${base}-row-action`} title="Row action">
-          {action ? <p>{describeAction()}</p> : <p>Activating an entry does nothing.</p>}
-          {targets.length === 0 ? (
-            <p>There is no table view to open.</p>
-          ) : (
-            <div data-yadad-editor-toolbar="" style={toolbarStyle}>
-              {propertyInput(registry, `${base}-ra-open`, choiceField("row_action_open", "Open table", targets.map(targetLabel)), pickedTarget ? targetLabel(pickedTarget) : undefined, (v) => {
-                setRowTarget(targets.find((t) => targetLabel(t) === v)?.id);
-                setRowTo(undefined);
-              })}
-              {propertyInput(registry, `${base}-ra-from`, choiceField("row_action_from", "Match this field", entityIds.map(label)), pickedFrom ? label(pickedFrom.id) : undefined, (v) => {
-                setRowFrom(byLabel(entityIds, v));
-                setRowTo(undefined);
-              })}
-              {toFields.length === 0 ? (
-                <p>{`${pickedTarget ? targetLabel(pickedTarget) : "The target"} has no ${pickedFrom?.type ?? "matching"} field to match.`}</p>
-              ) : (
-                propertyInput(registry, `${base}-ra-to`, choiceField("row_action_to", "With this field of the target", toFields.map((f) => pickLabel(f, toFields))), pickedTo && pickLabel(pickedTo, toFields), (v) => setRowTo(toFields.find((f) => pickLabel(f, toFields) === v)?.id))
-              )}
-              <Button label="Set row action" type="button" variant="secondary" disabled={!pickedTarget || !pickedFrom || !pickedTo} onPress={applyRowAction} />
-              {action && viewer && <ViewerRule registry={registry} viewer={viewer} rule="Open rows" target="row action" condition={action.visibleWhen} otherwise="Rows open for everyone" onSet={(c) => run(setRowActionVisibleWhen(current, c), () => announce("Row action: updated who it opens for."))} />}
-              {action && <Button label="Remove row action" type="button" variant="secondary" disabled={false} onPress={() => run(setCalendarRowAction(current, entity, context, undefined), () => announce("Row action removed."))} />}
-            </div>
-          )}
-        </Section>
-      )}
+      {context && <RowActionSettings view={current} entity={entity} context={context} registry={registry} viewer={viewer} base={base} activating="Activating an entry" run={run} announce={announce} />}
       <Section id={`${base}-details`} title="Detail fields">
         <p>Up to {CALENDAR_DETAIL_FIELDS_MAX} fields shown small under an entry's title.</p>
         {missing.length > 0 && detailFields.length < CALENDAR_DETAIL_FIELDS_MAX && (

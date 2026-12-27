@@ -29,6 +29,7 @@ import { FormRenderer } from "./form-renderer.js";
 import type { FormRendererProps } from "./form-renderer.js";
 import { useReferences } from "./references.js";
 import type { DrillStep } from "./table-renderer.js";
+import type { OpenTarget } from "./row-open.js";
 import { TableRenderer } from "./table-renderer.js";
 import { useViewerSetup } from "./viewer.js";
 import { useContentStable } from "./use-stable.js";
@@ -97,6 +98,11 @@ export interface DashboardRendererProps {
   /** Called with the grid item id and that widget's whole new drill. */
   readonly onDrillChange?: (itemId: string, drill: readonly DrillStep[]) => void;
   /**
+   * Called when a row, entry or card of a placed view asks the host to show a view (RFC 0013 item 2), as on the
+   * other renderers: `params` carries the dashboard's resolved values where the two views share an id.
+   */
+  readonly onOpen?: (target: OpenTarget) => void;
+  /**
    * An embedded form saved a record (RFC 0013 item 11). `itemId` is the grid
    * item. A batch composer calls it once per record. A reload never calls it.
    * It runs before `onChanged` for the same save.
@@ -143,7 +149,7 @@ export function DashboardRenderer({ params, ...props }: DashboardRendererProps):
   return <ParamsGate resolved={resolved}>{(ready) => <DashboardBody {...props} ready={ready} {...(pass ? { params: pass } : {})} />}</ParamsGate>;
 }
 
-function DashboardBody({ ready, params, dashboard: dashboardProp, documents: documentsProp, registry, dataSources: dataSourcesProp, stackBelow = DEFAULT_STACK_BELOW, drafts, viewer: viewerProp, formatting, now, initialTab, tab: tabProp, onTabChange, drills: drillsProp, onDrillChange, onSaved, onChanged }: DashboardRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function DashboardBody({ ready, params, dashboard: dashboardProp, documents: documentsProp, registry, dataSources: dataSourcesProp, stackBelow = DEFAULT_STACK_BELOW, drafts, viewer: viewerProp, formatting, now, initialTab, tab: tabProp, onTabChange, drills: drillsProp, onDrillChange, onOpen, onSaved, onChanged }: DashboardRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const dashboard = useContentStable(dashboardProp);
   const documents = useContentStable(documentsProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -212,14 +218,14 @@ function DashboardBody({ ready, params, dashboard: dashboardProp, documents: doc
       return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} onSaved={(record) => { onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
     }
     if (view.kind === "table") {
-      return <TableRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
+      return <TableRenderer {...(onOpen ? { onOpen } : {})} entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;
     }
     if (view.kind === "calendar") {
-      return <CalendarRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
+      return <CalendarRenderer {...(onOpen ? { onOpen } : {})} entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     if (view.kind === "board") {
       // The group-by choice is uncontrolled inside a cell (RFC 0005).
-      return <BoardRenderer entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
+      return <BoardRenderer {...(onOpen ? { onOpen } : {})} entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} />;
     }
     return null;
   };

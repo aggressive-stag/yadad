@@ -1,4 +1,4 @@
-import { jsonPointer, optionValue, sectionItems } from "@yadad/core";
+import { isRowParamBinding, jsonPointer, optionValue, sectionItems } from "@yadad/core";
 import type {
   BoardView,
   CalendarView,
@@ -243,7 +243,8 @@ export function viewerLeavesRead(view: ViewDocument, documents: Iterable<Documen
     if (v.editForm !== undefined) follow(v.editForm);
     if (v.rowAction) {
       leavesOf(v.rowAction.visibleWhen, leaves);
-      follow(v.rowAction.open);
+      // A "param" action's target is drawn by the host, not inside this view.
+      if (!v.rowAction.bind.some(isRowParamBinding)) follow(v.rowAction.open);
     }
   };
   visit(view);

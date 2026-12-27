@@ -1,5 +1,6 @@
+import { isRowParamBinding } from "@yadad/core";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES_DEFAULT, FORM_ITEM_LABEL_MAX, MEASURE_FIELD_TYPES, RECORD_ACTIONS_MAX, SERIES_DISPLAYS, SERIES_GROUP_FIELD_TYPES, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, jsonPointer, sectionItems, validateDocuments } from "@yadad/core";
-import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormView, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition } from "@yadad/core";
+import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormView, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
 import type { Json, PatchOperation } from "@yadad/runtime";
 
 // Patches for form and table views. Views are layout only: they reference
@@ -769,6 +770,34 @@ export interface RowActionContext {
   readonly tables: readonly TableView[];
   readonly entities: readonly EntityDocument[];
   readonly forms?: readonly FormView[];
+  /** The other views (calendars, boards, dashboards, forms): a `param` row action may open any view. */
+  readonly views?: readonly ViewDocument[];
+}
+
+/** Every other view in the context, each once: what a `param` row action may open. */
+export function rowActionViews(view: ViewDocument, context: RowActionContext): readonly ViewDocument[] {
+  const all = [...context.tables, ...(context.forms ?? []), ...(context.views ?? [])];
+  return [...new Map(all.filter((v) => v.id !== view.id).map((v) => [v.id, v])).values()];
+}
+
+/**
+ * Sets or clears a view's row action. The candidate is checked against the whole set with the document
+ * validator, so an unknown target, a binding that does not fit, a missing param or a chain over the depth
+ * limit is refused with the validator's own message and hint, and no patch is made.
+ */
+export function setViewRowAction(view: TableView | CalendarView | BoardView, entity: EntityDocument, context: RowActionContext, action: RowAction | undefined): Result {
+  const path = "/rowAction";
+  if (action === undefined) return ok(setOptional(view.rowAction !== undefined, path, undefined));
+  const candidate = { ...view, rowAction: action };
+  const byApp = action.bind.some(isRowParamBinding);
+  const others = byApp ? rowActionViews(view, context) : context.tables.filter((t) => t.id !== view.id);
+  const set = [entity, ...context.entities.filter((e) => e.id !== entity.id), ...others, candidate];
+  const result = validateDocuments(set);
+  // For a param action only this view's problems count: a target may embed views the context does not hold.
+  const problem = result.ok ? undefined : result.errors.find((e) => e.path.startsWith(path) && (!byApp || e.document === view.id));
+  if (problem) return { ok: false, error: { path: problem.path, code: problem.code, message: problem.message, hint: problem.hint } };
+  if (JSON.stringify(view.rowAction) === JSON.stringify(action)) return ok([]);
+  return ok(setOptional(view.rowAction !== undefined, path, action as unknown as Json));
 }
 
 /** The table views a row action on `view` may open: every other table in the context. */
@@ -783,20 +812,7 @@ export function rowActionTargets(view: TableView, context: RowActionContext): Ta
  * are refused with the validator's own message and hint, and no patch is made.
  */
 export function setRowAction(view: TableView, entity: EntityDocument, context: RowActionContext, action: RowAction | undefined): Result {
-  const path = "/rowAction";
-  if (action === undefined) return ok(setOptional(view.rowAction !== undefined, path, undefined));
-  const candidate: TableView = { ...view, rowAction: action };
-  const set = [
-    entity,
-    ...context.entities.filter((e) => e.id !== entity.id),
-    ...context.tables.filter((t) => t.id !== view.id),
-    candidate,
-  ];
-  const result = validateDocuments(set);
-  const problem = result.ok ? undefined : result.errors.find((e) => e.path.startsWith(path));
-  if (problem) return { ok: false, error: { path: problem.path, code: problem.code, message: problem.message, hint: problem.hint } };
-  if (JSON.stringify(view.rowAction) === JSON.stringify(action)) return ok([]);
-  return ok(setOptional(view.rowAction !== undefined, path, action as unknown as Json));
+  return setViewRowAction(view, entity, context, action);
 }
 
 // ---- calendar ---------------------------------------------------------
@@ -950,15 +966,7 @@ export function calendarRowActionTargets(context: RowActionContext): readonly Ta
  * are refused with the validator's own message and hint, and no patch is made.
  */
 export function setCalendarRowAction(view: CalendarView, entity: EntityDocument, context: RowActionContext, action: RowAction | undefined): Result {
-  const path = "/rowAction";
-  if (action === undefined) return ok(setOptional(view.rowAction !== undefined, path, undefined));
-  const candidate: CalendarView = { ...view, rowAction: action };
-  const set = [entity, ...context.entities.filter((e) => e.id !== entity.id), ...context.tables, candidate];
-  const result = validateDocuments(set);
-  const problem = result.ok ? undefined : result.errors.find((e) => e.path.startsWith(path));
-  if (problem) return { ok: false, error: { path: problem.path, code: problem.code, message: problem.message, hint: problem.hint } };
-  if (JSON.stringify(view.rowAction) === JSON.stringify(action)) return ok([]);
-  return ok(setOptional(view.rowAction !== undefined, path, action as unknown as Json));
+  return setViewRowAction(view, entity, context, action);
 }
 
 // ---- board -------------------------------------------------------------
@@ -1134,15 +1142,7 @@ export function boardRowActionTargets(context: RowActionContext): readonly Table
 
 /** Sets or clears a board's row action, checked against the whole set by the document validator (as for calendars). */
 export function setBoardRowAction(view: BoardView, entity: EntityDocument, context: RowActionContext, action: RowAction | undefined): Result {
-  const path = "/rowAction";
-  if (action === undefined) return ok(setOptional(view.rowAction !== undefined, path, undefined));
-  const candidate: BoardView = { ...view, rowAction: action };
-  const set = [entity, ...context.entities.filter((e) => e.id !== entity.id), ...context.tables, candidate];
-  const result = validateDocuments(set);
-  const problem = result.ok ? undefined : result.errors.find((e) => e.path.startsWith(path));
-  if (problem) return { ok: false, error: { path: problem.path, code: problem.code, message: problem.message, hint: problem.hint } };
-  if (JSON.stringify(view.rowAction) === JSON.stringify(action)) return ok([]);
-  return ok(setOptional(view.rowAction !== undefined, path, action as unknown as Json));
+  return setViewRowAction(view, entity, context, action);
 }
 
 /** Any view document: all five kinds may declare params. */

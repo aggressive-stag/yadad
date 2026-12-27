@@ -42,6 +42,8 @@ const documents: DocumentSet = documentSet([entity, form, table]);
 
 All five renderers take `params?: ParamValues` (RFC 0013): the values a view declares in `params`, such as a chosen day. Pass one object for the whole page. While a required one is missing nothing is read, and the view says "<Label>: nothing chosen yet.". See [params in the reference](../../docs/reference.md#params).
 
+A row action with `{ field, param }` bindings (RFC 0013 item 2) opens any view: the table, calendar, board and dashboard renderers take `onOpen?: (target: OpenTarget) => void` and hand it the view id and its params. Without `onOpen` those rows are plain. See [row actions](../../docs/reference.md#row-actions).
+
 ## What each renderer draws
 
 One document per renderer, all five from the showcase over the reference component set — the same documents the [repo README](../../README.md#what-you-write-what-you-get) shows in JSON.

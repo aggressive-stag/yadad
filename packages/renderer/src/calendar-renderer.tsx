@@ -9,8 +9,9 @@ import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
 import type { FormRendererProps } from "./form-renderer.js";
-import { useReferences } from "./references.js";
-import type { ReferenceSupport } from "./references.js";
+import { plainText, useReferences } from "./references.js";
+import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js";
+import type { OpenTarget } from "./row-open.js";
 import { checkViewSetup } from "./setup.js";
 import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
 import { replaceSavedRecord } from "./saved-record.js";
@@ -32,6 +33,11 @@ export interface CalendarRendererProps {
   readonly reloadKey?: unknown;
   /** The other documents in the set. Needed when the view has a `rowAction`. */
   readonly documents?: DocumentSet;
+  /**
+   * Called when a row action with `{ field, param }` bindings is pressed (RFC 0013 item 2): show `target.view`
+   * with `target.params`. Without it such rows are plain (one console warning). `to` bindings never call it.
+   */
+  readonly onOpen?: (target: OpenTarget) => void;
   /** The clock for "today" and relative dates in the view's filter. Defaults to the current time. */
   readonly now?: Date;
   /**
@@ -104,7 +110,7 @@ export function CalendarRenderer({ params, ...props }: CalendarRendererProps): R
 }
 
 /** The calendar and the table opened from it. */
-function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, drafts, onChanged, onOpen }: CalendarRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -124,10 +130,13 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
   }, [opened]);
 
   const action = view.rowAction;
-  const target = action ? documents?.views.get(action.open) : undefined;
+  // A `to` action opens a table in place; a `param` action (RFC 0013 item 2) is handed to the host.
+  const hostRow = useHostRowAction(view.id, entity, action, documents, viewer, onOpen);
+  const inPlace = action !== undefined && !opensThroughHost(action);
+  const target = action && inPlace ? documents?.views.get(action.open) : undefined;
   const targetEntity = target && target.kind === "table" ? documents?.entities.get(target.entity) : undefined;
   const actionErrors: DocumentError[] = [];
-  if (action) {
+  if (action && inPlace) {
     const fail = (message: string, hint: string) => actionErrors.push({ path: "/rowAction/open", code: "invalid-value", message, hint });
     if (!documents) fail(`View "${view.id}" has a row action, but no documents were passed to look up "${action.open}".`, "Pass the document set as the documents prop.");
     else if (!target || target.kind !== "table") fail(`Row action opens "${action.open}", which is not a table view in the document set.`, "Point rowAction.open at a table view, or load that view.");
@@ -139,16 +148,17 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
 
   const open = (record: DataRecord): void => {
     if (!action || !target || target.kind !== "table" || !targetEntity) return;
+    const bind = fieldBindings(action);
     const text = (field: string): string => {
       const value = bindingValues(record, entity)[field];
       return value === undefined || value === null || value === "" ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
     };
-    const locked = action.bind.map((b) => b.to);
+    const locked = bind.map((b) => b.to);
     // The bound fields are fixed by the clicked entry, so their quick filters are not offered (as in a table drill-down).
     const quickFilters = target.quickFilters?.filter((q) => !locked.includes(q.field));
     const { quickFilters: _dropped, filter: _filter, ...rest } = target;
-    const filter = bindFilter(bindingValues(record, entity), action.bind, target.filter);
-    const chips = action.bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${text(b.field) || "(empty)"}`);
+    const filter = bindFilter(bindingValues(record, entity), bind, target.filter);
+    const chips = bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${text(b.field) || "(empty)"}`);
     afterRender.current = () => containerRef.current?.querySelector<HTMLElement>("[data-yadad-drill-heading]")?.focus();
     setOpened({
       view: { ...rest, ...(filter ? { filter } : {}), ...(quickFilters && quickFilters.length > 0 ? { quickFilters } : {}) },
@@ -160,6 +170,15 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
     afterRender.current = () => containerRef.current?.querySelector<HTMLElement>("[data-yadad-calendar-view]")?.focus();
     setOpened(undefined);
   };
+
+  actionErrors.push(...hostRow.errors);
+  // What a press on an entry does, if anything, and which records offer it.
+  const rows =
+    hostRow.target !== undefined
+      ? { onOpen: (record: DataRecord) => hostRow.open(record, ready), opens: (record: DataRecord) => hostRow.target?.(record, ready) !== undefined }
+      : action && inPlace && actionErrors.length === 0 && rowActionVisible(action, viewer)
+        ? { onOpen: open }
+        : {};
 
   if (viewerError) return <ErrorSummary errors={[viewerError]} />;
 
@@ -184,7 +203,7 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
           {...(initialAnchor !== undefined ? { initialAnchor } : {})}
           {...(formatting ? { formatting } : {})}
           {...(drafts !== undefined ? { drafts } : {})}
-          {...(action && actionErrors.length === 0 && rowActionVisible(action, viewer) ? { onOpen: open } : {})}
+          {...rows}
           {...(onChanged ? { onChanged } : {})}
         />
       </div>
@@ -196,7 +215,7 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
               {opened.heading}
             </h2>
           </div>
-          <TableRenderer entity={targetEntity} view={opened.view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
+          <TableRenderer {...(onOpen ? { onOpen } : {})} entity={targetEntity} view={opened.view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
         </div>
       )}
     </div>
@@ -220,6 +239,8 @@ interface CalendarBodyProps {
   readonly documents?: DocumentSet;
   readonly viewer: ResolvedViewer;
   readonly onOpen?: (record: DataRecord) => void;
+  /** Set when only some records can be opened (a `param` row action on a row with nothing to pass). */
+  readonly opens?: (record: DataRecord) => boolean;
   readonly initialMode?: CalendarMode;
   readonly initialAnchor?: string;
   readonly formatting?: FieldFormatting;
@@ -241,7 +262,7 @@ function moveErrors(error: unknown): DocumentError[] {
   return [{ path: "", code, message: failureMessage(error), hint: "The entry is back on its day. Reload if the problem stays." }];
 }
 
-function CalendarBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarBodyProps): ReactNode {
+function CalendarBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, opens, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarBodyProps): ReactNode {
   const clock = (): Date => now ?? new Date();
   const modes = view.modes ?? DEFAULT_MODES;
   const weekStartsOn = view.weekStartsOn ?? 1;
@@ -441,6 +462,13 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
       );
   };
 
+  /** RFC 0013 item 2: the open control's fixed wording, and the records that get none. */
+  const openProps = (record: DataRecord, title: string): { openLabel?: string; openable?: false } => {
+    if (!onOpen) return {};
+    if (opens && !opens(record)) return { openable: false };
+    return view.rowAction?.label === undefined ? {} : { openLabel: `${view.rowAction.label} — ${title}` };
+  };
+
   const entry = (record: DataRecord): CalendarEntry<ReactNode> => {
     const title = recordTitle(record);
     const color = colorOf(record);
@@ -448,6 +476,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     const details = detailFields.filter((f) => record.values[f.id] !== undefined && record.values[f.id] !== null && record.values[f.id] !== "");
     return {
       id: record.id,
+      ...openProps(record, title),
       content: (
         <>
           <span data-yadad-calendar-title="" data-yadad-record={record.id} data-yadad-record-view={recordActions.viewKey}>{title}</span>
@@ -637,15 +666,3 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
 }
 
 const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
-
-/** A field value as plain text, for accessible names: references by their loaded label. */
-function plainText(field: Field, value: unknown, references: ReferenceSupport): string {
-  if (value === undefined || value === null || value === "") return "";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (field.type === "reference" && typeof value === "string") return references.display(field, value).label;
-  if (field.type === "select" && typeof value === "string") {
-    const option = field.options.values.find((o) => optionValue(o) === value);
-    if (option !== undefined) return optionLabel(option); // RFC 0008 item 5
-  }
-  return String(value);
-}

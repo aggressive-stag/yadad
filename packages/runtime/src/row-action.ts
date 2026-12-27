@@ -1,5 +1,7 @@
 import { isEmptyValue } from "./empty.js";
-import type { Condition, DataRecord, EntityDocument, RecordValues, RowBinding } from "@yadad/core";
+import { paramValueFits } from "./params.js";
+import type { ParamsHolder, ReadyParams } from "./params.js";
+import type { Condition, DataRecord, EntityDocument, ParamValue, ParamValues, RecordValues, RowBinding, RowParamBinding } from "@yadad/core";
 
 /**
  * The values a row action's bindings read for one record: its values, plus the
@@ -30,4 +32,37 @@ export function bindFilter(row: RecordValues, bindings: readonly RowBinding[], t
   if (all.length === 0) return undefined;
   const [only] = all;
   return all.length === 1 && only ? only : { op: "and", conditions: all };
+}
+
+/** What one row's press gives a `param` row action's target (RFC 0013 item 2). */
+export type RowOpen =
+  /** `params` holds every param the target requires and nothing it does not declare. */
+  | { readonly status: "open"; readonly params: ParamValues }
+  /** A param the target requires has no value for this row (the bound field is empty): offer no control. */
+  | { readonly status: "empty"; readonly param: string }
+  /** The row holds a value the param can not take: offer no control, and never hand the value over. */
+  | { readonly status: "rejected"; readonly param: string };
+
+/**
+ * The params a `{ field, param }` row action hands its target for one record. A bound param takes the row's
+ * value; any other param the two views share by id takes the value the source view resolved (`source`, its
+ * defaults included). `row` is `bindingValues(record, entity)`.
+ *
+ * A value of the wrong type is never passed, and never replaced by the target's default: that would show
+ * other data than the row said.
+ */
+export function rowOpenParams(bind: readonly RowParamBinding[], row: RecordValues, target: ParamsHolder, source: ReadyParams): RowOpen {
+  const params: [string, ParamValue][] = [];
+  for (const param of target.params ?? []) {
+    const binding = bind.find((b) => b.param === param.id);
+    const value = binding ? (Object.hasOwn(row, binding.field) ? row[binding.field] : undefined) : source.values.get(param.id);
+    if (value === undefined || (binding && isEmptyValue(value))) {
+      if (param.optional !== true && param.default === undefined) return { status: "empty", param: param.id };
+    } else if (paramValueFits(param, value)) {
+      params.push([param.id, value]);
+    } else {
+      return { status: "rejected", param: param.id };
+    }
+  }
+  return { status: "open", params: Object.fromEntries(params) };
 }

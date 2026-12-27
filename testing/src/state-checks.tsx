@@ -4,10 +4,10 @@
 // `render` function that wires its own.
 
 import { act, render as mount } from "@testing-library/react";
-import { sectionItems } from "@yadad/core"; // RFC 0008/9: card 47b
-import type { BoardProps, CalendarProps, DataAdapter, DataRecord, DiffSegment, Document, EntityDocument, FieldDisplayProps, FormView, Registry, ResolvedViewer, TableProps, TabsProps, ViewDocument } from "@yadad/core";
-import { applyParamsToQuickFilters, availableActions, canEditField, canUpdate, columnEditable, compareCells, createDraftStore, evaluateFormRules, resolveParams, rowActionVisible, viewEditable, viewStates, visibleColumns, visibleTabs } from "@yadad/runtime";
-import type { DraftStore, SkippedState, ViewStatesOptions } from "@yadad/runtime";
+import { isRowParamBinding, sectionItems } from "@yadad/core"; // RFC 0008/9: card 47b
+import type { BoardProps, CalendarProps, DataAdapter, DataRecord, DiffSegment, Document, EntityDocument, FieldDisplayProps, FormView, ParamValues, Registry, ResolvedViewer, TableProps, TabsProps, ViewDocument } from "@yadad/core";
+import { applyParamsToQuickFilters, availableActions, bindingValues, rowOpenParams, canEditField, canUpdate, columnEditable, compareCells, createDraftStore, evaluateFormRules, resolveParams, rowActionVisible, viewEditable, viewStates, visibleColumns, visibleTabs } from "@yadad/runtime";
+import type { DraftStore, ReadyParams, SkippedState, ViewStatesOptions } from "@yadad/runtime";
 import axe from "axe-core";
 import type { ReactNode } from "react";
 import { mockRegistry } from "./mock-registry.js";
@@ -48,6 +48,8 @@ export type StateCheck =
   | "grid-fault"
   | "params-missing"
   | "params-ignored"
+  /** A `param` row action offers the wrong records, or `onOpen` was given the wrong thing. */
+  | "open-target"
   | "too-many-skipped";
 
 export interface StateProblem {
@@ -82,6 +84,11 @@ export interface StateRenderContext {
   readonly viewer: ResolvedViewer;
   /** True on the "viewer not provided" state: leave the renderer's `viewer` prop out entirely. */
   readonly omitViewer: boolean;
+  /**
+   * Pass to the renderer's `onOpen` prop. The checks record what it is given: a view whose row action binds
+   * params has plain rows without it, which is reported.
+   */
+  readonly onOpen: (target: { readonly view: string; readonly params: ParamValues }) => void;
 }
 
 export interface CheckViewStatesOptions {
@@ -250,6 +257,7 @@ async function checkState(
   const observed = observe(registry, seen);
   const dataSources = new Map<string, DataAdapter>([...keys].map((k) => [k, adapter]));
   const drafts = draftsFor(state, entity);
+  const opened: Opened[] = [];
   const logged: string[] = [];
   const warned: string[] = [];
   // Manual swaps for error and warn, not vi.spyOn: the checks then need no test
@@ -270,7 +278,7 @@ async function checkState(
   try {
     let container: HTMLElement;
     try {
-      const element = options.render(state, { view, entity, documents, registry: observed, adapter, dataSources, drafts, now: options.now, viewer: state.viewer, omitViewer: state.omitViewer === true });
+      const element = options.render(state, { view, entity, documents, registry: observed, adapter, dataSources, drafts, now: options.now, viewer: state.viewer, omitViewer: state.omitViewer === true, onOpen: (target) => void opened.push(target) });
       const mounted = mount(element);
       unmount = mounted.unmount;
       container = mounted.container;
@@ -301,6 +309,7 @@ async function checkState(
     }
     if (view.kind === "form" && entity) found.push(...formChecks(container, view, entity, state));
     found.push(...viewerChecks(container, view, state, seen));
+    if (resolved.status === "ready") found.push(...(await openChecks(container, view, documents, state, seen, resolved, opened)));
     found.push(...groupChecks(state, seen));
     found.push(...calendarChecks(state, seen));
     if (entity) {
@@ -322,6 +331,61 @@ async function checkState(
     console.warn = previousWarn;
   }
   return found;
+}
+
+type Opened = Parameters<StateRenderContext["onOpen"]>[0];
+
+/** The ids of the table rows that draw a row-action control (the renderer marks each). */
+const rowOpenIds = (container: HTMLElement): ReadonlySet<string> => new Set([...container.querySelectorAll("[data-yadad-row-open]")].map((el) => el.getAttribute("data-yadad-row-open") ?? ""));
+
+/**
+ * RFC 0013 item 2: a `param` row action offers its control exactly on the records that have something to pass,
+ * and one press hands `onOpen` every param the target requires and nothing it does not declare.
+ */
+async function openChecks(container: HTMLElement, view: ViewDocument, documents: readonly Document[], state: SourceViewState, seen: Seen, ready: ReadyParams, opened: Opened[]): Promise<StateProblem[]> {
+  if (view.kind !== "table" && view.kind !== "calendar" && view.kind !== "board") return [];
+  const action = view.rowAction;
+  if (!action) return [];
+  const bind = action.bind.filter(isRowParamBinding);
+  const render = state.render;
+  if (bind.length === 0 || (render.kind !== "table" && render.kind !== "calendar" && render.kind !== "board")) return [];
+  const target = documents.filter(isView).find((d) => d.id === action.open);
+  const entity = documents.find((d): d is EntityDocument => d.kind === "entity" && d.id === view.entity);
+  if (!target || !entity) return [{ check: "open-target", message: `the row action opens "${action.open}": pass it, and the view's entity, among \`documents\`` }];
+  const calendar = seen.calendars.at(-1);
+  const board = seen.boards.at(-1);
+  const ids = view.kind === "table" ? (seen.tables.at(-1)?.rows.map((r) => r.id) ?? []) : calendar ? calendar.days.flatMap((d) => d.entries).map((e) => e.id) : (board?.columns.flatMap((c) => c.cards).map((c) => c.id) ?? []);
+  const items = [...(calendar?.days.flatMap((d) => d.entries) ?? []), ...(board?.columns.flatMap((c) => c.cards) ?? [])];
+  const onOpenItem = calendar ? calendar.onOpenEntry : board?.onOpenCard;
+  const offered = view.kind === "table" ? rowOpenIds(container) : new Set(onOpenItem ? items.filter((i) => i.openable !== false).map((i) => i.id) : []);
+  const visible = rowActionVisible(action, state.viewer);
+  const out: StateProblem[] = [];
+  let first: string | undefined;
+  for (const id of ids) {
+    const record = render.records.find((r) => r.id === id);
+    if (!record) continue;
+    const want = visible && rowOpenParams(bind, bindingValues(record, entity), target, ready).status === "open";
+    if (want && !offered.has(id)) out.push({ check: "open-target", message: `"${id}" offers no way to open "${target.id}" although it has everything to pass: pass \`context.onOpen\` to the renderer` });
+    if (!want && offered.has(id)) out.push({ check: "open-target", message: `"${id}" offers to open "${target.id}" although ${visible ? "it has nothing usable to pass" : "this viewer may not"}` });
+    if (want && offered.has(id)) first ??= id;
+  }
+  if (first === undefined || out.length > 0) return out;
+  const before = opened.length;
+  const button = [...container.querySelectorAll("[data-yadad-row-open]")].find((el) => el.getAttribute("data-yadad-row-open") === first)?.querySelector("button");
+  await act(async () => {
+    if (view.kind === "table") button?.click();
+    else onOpenItem?.(first);
+  });
+  const calls = opened.slice(before);
+  const call = calls[0];
+  if (calls.length !== 1 || !call) return [{ check: "open-target", message: `one press on "${first}" must call \`onOpen\` once; it called it ${calls.length} times` }];
+  const declared = target.params ?? [];
+  const missing = declared.filter((p) => p.optional !== true && p.default === undefined && call.params[p.id] === undefined).map((p) => p.id);
+  const extra = Object.keys(call.params).filter((key) => !declared.some((p) => p.id === key));
+  if (call.view !== target.id) out.push({ check: "open-target", message: `\`onOpen\` named "${call.view}" instead of "${target.id}"` });
+  if (missing.length > 0) out.push({ check: "open-target", message: `\`onOpen\` was not given ${missing.join(", ")}, which "${target.id}" requires` });
+  if (extra.length > 0) out.push({ check: "open-target", message: `\`onOpen\` was given ${extra.join(", ")}, which "${target.id}" does not declare` });
+  return out;
 }
 
 const isView = (d: Document): d is ViewDocument => d.kind !== "entity" && d.kind !== "viewer";
@@ -698,8 +762,9 @@ function viewerChecks(container: HTMLElement, view: ViewDocument, state: SourceV
       if (edits > expected) out.push({ check: "editable-offered", message: `${edits} rows offer an inline edit but this viewer or the record may edit in ${expected}` });
       if (edits < expected) out.push({ check: "editable-missing", message: `${edits} rows offer an inline edit but ${expected} may be edited` });
       if (view.rowAction) {
-        const opens = buttonsNamed(container, (t) => t.startsWith("Open "));
-        const want = rowActionVisible(view.rowAction, viewer) ? table.rows.length : 0;
+        const opens = rowOpenIds(container).size;
+        // A `param` action may offer fewer (a row with nothing to pass); `openChecks` counts those exactly.
+        const want = view.rowAction.bind.some(isRowParamBinding) ? opens : rowActionVisible(view.rowAction, viewer) ? table.rows.length : 0;
         if (opens > want) out.push({ check: "editable-offered", message: `${opens} rows open another view but this viewer may not` });
         if (opens < want) out.push({ check: "editable-missing", message: `${opens} of ${want} rows open another view although this viewer may` });
       }

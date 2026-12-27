@@ -1,4 +1,5 @@
-import type { DataAdapter, EntityDocument, ReferenceDisplayExtras, ReferenceField, ReferenceInputExtras, ReferenceOptions } from "@yadad/core";
+import { optionLabel, optionValue } from "@yadad/core";
+import type { DataAdapter, EntityDocument, Field, ReferenceDisplayExtras, ReferenceField, ReferenceInputExtras, ReferenceOptions } from "@yadad/core";
 import { loadReferenceFilterChoices, loadReferenceOptions, resolveReferences } from "@yadad/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -161,4 +162,16 @@ export function useReferenceFilterChoices(adapter: DataAdapter | undefined, targ
     // key stands for `fields`.
   }, [adapter, targets, key, reloadKey]);
   return states;
+}
+
+/** A field value as plain text, for accessible names: references by their loaded label. */
+export function plainText(field: Field, value: unknown, references: ReferenceSupport): string {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (field.type === "reference" && typeof value === "string") return references.display(field, value).label;
+  if (field.type === "select" && typeof value === "string") {
+    const option = field.options.values.find((o) => optionValue(o) === value);
+    if (option !== undefined) return optionLabel(option); // RFC 0008 item 5
+  }
+  return String(value);
 }

@@ -1,6 +1,7 @@
 import type { Condition, DataRecord, EntityDocument, RowBinding } from "@yadad/core";
+import type { ReadyParams } from "./params.js";
 import { describe, expect, test } from "vitest";
-import { bindFilter, bindingValues } from "./row-action.js";
+import { bindFilter, bindingValues, rowOpenParams } from "./row-action.js";
 
 const bind: readonly RowBinding[] = [{ field: "exercise", to: "exercise" }];
 
@@ -59,5 +60,37 @@ describe("bindingValues", () => {
 
   test("a declared `id` field wins over the record id", () => {
     expect(bindingValues(record, entity(["id", "name"]))).toBe(record.values);
+  });
+});
+
+describe("rowOpenParams", () => {
+  const target = {
+    params: [
+      { id: "exercise", label: "Exercise", type: "reference", entity: "exercise" },
+      { id: "day", label: "Day", type: "date", default: { daysFromToday: 0 } },
+      { id: "count", label: "Count", type: "number", optional: true },
+    ],
+  } as const;
+  const source = (values: Record<string, string | number> = {}): ReadyParams => ({ status: "ready", values: new Map(Object.entries(values)), unset: new Set() });
+  const bindOne = [{ field: "id", param: "exercise" }] as const;
+
+  test("bound values and shared values, nothing the target does not declare", () => {
+    expect(rowOpenParams(bindOne, { id: "e1" }, target, source({ day: "2026-01-02", other: "x" }))).toEqual({ status: "open", params: { exercise: "e1", day: "2026-01-02" } });
+  });
+
+  test("an empty value stops the open only for a required param", () => {
+    for (const empty of [null, "", "  "]) expect(rowOpenParams(bindOne, { id: empty }, target, source())).toEqual({ status: "empty", param: "exercise" });
+    expect(rowOpenParams([...bindOne, { field: "n", param: "count" }], { id: "e1", n: null }, target, source())).toEqual({ status: "open", params: { exercise: "e1" } });
+    expect(rowOpenParams(bindOne, {}, target, source())).toEqual({ status: "empty", param: "exercise" });
+  });
+
+  test("a value of the wrong type is never passed, optional or not", () => {
+    expect(rowOpenParams([...bindOne, { field: "n", param: "count" }], { id: "e1", n: "7" }, target, source())).toEqual({ status: "rejected", param: "count" });
+    expect(rowOpenParams([...bindOne, { field: "d", param: "day" }], { id: "e1", d: "soon" }, target, source())).toEqual({ status: "rejected", param: "day" });
+  });
+
+  test("0 and false are values; a required param nobody supplies stops the open", () => {
+    expect(rowOpenParams([...bindOne, { field: "n", param: "count" }], { id: "e1", n: 0 }, target, source())).toEqual({ status: "open", params: { exercise: "e1", count: 0 } });
+    expect(rowOpenParams([], {}, target, source())).toEqual({ status: "empty", param: "exercise" });
   });
 });

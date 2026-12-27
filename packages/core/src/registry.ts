@@ -196,7 +196,13 @@ export interface SectionProps<N> {
 }
 
 export interface ButtonProps {
+  /** The accessible name, and the visible text unless `text` is given. */
   readonly label: string;
+  /**
+   * Visible text shorter than `label` (RFC 0013 item 2: a row action's fixed `label`, while the name still
+   * names the record). Draw it and set `label` as the accessible name; a component that ignores it draws `label`.
+   */
+  readonly text?: string;
   /** "submit" submits the surrounding form; "button" only calls onPress. */
   readonly type: "submit" | "button";
   readonly variant: "primary" | "secondary";
@@ -366,6 +372,10 @@ export interface WidgetComponents<N> {
 export interface CalendarEntry<N> {
   /** The record id. */
   readonly id: string;
+  /** `false`: this entry has nothing to open (RFC 0013 item 2), so draw no open control for it although `onOpenEntry` is set. */
+  readonly openable?: false;
+  /** The open control's accessible name where it differs from `label` (a row action with a `label`). */
+  readonly openLabel?: string;
   /** Title and detail fields, built by the renderer. */
   readonly content: N;
   /** Plain-text accessible name: title, details and the colour text. */
@@ -449,7 +459,7 @@ export interface CalendarProps<N> {
   readonly onPrevious: () => void;
   readonly onNext: () => void;
   readonly onToday: () => void;
-  /** Set only when the view has a rowAction. */
+  /** Set only when the view has a rowAction this viewer may use (for `param` bindings, only when the host passed `onOpen`). */
   readonly onOpenEntry?: (recordId: string) => void;
   /** Set only when the view is editable. Accepts any real "YYYY-MM-DD", not only visible days. */
   readonly onMove?: (recordId: string, date: string) => void;
@@ -459,6 +469,10 @@ export interface CalendarProps<N> {
 export interface BoardCard<N> {
   /** The record id. */
   readonly id: string;
+  /** `false`: this card has nothing to open (RFC 0013 item 2), so draw no open control for it although `onOpenCard` is set. */
+  readonly openable?: false;
+  /** The open control's accessible name where it differs from `label` (a row action with a `label`). */
+  readonly openLabel?: string;
   /** Title and card fields, built by the renderer. */
   readonly content: N;
   /** Plain-text accessible name: title and card field values. */
@@ -526,7 +540,7 @@ export interface BoardProps<N> {
   /** For the component's live region; `seq` increases on every message so a repeated text is announced again. */
   readonly announcement?: { readonly seq: number; readonly text: string };
   readonly onGroupBy: (field: string) => void;
-  /** Set only when the view has a rowAction. */
+  /** Set only when the view has a rowAction this viewer may use (for `param` bindings, only when the host passed `onOpen`). */
   readonly onOpenCard?: (recordId: string) => void;
   /** Set only when the view is editable. */
   readonly onMove?: (recordId: string, columnId: string) => void;

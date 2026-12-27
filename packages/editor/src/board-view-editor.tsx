@@ -15,13 +15,13 @@ import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import { EditFormSettings } from "./edit-visible-rule.js";
 import { ViewerRule } from "./viewer-rule.js";
 import type { ConditionDraft } from "./condition-builder.js";
-import { asText, choiceField, describeCondition, pickLabel, propertyInput, toolbarStyle } from "./ui.js";
+import { asText, choiceField, describeCondition, propertyInput, toolbarStyle } from "./ui.js";
 import {
   addBoardCardField,
   addBoardGroupBy,
   boardColumnsFromAllowed,
   boardDoneFieldsOf,
-  boardRowActionTargets,
+  
   boardTitleFieldsOf,
   effectiveBoardTitleField,
   fieldsNotInBoardCards,
@@ -35,14 +35,15 @@ import {
   setBoardDoneField,
   setBoardEditable,
   setBoardFilter,
-  setBoardRowAction,
+  
   setBoardEditableWhen,
-  setRowActionVisibleWhen,
+  
   setBoardSort,
   setBoardTitle,
   setBoardTitleField,
 } from "./views.js";
 import { RecordActionsPanel } from "./record-actions.js";
+import { RowActionSettings } from "./row-action-settings.js";
 import type { RowActionContext } from "./views.js";
 
 export interface BoardViewEditorProps {
@@ -225,7 +226,6 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
   const doneIds = boardDoneFieldsOf(entity, current); // RFC 0008 item 3: a boolean card checkbox, never a grouping
   // A reference holds a record id, which says nothing about order, so it is not offered as a sort key.
   const sortIds = entity.fields.filter((f) => f.type !== "reference").map((f) => f.id);
-  const entityIds = sortIds;
   const applySettings = () =>
     run(
       [
@@ -272,33 +272,6 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
       setFilterDraft(undefined);
       announce("Cards always match: cleared.");
     });
-  };
-
-  // The row action ("activate a card to open a table, scoped to it").
-  const targets = context ? boardRowActionTargets(context) : [];
-  const targetLabel = (t: (typeof targets)[number]) => (t.title ? `${t.title} (${t.id})` : t.id);
-  const targetEntity = (t: (typeof targets)[number] | undefined) => context?.entities.find((e) => e.id === t?.entity);
-  const [rowTarget, setRowTarget] = useState<string | undefined>(undefined);
-  const [rowFrom, setRowFrom] = useState<string | undefined>(undefined);
-  const [rowTo, setRowTo] = useState<string | undefined>(undefined);
-  const pickedTarget = targets.find((t) => t.id === rowTarget) ?? targets[0];
-  const pickedFrom = entity.fields.find((f) => f.id === rowFrom) ?? entity.fields[0];
-  const sameKind = (a: typeof pickedFrom, b: (typeof entity.fields)[number]): boolean => a?.type === b.type && (a.type !== "reference" || (b.type === "reference" && a.entity === b.entity));
-  const toFields = targetEntity(pickedTarget)?.fields.filter((f) => sameKind(pickedFrom, f)) ?? [];
-  const pickedTo = toFields.find((f) => f.id === rowTo) ?? toFields[0];
-  const action = current.rowAction;
-  const describeAction = (): string => {
-    if (!action) return "";
-    const t = context?.tables.find((x) => x.id === action.open);
-    const te = targetEntity(t);
-    const pairs = action.bind.map((b) => `${label(b.field)} to ${te?.fields.find((f) => f.id === b.to)?.label ?? b.to}`);
-    return `Activating a card opens ${t ? targetLabel(t) : action.open}, matching ${pairs.join(", ")}.`;
-  };
-  const applyRowAction = () => {
-    if (!pickedTarget || !pickedFrom || !pickedTo) return;
-    run(setBoardRowAction(current, entity, context ?? { tables: [], entities: [] }, { open: pickedTarget.id, bind: [{ field: pickedFrom.id, to: pickedTo.id }], mode: "replace" }), () =>
-      announce(`Row action set: opens ${targetLabel(pickedTarget)}.`),
-    );
   };
 
   return (
@@ -439,33 +412,7 @@ function BoardViewEditorBody({ view, entity, registry, context, viewer, onSave, 
           onRemove={(id) => run(removeBoardCardField(current, id), () => announce(`${label(id)} removed from the card fields.`))}
         />
       </Section>
-      {context && (
-        <Section id={`${base}-row-action`} title="Row action">
-          {action ? <p>{describeAction()}</p> : <p>Activating a card does nothing.</p>}
-          {targets.length === 0 ? (
-            <p>There is no table view to open.</p>
-          ) : (
-            <div data-yadad-editor-toolbar="" style={toolbarStyle}>
-              {propertyInput(registry, `${base}-ra-open`, choiceField("row_action_open", "Open table", targets.map(targetLabel)), pickedTarget ? targetLabel(pickedTarget) : undefined, (v) => {
-                setRowTarget(targets.find((t) => targetLabel(t) === v)?.id);
-                setRowTo(undefined);
-              })}
-              {propertyInput(registry, `${base}-ra-from`, choiceField("row_action_from", "Match this field", entityIds.map(label)), pickedFrom ? label(pickedFrom.id) : undefined, (v) => {
-                setRowFrom(byLabel(entityIds, v));
-                setRowTo(undefined);
-              })}
-              {toFields.length === 0 ? (
-                <p>{`${pickedTarget ? targetLabel(pickedTarget) : "The target"} has no ${pickedFrom?.type ?? "matching"} field to match.`}</p>
-              ) : (
-                propertyInput(registry, `${base}-ra-to`, choiceField("row_action_to", "With this field of the target", toFields.map((f) => pickLabel(f, toFields))), pickedTo && pickLabel(pickedTo, toFields), (v) => setRowTo(toFields.find((f) => pickLabel(f, toFields) === v)?.id))
-              )}
-              <Button label="Set row action" type="button" variant="secondary" disabled={!pickedTarget || !pickedFrom || !pickedTo} onPress={applyRowAction} />
-              {action && viewer && <ViewerRule registry={registry} viewer={viewer} rule="Open rows" target="row action" condition={action.visibleWhen} otherwise="Rows open for everyone" onSet={(c) => run(setRowActionVisibleWhen(current, c), () => announce("Row action: updated who it opens for."))} />}
-              {action && <Button label="Remove row action" type="button" variant="secondary" disabled={false} onPress={() => run(setBoardRowAction(current, entity, context, undefined), () => announce("Row action removed."))} />}
-            </div>
-          )}
-        </Section>
-      )}
+      {context && <RowActionSettings view={current} entity={entity} context={context} registry={registry} viewer={viewer} base={base} activating="Activating a card" run={run} announce={announce} />}
       <RecordActionsPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} surface="card" />
       <p aria-live="polite" data-yadad-editor-status="">
         {status}

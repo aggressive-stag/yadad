@@ -8,8 +8,8 @@
 import { CONDITION_OPS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, RELATIVE_DATE_OPS, isParamRef, isRelativeDate, isRelativeInstant } from "./condition.js";
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
-import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue } from "./document.js";
-import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact } from "./document.js";
+import { ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
+import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
 import { jsonPointer } from "./errors.js";
 import type { DocumentError, ErrorCode } from "./errors.js";
@@ -598,7 +598,7 @@ function validateBoard(errors: Errors, doc: JsonObject): void {
   }
 }
 
-const ROW_ACTION_HINT = 'Use { "open": "<table view id>", "bind": [{ "field": "<field here>", "to": "<field on the target>" }] }.';
+const ROW_ACTION_HINT = 'Use { "open": "<view id>", "bind": [{ "field": "<field here>", "to": "<field on the target table>" }] }, or bind { "field", "param" } to hand the row\'s values to any view.';
 
 function checkRowAction(errors: Errors, value: unknown): void {
   if (value === undefined) return;
@@ -609,7 +609,11 @@ function checkRowAction(errors: Errors, value: unknown): void {
   }
   // `edit: true` was proposed in RFC 0003; editing a record in a form is the table's `editForm` instead.
   if ("edit" in value) errors.add([...path, "edit"], "unknown-property", 'A rowAction has no "edit" key.', 'To open a record in a form for editing, set "editForm": "<form view id>" on the table (a form over the same entity). rowAction opens another table, scoped by "bind".');
-  checkKeys(errors, Object.fromEntries(Object.entries(value).filter(([k]) => k !== "edit")), path, ["open", "bind"], ["mode", "visibleWhen"]);
+  checkKeys(errors, Object.fromEntries(Object.entries(value).filter(([k]) => k !== "edit")), path, ["open", "bind"], ["label", "mode", "visibleWhen"]);
+  const label = value["label"];
+  if (label !== undefined && (typeof label !== "string" || label.trim() === "" || label.length > ROW_ACTION_LABEL_MAX)) {
+    errors.add([...path, "label"], "invalid-value", `"label" must be 1 to ${ROW_ACTION_LABEL_MAX} characters of text.`, "Use a short fixed word or two, such as \"Log sets\". Record values cannot be put inside it: the control's accessible name already names the record.");
+  }
   checkId(errors, value, path, "open");
   checkCondition(errors, value["visibleWhen"], [...path, "visibleWhen"], "viewer");
   if (value["mode"] !== undefined && !ROW_ACTION_MODES.some((m) => m === value["mode"])) {
@@ -618,18 +622,31 @@ function checkRowAction(errors: Errors, value: unknown): void {
   const bind = checkArray(errors, value, path, "bind");
   if (bind?.length === 0) errors.add([...path, "bind"], "invalid-value", "A rowAction needs at least one binding.", 'Add { "field": "<field here>", "to": "<field on the target>" }.');
   const targets: { id: string; path: Path }[] = [];
+  const kinds = new Set<"to" | "param">();
   bind?.forEach((b, i) => {
     const bpath = [...path, "bind", i];
     if (!isObject(b)) {
-      errors.add(bpath, "type", "A binding must be a JSON object.", 'Use { "field": "<field here>", "to": "<field on the target>" }.');
+      errors.add(bpath, "type", "A binding must be a JSON object.", 'Use { "field": "<field here>", "to": "<field on the target>" } or { "field": "<field here>", "param": "<param of the target>" }.');
       return;
     }
-    checkKeys(errors, b, bpath, ["field", "to"], []);
+    if ("to" in b && "param" in b) {
+      errors.add(bpath, "invalid-value", 'A binding has "to" or "param", not both.', 'Keep "to" to filter a table opened in place, or "param" to hand the value to a view the host shows.');
+      return;
+    }
+    const kind = "param" in b ? "param" : "to";
+    kinds.add(kind);
+    checkKeys(errors, b, bpath, ["field", kind], []);
     checkId(errors, b, bpath, "field");
-    checkId(errors, b, bpath, "to");
-    if (typeof b["to"] === "string") targets.push({ id: b["to"], path: [...bpath, "to"] });
+    checkId(errors, b, bpath, kind);
+    const target = b[kind];
+    if (typeof target === "string") targets.push({ id: target, path: [...bpath, kind] });
   });
-  reportDuplicates(errors, targets, "binding", "a rowAction (each target field is bound once)");
+  if (kinds.size > 1) {
+    errors.add([...path, "bind"], "invalid-value", 'A rowAction uses one kind of binding, but this one mixes "to" and "param".', 'Use "to" in every binding (a table opens in place with Back), or "param" in every binding (the host shows the view, which declares those params).');
+  } else if (kinds.has("param") && value["mode"] !== undefined) {
+    errors.add([...path, "mode"], "invalid-value", '"mode" does not apply to "param" bindings: the host decides how the view is shown.', 'Remove "mode".');
+  }
+  reportDuplicates(errors, targets, "binding", kinds.has("param") ? "a rowAction (each param is bound once)" : "a rowAction (each target field is bound once)");
 }
 
 function validateDashboard(errors: Errors, doc: JsonObject): void {
@@ -1857,10 +1874,15 @@ function checkColumnsFrom(errors: DocumentError[], view: BoardView, entity: Enti
   }
 }
 
-/** Checks a table's row action: the target is a table, the bound fields exist on both entities and have the same type. */
+/** Checks a row action against the set: `to` bindings open a table in place, `param` bindings hand any view its params. */
 function checkRowActionTarget(errors: DocumentError[], view: TableView | CalendarView | BoardView, entity: EntityDocument, idx: SetIndex): void {
   const action = view.rowAction;
   if (!action) return;
+  const params = action.bind.filter(isRowParamBinding);
+  if (params.length > 0) {
+    checkRowActionParams(errors, view, entity, action.open, action.bind, idx);
+    return;
+  }
   const target = idx.tables.get(action.open);
   if (!target) {
     if (idx.forms.has(action.open) || idx.calendars.has(action.open) || idx.boards.has(action.open) || idx.dashboards.has(action.open)) {
@@ -1868,7 +1890,7 @@ function checkRowActionTarget(errors: DocumentError[], view: TableView | Calenda
         path: jsonPointer(["rowAction", "open"]),
         code: "invalid-value",
         message: `Row action opens "${action.open}", which is not a table view.`,
-        hint: "Row actions open table views only for now (a form target comes later); point at a table view.",
+        hint: 'A "to" binding filters a table opened in place; to open another kind of view, declare params on it and bind { "field", "param" } instead.',
         document: view.id,
         allowed: [...idx.tables.keys()],
       });
@@ -1879,13 +1901,8 @@ function checkRowActionTarget(errors: DocumentError[], view: TableView | Calenda
   }
   const targetEntity = idx.entities.get(target.entity);
   action.bind.forEach((b, i) => {
-    // RFC 0008 item 1: "id" names the record's own id when the entity declares no field of that name. It is a string.
-    const idPseudo = b.field === "id" && !entity.fields.some((f) => f.id === "id");
-    const from = idPseudo ? undefined : entity.fields.find((f) => f.id === b.field);
-    if (!from && !idPseudo) {
-      const ids = [...new Set(entity.fields.map((f) => f.id))];
-      errors.push(refError(view.id, ["rowAction", "bind", i, "field"], `Field "${b.field}" is not on entity "${entity.id}".`, `Use a field id on "${entity.id}".`, ids));
-    }
+    if (isRowParamBinding(b)) return;
+    const { idPseudo, from } = rowSource(errors, view, entity, b.field, i);
     if (!targetEntity) return; // the target's own missing entity is reported on the target
     const to = targetEntity.fields.find((f) => f.id === b.to);
     if (!to) {
@@ -1913,6 +1930,75 @@ function checkRowActionTarget(errors: DocumentError[], view: TableView | Calenda
   });
 }
 
+/** The row's side of a binding. RFC 0008 item 1: "id" names the record's own id when the entity declares no field of that name. */
+function rowSource(errors: DocumentError[], view: ViewDocument, entity: EntityDocument, field: string, i: number): { readonly idPseudo: boolean; readonly from: Field | undefined } {
+  const idPseudo = field === "id" && !entity.fields.some((f) => f.id === "id");
+  const from = idPseudo ? undefined : entity.fields.find((f) => f.id === field);
+  if (!from && !idPseudo) {
+    const ids = [...new Set(entity.fields.map((f) => f.id))];
+    errors.push(refError(view.id, ["rowAction", "bind", i, "field"], `Field "${field}" is not on entity "${entity.id}".`, `Use a field id on "${entity.id}".`, ids));
+  }
+  return { idPseudo, from };
+}
+
+/** The param type a field's value can fill, or undefined for the types no param has (time, tags). */
+function paramTypeOf(field: Field): ParamType | undefined {
+  switch (field.type) {
+    case "text":
+    case "select":
+      return "text";
+    case "number":
+    case "boolean":
+    case "date":
+    case "datetime":
+    case "reference":
+      return field.type;
+    default:
+      return undefined;
+  }
+}
+
+/** `{ field, param }` bindings (RFC 0013 item 2): any view may be the target, and each bound param must be one it declares, of the field's type. */
+function checkRowActionParams(errors: DocumentError[], view: TableView | CalendarView | BoardView, entity: EntityDocument, open: string, bind: RowAction["bind"], idx: SetIndex): void {
+  const target = anyView(open, idx);
+  if (!target) {
+    const views = [idx.tables, idx.forms, idx.calendars, idx.boards, idx.dashboards].flatMap((m) => [...m.keys()]);
+    errors.push(refError(view.id, ["rowAction", "open"], `Row action opens unknown view "${open}".`, "Point at a view in the set.", views));
+    return;
+  }
+  const declared = target.params ?? [];
+  bind.forEach((b, i) => {
+    if (!isRowParamBinding(b)) return;
+    const { idPseudo, from } = rowSource(errors, view, entity, b.field, i);
+    const param = declared.find((p) => p.id === b.param);
+    if (!param) {
+      errors.push(
+        refError(
+          view.id,
+          ["rowAction", "bind", i, "param"],
+          `View "${target.id}" declares no param "${b.param}".`,
+          declared.length > 0 ? `Bind one of its params, or declare "${b.param}" on "${target.id}".` : `Declare "${b.param}" in the "params" of "${target.id}", and read it there.`,
+          declared.map((p) => p.id),
+        ),
+      );
+      return;
+    }
+    const mismatch = (message: string, hint: string): void => {
+      errors.push({ path: jsonPointer(["rowAction", "bind", i]), code: "invalid-value", message, hint, document: view.id });
+    };
+    if (idPseudo) {
+      if (param.type !== "reference" || param.entity !== entity.id) {
+        mismatch(`Cannot bind the record id ("id") to param "${param.id}" (${describeParam(param)}): "id" fills a reference to "${entity.id}".`, `Declare "${param.id}" on "${target.id}" as { "type": "reference", "entity": "${entity.id}" }, or bind a field of the same type.`);
+      }
+    } else if (from && (paramTypeOf(from) !== param.type || (from.type === "reference" && param.type === "reference" && from.entity !== param.entity))) {
+      mismatch(
+        `Cannot bind "${b.field}" (${describeKind(from)}) to param "${param.id}" (${describeParam(param)}): the types differ.`,
+        paramTypeOf(from) === undefined ? `No param takes a ${from.type} value; bind a different field.` : `Bind a field that matches the param, or declare "${param.id}" on "${target.id}" with ${from.type === "reference" ? `"type": "reference", "entity": "${from.entity}"` : `"type": "${paramTypeOf(from)}"`}.`,
+      );
+    }
+  });
+}
+
 /** Row bindings compare equal values: same field type, and for references the same target entity. */
 function bindable(from: Field, to: Field): boolean {
   return from.type === to.type && (from.type !== "reference" || (to.type === "reference" && from.entity === to.entity));
@@ -1922,8 +2008,10 @@ const describeKind = (field: Field): string => (field.type === "reference" ? `re
 
 /** Walks every row action chain: no view may be revisited, and a chain has at most MAX_ROW_ACTION_DEPTH hops. */
 function checkRowActionChains(errors: DocumentError[], idx: SetIndex): void {
+  // Only an open that happens in place nests: a "param" action hands over to the host, so it counts towards no chain.
+  const inPlace = (action: RowAction | undefined): string | undefined => (action && !action.bind.some(isRowParamBinding) ? action.open : undefined);
   const next = (id: string): string | undefined => {
-    const open = idx.tables.get(id)?.rowAction?.open;
+    const open = inPlace(idx.tables.get(id)?.rowAction);
     return open !== undefined && idx.tables.has(open) ? open : undefined;
   };
   const cyclic = new Set<string>();
@@ -1966,7 +2054,7 @@ function checkRowActionChains(errors: DocumentError[], idx: SetIndex): void {
   }
   // A calendar can start a chain but is never a target, so it cannot be part of a cycle; only the length counts.
   for (const calendar of idx.calendars.values()) {
-    const open = calendar.rowAction?.open;
+    const open = inPlace(calendar.rowAction);
     if (open === undefined || !idx.tables.has(open)) continue;
     const rest = hops(open, [open]);
     if (rest <= MAX_ROW_ACTION_DEPTH && 1 + rest > MAX_ROW_ACTION_DEPTH) {
@@ -1981,7 +2069,7 @@ function checkRowActionChains(errors: DocumentError[], idx: SetIndex): void {
   }
   // A board can start a chain but is never a target, so it cannot be part of a cycle; only the length counts.
   for (const board of idx.boards.values()) {
-    const open = board.rowAction?.open;
+    const open = inPlace(board.rowAction);
     if (open === undefined || !idx.tables.has(open)) continue;
     const rest = hops(open, [open]);
     if (rest <= MAX_ROW_ACTION_DEPTH && 1 + rest > MAX_ROW_ACTION_DEPTH) {
@@ -2863,23 +2951,39 @@ function checkQuickFilterParam(errors: DocumentError[], view: { readonly id: str
   }
 }
 
+interface ParamEdge {
+  readonly target: ViewDocument;
+  readonly path: Path;
+  /** Set for a `param` row action: the target's params the row fills, so they do not pass by id. */
+  readonly bound?: ReadonlySet<string>;
+}
+
+const anyView = (id: string, idx: SetIndex): ViewDocument | undefined =>
+  idx.forms.get(id) ?? idx.tables.get(id) ?? idx.calendars.get(id) ?? idx.boards.get(id) ?? idx.dashboards.get(id);
+
 /** The views a view embeds or opens, by id: the places where params pass by id. */
-function paramEdges(view: Document, idx: SetIndex): { readonly target: ViewDocument; readonly path: Path }[] {
-  const out: { target: ViewDocument; path: Path }[] = [];
-  const add = (target: ViewDocument | undefined, path: Path): void => {
-    if (target) out.push({ target, path });
+function paramEdges(view: Document, idx: SetIndex): ParamEdge[] {
+  const out: ParamEdge[] = [];
+  const add = (target: ViewDocument | undefined, path: Path, bound?: ReadonlySet<string>): void => {
+    if (target) out.push({ target, path, ...(bound ? { bound } : {}) });
   };
   const any = (id: string): ViewDocument | undefined => idx.forms.get(id) ?? idx.tables.get(id) ?? idx.calendars.get(id) ?? idx.boards.get(id);
+  const addRowAction = (action: RowAction | undefined): void => {
+    if (!action) return;
+    const params = action.bind.filter(isRowParamBinding);
+    if (params.length > 0) add(anyView(action.open, idx), ["rowAction", "open"], new Set(params.map((b) => b.param)));
+    else add(idx.tables.get(action.open), ["rowAction", "open"]);
+  };
   switch (view.kind) {
     case "table":
       if (view.addForm !== undefined) add(idx.forms.get(view.addForm), ["addForm"]);
       if (view.editForm !== undefined) add(idx.forms.get(view.editForm), ["editForm"]);
-      if (view.rowAction) add(idx.tables.get(view.rowAction.open), ["rowAction", "open"]);
+      addRowAction(view.rowAction);
       break;
     case "calendar":
     case "board":
       if (view.editForm !== undefined) add(idx.forms.get(view.editForm), ["editForm"]);
-      if (view.rowAction) add(idx.tables.get(view.rowAction.open), ["rowAction", "open"]);
+      addRowAction(view.rowAction);
       break;
     case "dashboard":
       view.tabs.forEach((tab, i) =>
@@ -2930,20 +3034,41 @@ function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs
       if (view.kind === "calendar" && view.anchor) used.add(view.anchor.param);
     }
 
-    for (const { target, path } of paramEdges(view, idx)) {
+    // A form reads no params itself yet: one a row action fills is what the form is opened for.
+    if (view.kind === "form") {
+      for (const other of docs) {
+        if ((other.kind !== "table" && other.kind !== "calendar" && other.kind !== "board") || other.rowAction?.open !== view.id) continue;
+        for (const b of other.rowAction.bind) if (isRowParamBinding(b)) used.add(b.param);
+      }
+    }
+
+    for (const { target, path, bound } of paramEdges(view, idx)) {
       for (const inner of target.params ?? []) {
+        if (bound?.has(inner.id)) continue; // the row fills it; checkRowActionParams checks its type
         const outer = declared.get(inner.id);
+        const required = inner.optional !== true && inner.default === undefined;
+        const orBind = bound ? `bind a field to it ({ "field": "<field>", "param": "${inner.id}" }), ` : "";
         if (!outer) {
-          if (inner.optional !== true && inner.default === undefined) {
+          if (required) {
             errors.push({
               path: jsonPointer(path),
               code: "invalid-value",
               message: `"${target.id}" needs param "${inner.id}", which "${view.id}" does not declare, so nothing can pass it.`,
-              hint: `Declare "${inner.id}" on "${view.id}" with the same type (${inner.type}), or give it a default or "optional": true on "${target.id}".`,
+              hint: `${orBind ? `B${orBind.slice(1)}or declare` : "Declare"} "${inner.id}" on "${view.id}" with the same type (${inner.type}), or give it a default or "optional": true on "${target.id}".`,
               document: view.id,
             });
           }
           continue;
+        }
+        // A row press has no other source for the value, so an outer param that may be left unset cannot supply it.
+        if (bound && required && outer.optional === true) {
+          errors.push({
+            path: jsonPointer(path),
+            code: "invalid-value",
+            message: `"${target.id}" needs param "${inner.id}", which is optional on "${view.id}", so a row may have nothing to pass.`,
+            hint: `Bind a field to it ({ "field": "<field>", "param": "${inner.id}" }), drop "optional" from "${inner.id}" on "${view.id}", or give it a default or "optional": true on "${target.id}".`,
+            document: view.id,
+          });
         }
         used.add(inner.id);
         if (outer.type !== inner.type || (outer.type === "reference" && inner.type === "reference" && outer.entity !== inner.entity)) {

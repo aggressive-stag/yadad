@@ -1,4 +1,4 @@
-import { AdapterError, RecordValidationError, conditionFields, optionLabel, optionValue } from "@yadad/core";
+import { AdapterError, RecordValidationError, conditionFields } from "@yadad/core";
 import type { FormView, RecordActionItem, BoardCard, BoardColumn, BoardView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, FieldValue, ReferenceField, ReferenceOption, Registry, ResolvedViewer, TableView } from "@yadad/core";
 import { BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, rowActionVisible, viewEditable } from "@yadad/runtime";
 import type { BoardColumnDef, BoardLoad, ReadyParams } from "@yadad/runtime";
@@ -9,8 +9,9 @@ import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
 import type { FormRendererProps } from "./form-renderer.js";
-import { useReferences } from "./references.js";
-import type { ReferenceSupport } from "./references.js";
+import { plainText, useReferences } from "./references.js";
+import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js";
+import type { OpenTarget } from "./row-open.js";
 import { checkViewSetup } from "./setup.js";
 import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
 import { replaceSavedRecord } from "./saved-record.js";
@@ -36,6 +37,11 @@ export interface BoardRendererProps {
   readonly reloadKey?: unknown;
   /** The other documents in the set. Needed when the view has a `rowAction`. */
   readonly documents?: DocumentSet;
+  /**
+   * Called when a row action with `{ field, param }` bindings is pressed (RFC 0013 item 2): show `target.view`
+   * with `target.params`. Without it such rows are plain (one console warning). `to` bindings never call it.
+   */
+  readonly onOpen?: (target: OpenTarget) => void;
   /**
    * The values of the view's `params` (RFC 0013 item 1), by id. The view reads the ids it declares and ignores
    * the rest. While a required one is missing it shows "<label>: nothing chosen yet." and sends no query.
@@ -117,7 +123,7 @@ export function BoardRenderer({ params, ...props }: BoardRendererProps): ReactNo
 }
 
 /** The board and the table opened from it. */
-function BoardLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, groupBy, initialGroupBy, onGroupByChange, viewer: viewerProp, formatting, drafts, onChanged }: BoardRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function BoardLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, groupBy, initialGroupBy, onGroupByChange, viewer: viewerProp, formatting, drafts, onChanged, onOpen }: BoardRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -137,10 +143,13 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
   }, [opened]);
 
   const action = view.rowAction;
-  const target = action ? documents?.views.get(action.open) : undefined;
+  // A `to` action opens a table in place; a `param` action (RFC 0013 item 2) is handed to the host.
+  const hostRow = useHostRowAction(view.id, entity, action, documents, viewer, onOpen);
+  const inPlace = action !== undefined && !opensThroughHost(action);
+  const target = action && inPlace ? documents?.views.get(action.open) : undefined;
   const targetEntity = target && target.kind === "table" ? documents?.entities.get(target.entity) : undefined;
   const actionErrors: DocumentError[] = [];
-  if (action) {
+  if (action && inPlace) {
     const fail = (message: string, hint: string) => actionErrors.push({ path: "/rowAction/open", code: "invalid-value", message, hint });
     if (!documents) fail(`View "${view.id}" has a row action, but no documents were passed to look up "${action.open}".`, "Pass the document set as the documents prop.");
     else if (!target || target.kind !== "table") fail(`Row action opens "${action.open}", which is not a table view in the document set.`, "Point rowAction.open at a table view, or load that view.");
@@ -152,15 +161,16 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
 
   const open = (record: DataRecord): void => {
     if (!action || !target || target.kind !== "table" || !targetEntity) return;
+    const bind = fieldBindings(action);
     const text = (field: string): string => {
       const value = bindingValues(record, entity)[field];
       return value === undefined || value === null || value === "" ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
     };
-    const locked = action.bind.map((b) => b.to);
+    const locked = bind.map((b) => b.to);
     const quickFilters = target.quickFilters?.filter((q) => !locked.includes(q.field));
     const { quickFilters: _dropped, filter: _filter, ...rest } = target;
-    const filter = bindFilter(bindingValues(record, entity), action.bind, target.filter);
-    const chips = action.bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${text(b.field) || "(empty)"}`);
+    const filter = bindFilter(bindingValues(record, entity), bind, target.filter);
+    const chips = bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${text(b.field) || "(empty)"}`);
     afterRender.current = () => containerRef.current?.querySelector<HTMLElement>("[data-yadad-drill-heading]")?.focus();
     setOpened({
       view: { ...rest, ...(filter ? { filter } : {}), ...(quickFilters && quickFilters.length > 0 ? { quickFilters } : {}) },
@@ -172,6 +182,15 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
     afterRender.current = () => containerRef.current?.querySelector<HTMLElement>("[data-yadad-board-view]")?.focus();
     setOpened(undefined);
   };
+
+  actionErrors.push(...hostRow.errors);
+  // What a press on an entry does, if anything, and which records offer it.
+  const rows =
+    hostRow.target !== undefined
+      ? { onOpen: (record: DataRecord) => hostRow.open(record, ready), opens: (record: DataRecord) => hostRow.target?.(record, ready) !== undefined }
+      : action && inPlace && actionErrors.length === 0 && rowActionVisible(action, viewer)
+        ? { onOpen: open }
+        : {};
 
   if (viewerError) return <ErrorSummary errors={[viewerError]} />;
 
@@ -197,7 +216,7 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
           {...(onGroupByChange ? { onGroupByChange } : {})}
           {...(formatting ? { formatting } : {})}
           {...(drafts !== undefined ? { drafts } : {})}
-          {...(action && actionErrors.length === 0 && rowActionVisible(action, viewer) ? { onOpen: open } : {})}
+          {...rows}
           {...(onChanged ? { onChanged } : {})}
         />
       </div>
@@ -209,7 +228,7 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
               {opened.heading}
             </h2>
           </div>
-          <TableRenderer entity={targetEntity} view={opened.view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
+          <TableRenderer {...(onOpen ? { onOpen } : {})} entity={targetEntity} view={opened.view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />
         </div>
       )}
     </div>
@@ -236,6 +255,8 @@ interface BoardBodyProps {
   readonly initialGroupBy?: string;
   readonly onGroupByChange?: (field: string) => void;
   readonly onOpen?: (record: DataRecord) => void;
+  /** Set when only some records can be opened (a `param` row action on a row with nothing to pass). */
+  readonly opens?: (record: DataRecord) => boolean;
   readonly formatting?: FieldFormatting;
   /** Opt-in drafts for the edit form (`editForm`) and for tables opened from here: unsaved input survives leaving it. */
   readonly drafts?: FormRendererProps["drafts"];
@@ -253,7 +274,7 @@ function moveErrors(error: unknown): DocumentError[] {
   return [{ path: "", code, message: failureMessage(error), hint: "The card is back in its column. Reload if the problem stays." }];
 }
 
-function BoardBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, formatting, drafts, onChanged }: BoardBodyProps): ReactNode {
+function BoardBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, opens, formatting, drafts, onChanged }: BoardBodyProps): ReactNode {
   const clock = (): Date => now ?? new Date();
 
   // The grouping choice: uncontrolled state by default, host-controlled when `groupBy` is set.
@@ -480,6 +501,13 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
 
   const grouped = groupByColumn(groupField, columnDefs, records);
   const hasOther = grouped.has(OTHER_COLUMN_DEF.id);
+  /** RFC 0013 item 2: the open control's fixed wording, and the records that get none. */
+  const openProps = (record: DataRecord, title: string): { openLabel?: string; openable?: false } => {
+    if (!onOpen) return {};
+    if (opens && !opens(record)) return { openable: false };
+    return view.rowAction?.label === undefined ? {} : { openLabel: `${view.rowAction.label} — ${title}` };
+  };
+
   const cardsOf = (columnId: string): BoardCard<ReactNode>[] =>
     (grouped.get(columnId) ?? []).map((record) => {
       const title = recordTitle(record);
@@ -487,6 +515,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
       const details = detailFields.filter((f) => record.values[f.id] !== undefined && record.values[f.id] !== null && record.values[f.id] !== "");
       return {
         id: record.id,
+        ...openProps(record, title),
         content: (
           <>
             <span data-yadad-board-title="" data-yadad-record={record.id} data-yadad-record-view={recordActions.viewKey}>{title}</span>
@@ -652,16 +681,4 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     </div>
     </>
   );
-}
-
-/** A field value as plain text, for accessible names: references by their loaded label. */
-function plainText(field: Field, value: unknown, references: ReferenceSupport): string {
-  if (value === undefined || value === null || value === "") return "";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (field.type === "reference" && typeof value === "string") return references.display(field, value).label;
-  if (field.type === "select" && typeof value === "string") {
-    const option = field.options.values.find((o) => optionValue(o) === value);
-    if (option !== undefined) return optionLabel(option); // RFC 0008 item 5
-  }
-  return String(value);
 }
