@@ -1,5 +1,17 @@
 # @yadad/runtime
 
+## 0.25.0
+
+### Minor Changes
+
+- 5b5cff5: `viewStates` adds one `params` axis to a view that declares params (all given, optional unset, required missing), and each state's `render.params` holds the values to pass to the renderer. `checkViewStates` passes values that match its seeded records and adds the `params-missing` and `params-ignored` checks. A host `render` function must pass `state.render.params` on.
+
+### Patch Changes
+
+- 331f64f: An empty tags list counts as empty in conditions and row action bindings, as the records protocol says. The doc comment on a record's `version` now says that a version may repeat when the content returns to exactly what it was.
+- Updated dependencies [331f64f]
+  - @yadad/core@0.22.1
+
 ## 0.24.0
 
 ### Minor Changes

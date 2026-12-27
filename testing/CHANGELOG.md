@@ -2,6 +2,19 @@
 
 > **Upgrade notes (0.12 and 0.13.1).** Hand-written `checkViewStates` drivers must pass `state.render.savedFilter` to `TableRenderer`'s `savedFilter` (and the other `state.render` keys the README lists), or the `saved-filter` check fails. Since runtime 0.14.1, states skipped silently before (labelled select values, entities with a `readOnly` value) are generated and checked, so expect new failures that are real. A `readOnly` field keeps its `field:<id>` axis only when a view condition references it. The calendar `done-missing` check respects `maxEntriesPerDay`. See "Upgrading hand-written drivers" in the README.
 
+## 0.18.0
+
+### Minor Changes
+
+- 5b5cff5: `viewStates` adds one `params` axis to a view that declares params (all given, optional unset, required missing), and each state's `render.params` holds the values to pass to the renderer. `checkViewStates` passes values that match its seeded records and adds the `params-missing` and `params-ignored` checks. A host `render` function must pass `state.render.params` on.
+
+### Patch Changes
+
+- Updated dependencies [331f64f]
+- Updated dependencies [5b5cff5]
+  - @yadad/runtime@0.25.0
+  - @yadad/core@0.22.1
+
 ## 0.17.0
 
 ### Minor Changes

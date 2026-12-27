@@ -1,5 +1,19 @@
 # @yadad/renderer
 
+## 0.25.0
+
+### Minor Changes
+
+- f1d0266: All five renderers take `params?: ParamValues` (RFC 0013 item 1). While a required param is missing the view says "<Label>: nothing chosen yet." (once on a dashboard) and reads nothing. When a value changes, tables go back to page 1 and a late answer for the old value is ignored. An open row edit whose record drops off the list is kept and comes back with it; a form keeps what was typed.
+
+### Patch Changes
+
+- fad3ad0: Fixed a table that reloaded without end when its view has a `filter` of its own and a saved filter (`savedFilter`) is lit.
+- Updated dependencies [331f64f]
+- Updated dependencies [5b5cff5]
+  - @yadad/runtime@0.25.0
+  - @yadad/core@0.22.1
+
 ## 0.24.2
 
 ### Patch Changes

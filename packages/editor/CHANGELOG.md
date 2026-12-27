@@ -1,5 +1,18 @@
 # @yadad/editor
 
+## 0.23.0
+
+### Minor Changes
+
+- 14f6420: Each view editor has a Params section, the condition builder and quick filter defaults offer the params that fit a field, a calendar picks the param it opens on, and editing never drops a param. New: `setViewParams` and `setCalendarAnchor`.
+
+### Patch Changes
+
+- Updated dependencies [331f64f]
+- Updated dependencies [5b5cff5]
+  - @yadad/runtime@0.25.0
+  - @yadad/core@0.22.1
+
 ## 0.22.4
 
 ### Patch Changes
