@@ -597,6 +597,8 @@ The suite needs answers the protocol document does not give. These are the propo
 
 ### 17. How far a stepper button moves
 
+**Implemented** (card 110n): `@yadad/core` 0.31.0, `@yadad/runtime` 0.33.1, `@yadad/renderer` 0.35.0, `@yadad/editor` 0.32.0 and `@yadad/testing` 0.25.1.
+
 **Source.** The workout log. Its number buttons move a weight by the exercise's own increment, or by 5 lb or 2.5 kg when it has none. Added on 2026-12-27, when the components' new steppers were read against it.
 
 **Problem.** The buttons move by the field's `step`. But `step` also says which values are valid. That field has a `step` of 0.5 because 102.5 is a real weight, so going from 100 to 105 takes ten presses. Raising `step` to 5 would refuse 102.5. And one fixed number cannot differ by exercise.
