@@ -1,8 +1,9 @@
-import type { Condition, DataAdapter, EntityDocument, FieldValue, Measure, Query, RecordValues, SeriesBucket, SeriesSortBy, SeriesSortDir } from "@yadad/core";
+import type { Condition, DataAdapter, EntityDocument, FieldValue, Measure, Query, RecordValues, ResolvedViewer, SeriesBucket, SeriesSortBy, SeriesSortDir } from "@yadad/core";
 import { conditionParams, isIsoDate, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX } from "@yadad/core";
 import { MATCHES_NOTHING, resolveRelativeDates } from "./condition.js";
 import type { DateContext } from "./condition.js";
 import { walkWithNext } from "./memory-adapter.js";
+import { numberUnit } from "./units.js";
 
 /** Records fetched per `find` call; the protocol's per-request cap. */
 export const AGGREGATE_PAGE_SIZE = 500;
@@ -21,6 +22,10 @@ export interface AggregateResult {
   readonly read: number;
   /** Records that matched the filter; equal to `read` when the result is partial and the server does not count. */
   readonly total: number;
+  /** The unit of the value (RFC 0013 item 8), when `entity` was given and the unit is known for certain. */
+  readonly unit?: string;
+  /** Set when the records read are in different units. There is then no `value`: it would mean nothing. */
+  readonly mixedUnits?: readonly string[];
 }
 
 const isNumber = (v: FieldValue | undefined): v is number => typeof v === "number" && Number.isFinite(v);
@@ -89,6 +94,53 @@ const productOf = ([a, b]: readonly [string, string]) => (values: RecordValues):
   return isNumber(x) && isNumber(y) ? x * y : undefined;
 };
 
+const RECORD_OPS: readonly Measure["op"][] = ["sum", "avg", "min", "max"];
+
+/** What units a measure's records were in. `undefined` in the set stands for a record whose unit is not known. */
+interface UnitTally {
+  add(values: RecordValues): void;
+  readonly seen: Set<string | undefined>;
+}
+
+/**
+ * The units a `sum`, `avg`, `min` or `max` depends on: its field, or both fields of a product. Only a record
+ * that feeds the figure counts, so one without a number settles nothing.
+ */
+function unitTallies(measure: Measure, entity: EntityDocument | undefined, viewer: ResolvedViewer | undefined): UnitTally[] {
+  if (entity === undefined || !RECORD_OPS.includes(measure.op) || !("field" in measure || "product" in measure)) return [];
+  const operands = "product" in measure ? measure.product : [measure.field];
+  return operands.flatMap((id) => {
+    const field = entity.fields.find((f) => f.id === id);
+    if (field?.type !== "number" || field.unitFrom?.field === undefined) return [];
+    const seen = new Set<string | undefined>();
+    return [{ seen, add: (values: RecordValues) => void (operands.every((o) => isNumber(values[o])) && seen.add(numberUnit(entity, field, values, viewer))) }];
+  });
+}
+
+const distinct = (units: Iterable<string | undefined>): string[] => [...new Set(units)].filter((u): u is string => u !== undefined).sort();
+
+/** The units a figure's records disagree on, or undefined when no two known ones differ. */
+function mixed(tallies: readonly UnitTally[]): string[] | undefined {
+  for (const { seen } of tallies) {
+    const known = distinct(seen);
+    if (known.length > 1) return known;
+  }
+  return undefined;
+}
+
+/**
+ * The unit of a figure that has a value. A product has none. A field's plain `unit` and a fact's hold for
+ * every record; a unit read from records holds only when all were read and all agree.
+ */
+function figureUnit(measure: Measure, entity: EntityDocument | undefined, viewer: ResolvedViewer | undefined, tallies: readonly UnitTally[], partial: boolean): string | undefined {
+  if (entity === undefined || !RECORD_OPS.includes(measure.op) || !("field" in measure)) return undefined;
+  const field = entity.fields.find((f) => f.id === measure.field);
+  if (field?.type !== "number") return undefined;
+  if (field.unitFrom?.field === undefined) return numberUnit(entity, field, undefined, viewer);
+  const seen = tallies[0]!.seen;
+  return !partial && seen.size === 1 ? [...seen][0] : undefined;
+}
+
 /** The one definition of measure semantics: skips empty values, 0 for count/sum/countDistinct over nothing, undefined for min/max/avg. Pure. */
 export function computeMeasure(records: readonly RecordValues[], measure: Measure): MeasureValue {
   const acc = accumulator(measure);
@@ -150,6 +202,8 @@ export interface AggregateOptions {
   readonly entity?: EntityDocument;
   /** The viewer's zone for `{ startOf }` (default the environment's). */
   readonly timeZone?: string;
+  /** The viewer, for a unit that comes from a fact. */
+  readonly viewer?: ResolvedViewer;
 }
 
 /**
@@ -176,9 +230,19 @@ export async function aggregate(adapter: DataAdapter, entityId: string, measure:
   const maxRecords = options.maxRecords ?? AGGREGATE_MAX_RECORDS;
   const pageSize = options.pageSize ?? AGGREGATE_PAGE_SIZE;
   const acc = accumulator(measure);
-  const { read, total } = await readRecords(adapter, entityId, base, { maxRecords, pageSize }, acc.add);
+  const tallies = unitTallies(measure, options.entity, options.viewer);
+  const { read, total } = await readRecords(adapter, entityId, base, { maxRecords, pageSize }, (values) => {
+    acc.add(values);
+    for (const tally of tallies) tally.add(values);
+  });
   // More records than were read, but nobody knows how many: `total` then repeats `read`.
-  return { value: acc.result(), partial: total === undefined || total > read, read, total: total ?? read };
+  const partial = total === undefined || total > read;
+  const counts = { partial, read, total: total ?? read };
+  const mixedUnits = mixed(tallies);
+  if (mixedUnits) return { value: undefined, ...counts, mixedUnits };
+  const value = acc.result();
+  const unit = value === undefined ? undefined : figureUnit(measure, options.entity, options.viewer, tallies, partial);
+  return { value, ...counts, ...(unit === undefined ? {} : { unit }) };
 }
 
 /** How a series groups records: one field, its type read from the entity, dates optionally bucketed. */
@@ -194,8 +258,12 @@ export interface SeriesSpec {
 export interface SeriesGroup {
   /** The group's exact field value, or the bucket's date/period (RFC 0001 slice 2, decision 3). */
   readonly key: string;
-  /** undefined for a gap bucket of min, max or avg; a number otherwise (gap count/sum/countDistinct are 0). */
+  /** undefined for a gap bucket of min, max or avg and for a group of mixed units; a number otherwise (gap count/sum/countDistinct are 0). */
   readonly value: number | undefined;
+  /** This group's unit (RFC 0013 item 8), when it is known for certain. */
+  readonly unit?: string;
+  /** Set when this group's records are in different units; it then has no value. */
+  readonly mixedUnits?: readonly string[];
 }
 
 export interface SeriesResult {
@@ -204,6 +272,10 @@ export interface SeriesResult {
   readonly skipped: number;
   /** Set when the table holds more records than were read; the groups then cover only `read` of `total`. */
   readonly partial?: { readonly read: number; readonly total: number };
+  /** The one unit of every group, when it is known for certain. */
+  readonly unit?: string;
+  /** Set when the records read are in different units: the groups can not be compared. */
+  readonly mixedUnits?: readonly string[];
 }
 
 export type AggregateSeriesOptions = AggregateOptions;
@@ -282,6 +354,8 @@ export async function aggregateSeries(adapter: DataAdapter, entityId: string, sp
   const maxRecords = options.maxRecords ?? AGGREGATE_MAX_RECORDS;
   const pageSize = options.pageSize ?? AGGREGATE_PAGE_SIZE;
   const accumulators = new Map<string, Accumulator>();
+  const groupTallies = new Map<string, readonly UnitTally[]>();
+  const allTallies = unitTallies(spec.measure, options.entity, options.viewer);
   const accFor = (key: string): Accumulator => {
     let acc = accumulators.get(key);
     if (!acc) {
@@ -296,16 +370,25 @@ export async function aggregateSeries(adapter: DataAdapter, entityId: string, sp
     const raw = groupKey(values, spec.groupBy.field);
     // A malformed date buckets into nothing.
     const key = raw !== undefined && spec.groupBy.type === "date" ? bucketKey(raw, spec.groupBy.bucket ?? "day") : raw;
-    if (key === undefined) skipped += 1;
-    else accFor(key).add(values);
+    if (key === undefined) {
+      skipped += 1;
+      return;
+    }
+    accFor(key).add(values);
+    let tallies = groupTallies.get(key);
+    if (!tallies) groupTallies.set(key, (tallies = unitTallies(spec.measure, options.entity, options.viewer)));
+    for (const tally of [...tallies, ...allTallies]) tally.add(values);
   };
   const counted = await readRecords(adapter, entityId, base, { maxRecords, pageSize }, addRecord);
   const read = counted.read;
   const total = counted.total ?? read + 1; // unknown: at least one more exists past the ceiling
   const partial = total > read ? { read, total } : undefined;
 
-  const by = spec.sort?.by ?? "group";
-  const dir = spec.sort?.dir ?? "asc";
+  const mixedUnits = mixed(allTallies);
+  // Numbers in different units can not be ranked, so groups are then in their own order.
+  const unranked = mixedUnits !== undefined && spec.sort?.by === "value";
+  const by = unranked ? "group" : (spec.sort?.by ?? "group");
+  const dir = unranked ? "asc" : (spec.sort?.dir ?? "asc");
   const groups: SeriesGroup[] = [...accumulators.entries()].map(([key, acc]) => ({ key, value: acc.result() as number | undefined }));
 
   const bucket = spec.groupBy.bucket ?? "day";
@@ -342,5 +425,15 @@ export async function aggregateSeries(adapter: DataAdapter, entityId: string, sp
   // every other cap keeps the first N of the sort the reader asked for.
   const newestLast = spec.groupBy.type === "date" && by === "group" && dir === "asc";
   const kept = newestLast ? groups.slice(-limit) : groups.slice(0, limit);
-  return { groups: kept, skipped, ...(partial ? { partial } : {}) };
+  const unit = figureUnit(spec.measure, options.entity, options.viewer, allTallies, partial !== undefined);
+  const labelled = kept.map((group): SeriesGroup => {
+    const tallies = groupTallies.get(group.key);
+    // A gap has no records: it takes the unit every other group agrees on.
+    if (!tallies) return unit === undefined || group.value === undefined ? group : { ...group, unit };
+    const two = mixed(tallies);
+    if (two) return { key: group.key, value: undefined, mixedUnits: two };
+    const own = group.value === undefined ? undefined : figureUnit(spec.measure, options.entity, options.viewer, tallies, partial !== undefined);
+    return own === undefined ? group : { ...group, unit: own };
+  });
+  return { groups: labelled, skipped, ...(partial ? { partial } : {}), ...(unit === undefined ? {} : { unit }), ...(mixedUnits ? { mixedUnits } : {}) };
 }

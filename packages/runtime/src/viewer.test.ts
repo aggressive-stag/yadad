@@ -36,9 +36,9 @@ describe("resolveViewer", () => {
   test("no input gives every declared fact its default, in declaration order", () => {
     const { viewer, issues } = resolveViewer(viewerDoc);
     expect(viewer.facts).toEqual([
-      { fact: "role", value: "viewer" },
-      { fact: "beta", value: false },
-      { fact: "region", value: "eu" },
+      { fact: "role", value: "viewer", defaulted: true },
+      { fact: "beta", value: false, defaulted: true },
+      { fact: "region", value: "eu", defaulted: true },
     ]);
     expect(issues).toEqual([]);
   });

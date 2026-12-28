@@ -8,6 +8,8 @@ import { validateRecord } from "./record.js";
 export interface FormState {
   readonly values: RecordValues;
   readonly errors: readonly DocumentError[];
+  /** The unit each typed number was typed in, where one was shown (RFC 0013 item 8). */
+  readonly units?: Readonly<Record<string, string>>;
 }
 
 export const emptyFormState: FormState = { values: {}, errors: [] };
@@ -19,6 +21,7 @@ export function setFieldValue(state: FormState, fieldId: string, value: FieldVal
   return {
     values: value === undefined ? rest : { ...rest, [fieldId]: value },
     errors: state.errors.filter((e) => e.path !== path),
+    ...(state.units === undefined ? {} : { units: state.units }),
   };
 }
 

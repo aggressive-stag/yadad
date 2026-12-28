@@ -16,6 +16,8 @@ export interface Draft {
   readonly savedAt: number;
   /** The version of the record being edited, if the form edits one. */
   readonly recordVersion?: string;
+  /** The unit each number was typed in (RFC 0013 item 8), where one was shown. */
+  readonly units?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -177,19 +179,22 @@ function isFieldValue(value: unknown): value is FieldValue {
 /** Accepts only the stored shape; anything else reads as "no draft". */
 function parseDraft(json: unknown): Draft | null {
   if (typeof json !== "object" || json === null) return null;
-  const { values, entityRevision, savedAt, recordVersion } = json as Record<string, unknown>;
+  const { values, entityRevision, savedAt, recordVersion, units } = json as Record<string, unknown>;
   if (typeof values !== "object" || values === null || Array.isArray(values)) return null;
   if (typeof entityRevision !== "number" || typeof savedAt !== "number") return null;
   if (recordVersion !== undefined && typeof recordVersion !== "string") return null;
   const entries = Object.entries(values);
   if (!entries.every(([, v]) => isFieldValue(v))) return null;
-  return { values: Object.fromEntries(entries), entityRevision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}) };
+  const typedIn = typeof units === "object" && units !== null && !Array.isArray(units) ? Object.entries(units).filter((e): e is [string, string] => typeof e[1] === "string") : [];
+  return { values: Object.fromEntries(entries), entityRevision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}), ...(typedIn.length > 0 ? { units: Object.fromEntries(typedIn) } : {}) };
 }
 
 /** A draft ready to put back into a form, with what changed since it was taken. */
 export interface RestoredDraft {
   readonly values: RecordValues;
   readonly savedAt: number;
+  /** The unit each restored number was typed in (RFC 0013 item 8), where one was shown. */
+  readonly units?: Readonly<Record<string, string>>;
   /** The entity changed revision since the draft was taken. */
   readonly revisionChanged: boolean;
   /** Field ids in the draft that the entity no longer has; their values were dropped. */
@@ -223,6 +228,7 @@ export function restoreDraft(entity: EntityDocument, draft: Draft, recordVersion
   );
   return {
     values: Object.fromEntries(kept),
+    ...(draft.units === undefined ? {} : { units: Object.fromEntries(Object.entries(draft.units).filter(([id]) => keptIds.has(id))) }),
     invalidFields,
     savedAt: draft.savedAt,
     revisionChanged: draft.entityRevision !== entity.revision,

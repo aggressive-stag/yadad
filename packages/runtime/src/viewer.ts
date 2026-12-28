@@ -10,6 +10,7 @@ import type {
   DocumentError,
   GridItem,
   ResolvedViewer,
+  ResolvedViewerFact,
   RowAction,
   TableColumn,
   TableView,
@@ -100,7 +101,14 @@ export function resolveViewer(
     chosen.set(fact.id, value);
   });
 
-  return { viewer: { facts: declared.map((f) => ({ fact: f.id, value: chosen.get(f.id) ?? f.default })) }, issues };
+  const resolved = declared.map((f): ResolvedViewerFact => {
+    const given = chosen.get(f.id);
+    const value = given ?? f.default;
+    const option = f.type === "select" ? f.options.values.find((o) => optionValue(o) === value) : undefined;
+    const label = typeof option === "object" ? option.label : undefined;
+    return { fact: f.id, value, ...(label === undefined ? {} : { label }), ...(given === undefined ? { defaulted: true } : {}) };
+  });
+  return { viewer: { facts: resolved }, issues };
 }
 
 /** The columns this viewer may see, in order. */

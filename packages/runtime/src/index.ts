@@ -28,5 +28,6 @@ export * from "./parse-params.js";
 export { periodStart } from "./periods.js";
 export { dayIn, nextDayStart } from "./periods.js";
 export * from "./starting.js";
+export { fieldWithUnit, numberUnit, UNIT_TEXT_MAX_LENGTH, unitText, viewerUnitKey } from "./units.js";
 export { formatMeasureValue, formatNumberValue, numberInputText, parseNumberText } from "./number-format.js";
 export type { NumberTextResult } from "./number-format.js";

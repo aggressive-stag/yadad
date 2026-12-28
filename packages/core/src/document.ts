@@ -960,6 +960,8 @@ export interface ResolvedViewerFact extends ViewerFactValue {
    * unit is not read from it (RFC 0013 item 8).
    */
   readonly defaulted?: true;
+  /** The chosen option's label, when it has one: the text of a unit read from this fact. */
+  readonly label?: string;
 }
 
 /** A complete, valid viewer: every declared fact exactly once, in declaration order. */
