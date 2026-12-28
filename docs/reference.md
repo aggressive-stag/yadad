@@ -80,11 +80,13 @@ Actions: an entity has at most 12 `actions`. Each is `{ id, label }` with an opt
 A `format` says how a number is shown and typed. It has exactly one key. The stored value and the wire do not change: it is the same number, checked by the same `min`, `max` and `step`.
 
 ```json
-{ "id": "duration_s", "type": "number", "label": "Time", "min": 0, "step": 1, "format": { "duration": "seconds" } }
-```
-
-```json
-{ "id": "weight", "type": "number", "label": "Weight", "step": 0.5, "format": { "decimals": 1 } }
+{
+  "kind": "entity", "specVersion": 10, "id": "set_entry", "revision": 1,
+  "fields": [
+    { "id": "duration_s", "type": "number", "label": "Time", "min": 0, "step": 1, "format": { "duration": "seconds" } },
+    { "id": "weight", "type": "number", "label": "Weight", "step": 0.5, "format": { "decimals": 1 } }
+  ]
+}
 ```
 
 **`decimals`** (0 to 6) is the fewest digits after the decimal mark: with 1, `150` is written `150.0`. A stored value with more digits (`1.005`) is shown in full. A stored value is never rounded, so what you read is what is stored.
