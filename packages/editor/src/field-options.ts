@@ -1,8 +1,11 @@
 import { isIsoDate, isIsoDatetime, optionColor, optionLabel, optionValue } from "@yadad/core";
-import type { Field, FieldType, FieldValue, NumberFieldFormat, RecordValues, StaticOptionValue } from "@yadad/core";
+import type { Field, FieldType, FieldValue, NumberFieldFormat, RecordValues, StaticOptionValue, UnitFrom } from "@yadad/core";
 
 /** The panel's words for `format` (RFC 0013 item 7). */
 export const NUMBER_FORMAT_LABELS = { plain: "Plain number", decimals: "A number of decimals", duration: "Time (minutes and seconds)" } as const;
+
+/** The panel's words for where a unit comes from (RFC 0013 item 8). */
+export const UNIT_SOURCE_LABELS = { text: "The text above", field: "A field of the record", fact: "A viewer fact" } as const;
 
 /**
  * The property panel for each field type, described as fields: the editor
@@ -21,6 +24,9 @@ export const FIELD_PROPERTIES: { readonly [K in FieldType]: readonly Field[] } =
     { id: "max", type: "number", label: "Maximum" },
     { id: "step", type: "number", label: "Step (e.g. 2.5)", min: 0 },
     { id: "unit", type: "text", label: "Unit (e.g. kg)" },
+    { id: "unitSource", type: "select", label: "Unit comes from", options: { source: "static", values: Object.values(UNIT_SOURCE_LABELS) } },
+    { id: "unitField", type: "text", label: "Field that holds the unit" },
+    { id: "unitFact", type: "text", label: "Viewer fact that names the unit" },
     { id: "format", type: "select", label: "Written as", options: { source: "static", values: Object.values(NUMBER_FORMAT_LABELS) } },
     { id: "decimals", type: "number", label: "Decimals shown at least (0 to 6)", min: 0, max: 6, step: 1 },
   ],
@@ -103,6 +109,13 @@ function formatFromProperties(v: RecordValues): NumberFieldFormat | undefined {
   return undefined;
 }
 
+/** A chosen source with nothing named is kept, so the validator says what is missing. */
+function unitFromProperties(v: RecordValues): UnitFrom | undefined {
+  if (v["unitSource"] === UNIT_SOURCE_LABELS.field) return { field: str(v["unitField"]) ?? "" };
+  if (v["unitSource"] === UNIT_SOURCE_LABELS.fact) return { fact: str(v["unitFact"]) ?? "" };
+  return undefined;
+}
+
 /** Builds a field definition from property panel values; validation of the result happens in the edit session. */
 export function fieldFromProperties(type: FieldType, v: RecordValues, options?: readonly (string | StaticOptionValue)[]): Field {
   const base = { id: str(v["id"]) ?? "", label: str(v["label"]) ?? "", ...(v["required"] === true ? { required: true } : {}), ...(v["readOnly"] === true ? { readOnly: true as const } : {}) };
@@ -113,7 +126,7 @@ export function fieldFromProperties(type: FieldType, v: RecordValues, options?: 
     case "boolean":
       return { ...base, type };
     case "number":
-      return { ...base, type, ...opt("min", num(v["min"])), ...opt("max", num(v["max"])), ...opt("step", num(v["step"])), ...opt("unit", str(v["unit"])), ...opt("format", formatFromProperties(v)) };
+      return { ...base, type, ...opt("min", num(v["min"])), ...opt("max", num(v["max"])), ...opt("step", num(v["step"])), ...opt("unit", str(v["unit"])), ...opt("unitFrom", unitFromProperties(v)), ...opt("format", formatFromProperties(v)) };
     case "date":
       return { ...base, type, ...opt("min", date(v["min"])), ...opt("max", date(v["max"])) };
     case "datetime":
@@ -168,7 +181,7 @@ export function propertiesFromField(field: Field): RecordValues {
   const base: Record<string, FieldValue> = { id: field.id, label: field.label, required: field.required === true, readOnly: field.readOnly === true };
   switch (field.type) {
     case "number":
-      return { ...base, min: field.min ?? null, max: field.max ?? null, step: field.step ?? null, unit: field.unit ?? null, format: NUMBER_FORMAT_LABELS[field.format?.duration !== undefined ? "duration" : field.format !== undefined ? "decimals" : "plain"], decimals: field.format?.decimals ?? null };
+      return { ...base, min: field.min ?? null, max: field.max ?? null, step: field.step ?? null, unit: field.unit ?? null, unitSource: UNIT_SOURCE_LABELS[field.unitFrom?.field !== undefined ? "field" : field.unitFrom !== undefined ? "fact" : "text"], unitField: field.unitFrom?.field ?? null, unitFact: field.unitFrom?.fact ?? null, format: NUMBER_FORMAT_LABELS[field.format?.duration !== undefined ? "duration" : field.format !== undefined ? "decimals" : "plain"], decimals: field.format?.decimals ?? null };
     case "date":
       return { ...base, min: field.min ?? null, max: field.max ?? null };
     case "datetime":

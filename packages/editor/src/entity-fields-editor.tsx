@@ -292,8 +292,17 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
     );
   };
 
+  /** A number's properties, with the unit's source picked from what there is when that is known. */
+  const numberProperties = (fields: readonly Field[], properties: readonly Field[]): readonly Field[] => {
+    const sources = fields.filter((f) => f.type === "text" || f.type === "select").map((f) => f.id);
+    const facts = (viewer?.facts ?? []).filter((f) => f.type === "select").map((f) => f.id);
+    const picker = (id: string, values: readonly string[], p: Field): Field => (p.id === id && values.length > 0 ? { id, type: "select", label: p.label, options: { source: "static", values } } : p);
+    return properties.map((p) => picker("unitFact", facts, picker("unitField", sources, p)));
+  };
+
   /** The panel's type-specific properties; a reference's target and display become pickers when the entities are known. */
   const propertiesFor = (type: FieldType): readonly Field[] => {
+    if (type === "number") return numberProperties(current.fields, FIELD_PROPERTIES.number);
     if (type !== "reference" || !entities || !panel) return FIELD_PROPERTIES[type];
     const targets = [current, ...entities.filter((e) => e.id !== current.id)];
     const chosen = panel.values["entity"];
@@ -432,7 +441,7 @@ function EntityFieldsEditorBody({ entity, views, registry, entities, viewer, onS
             })
           )}
           {COMMON_PROPERTIES.filter((p) => !(inputPanel.editing !== undefined && p.id === "id")).map(inputProperty)}
-          {FIELD_PROPERTIES[inputPanel.type].map(inputProperty)}
+          {(inputPanel.type === "number" ? numberProperties(current.fields, FIELD_PROPERTIES.number) : FIELD_PROPERTIES[inputPanel.type]).map(inputProperty)}
           <ActionDefaultControls field={inputDraft({ ...inputPanel, fallback: { kind: "none" } })} draft={inputPanel.fallback} registry={registry} base={`${base}-input`} onChange={(fallback) => setInputPanel((p) => (p ? { ...p, fallback } : p))} />
           <Button label={inputPanel.editing ? "Apply changes" : "Add field"} type="button" variant="primary" disabled={false} onPress={applyInputPanel} />
           <Button label="Close" type="button" variant="secondary" disabled={false} onPress={() => setInputPanel(undefined)} />
