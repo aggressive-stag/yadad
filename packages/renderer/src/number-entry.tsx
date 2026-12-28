@@ -68,8 +68,9 @@ export function NumberEntry({ registry, field, value, common, onChange, locale, 
       onBlur={(event) => {
         // Moving to a stepper button of the same control is not leaving it.
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-        setLeft(true);
         setTyped(undefined);
+        // Not on the way to a button: a message appearing now would move it from under the press. Save says it.
+        if (!(event.relatedTarget instanceof HTMLButtonElement)) setLeft(true);
       }}
     >
       <Input

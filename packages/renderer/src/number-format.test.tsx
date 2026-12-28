@@ -120,6 +120,16 @@ describe("a form", () => {
     expect(screen.queryByText(TIME_ERROR)).toBeNull();
   });
 
+  test("says nothing while focus moves to a button, which a new message would move", async () => {
+    const { dataSources } = await seeded();
+    render(<FormRenderer entity={entity} view={form} registry={mockRegistry} dataSources={dataSources} />);
+    type("Time", "90");
+    fireEvent.blur(input("Time"), { relatedTarget: screen.getByRole("button", { name: "Save" }) });
+    expect(screen.queryByText(TIME_ERROR)).toBeNull();
+    save();
+    await waitFor(() => expect(screen.getByText(TIME_ERROR)).toBeTruthy());
+  });
+
   test("says so on Save when the box still holds half-typed text", async () => {
     const { dataSources, create } = await seeded();
     render(<FormRenderer entity={entity} view={form} registry={mockRegistry} dataSources={dataSources} />);
