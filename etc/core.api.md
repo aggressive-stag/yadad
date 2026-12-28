@@ -944,6 +944,7 @@ export interface FormInitial {
 export interface FormItem {
     readonly clearWhenHidden?: boolean;
     readonly field: string;
+    readonly increment?: number | ParamRef;
     readonly label?: string;
     readonly requiredWhen?: Condition;
     readonly visibleWhen?: Condition;
@@ -1173,6 +1174,7 @@ export type NumberFieldFormat = {
 
 // @public
 export interface NumberInputExtras {
+    readonly increment?: number;
     // (undocumented)
     readonly onText?: (text: string) => void;
     // (undocumented)
@@ -1765,6 +1767,9 @@ export interface StatWidget {
     // (undocumented)
     readonly widget: "stat";
 }
+
+// @public
+export function stepIncrement(value: number, step: number | undefined): number | undefined;
 
 // @public
 export interface SubRecordSection {

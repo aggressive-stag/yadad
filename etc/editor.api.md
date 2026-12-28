@@ -19,6 +19,7 @@ import type { EntityDocument } from '@yadad/core';
 import type { Field } from '@yadad/core';
 import type { FieldType } from '@yadad/core';
 import type { FieldValue } from '@yadad/core';
+import type { FormItem } from '@yadad/core';
 import type { FormStartFrom } from '@yadad/core';
 import type { FormView } from '@yadad/core';
 import type { GridItem } from '@yadad/core';
@@ -695,6 +696,9 @@ export function setEditVisibleWhen(view: TableView | CalendarView | BoardView, c
 
 // @public
 export function setFormItemCondition(view: FormView, fieldId: string, key: "visibleWhen" | "requiredWhen", condition: Condition | undefined): Result;
+
+// @public
+export function setFormItemIncrement(view: FormView, entity: EntityDocument, fieldId: string, increment: FormItem["increment"]): Result;
 
 // @public
 export function setFormItemLabel(view: FormView, fieldId: string, label: string | undefined): Result;
