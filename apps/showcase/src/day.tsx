@@ -1,4 +1,5 @@
-// RFC 0013 items 1 and 3: a page where the host chooses a day and an exercise, and the dashboard follows.
+// RFC 0013 items 1, 3 and 4: a page where the host chooses a day and an exercise, and the dashboard follows,
+// with the chosen exercise's own details in a form below.
 
 import type { DashboardView, DataAdapter, EntityDocument, FormView, Registry, TableView } from "@yadad/core";
 import { DashboardRenderer } from "@yadad/renderer";
@@ -101,14 +102,52 @@ const dayHome: DashboardView = {
   ],
 };
 
-export const dayDocuments = [lift, lifts, lastLift, logLift, dayHome] as const;
+const exercise: EntityDocument = {
+  kind: "entity",
+  specVersion: 10,
+  id: "exercise",
+  revision: 1,
+  fields: [
+    { id: "name", type: "text", label: "Name", required: true },
+    { id: "cue", type: "text", label: "Cue" },
+    { id: "rest", type: "number", label: "Usual rest", min: 0, step: 1, format: { duration: "seconds" } },
+  ],
+};
 
-const set: DocumentSet = { entities: new Map([[lift.id, lift]]), views: new Map([lifts, lastLift, logLift, dayHome].map((v) => [v.id, v])) };
+const detailParams = [{ id: "details", label: "Exercise", type: "reference" as const, entity: "exercise" }];
+
+// RFC 0013 item 4: a form for the one record a param names, with no table around it.
+const details: FormView = {
+  kind: "form",
+  specVersion: 10,
+  id: "exercise_details",
+  entity: "exercise",
+  revision: 1,
+  dataSource: "day",
+  params: detailParams,
+  record: { param: "details" },
+  sections: [{ id: "details", title: "Exercise details", items: [{ field: "name" }, { field: "cue" }, { field: "rest" }] }],
+};
+
+const detailsHome: DashboardView = {
+  kind: "dashboard",
+  specVersion: 10,
+  id: "details_home",
+  revision: 1,
+  params: detailParams,
+  tabs: [{ id: "main", title: "Details", items: [{ id: "details", x: 0, y: 0, w: 6, h: 6, widget: "view", view: "exercise_details" }] }],
+};
+
+export const dayDocuments = [lift, lifts, lastLift, logLift, dayHome, exercise, details, detailsHome] as const;
+
+const set: DocumentSet = { entities: new Map([[lift.id, lift], [exercise.id, exercise]]), views: new Map([lifts, lastLift, logLift, dayHome, details, detailsHome].map((v) => [v.id, v])) };
 
 function seeded(): DataAdapter {
   const db = createMemoryAdapter({ actions: { "lift.move": (_record, input) => ({ values: { day: input["day"] ?? null } }) } });
   const rows = DAYS.flatMap((day, d) => EXERCISES.flatMap((exercise, e) => (d === 1 && exercise === "Row" ? [] : [0, 1].map((n) => ({ day, exercise, weight: 40 + 20 * e + 5 * n + 10 * d, reps: 5 + n, rest: 90 + 30 * n + 60 * e })))));
-  // The memory adapter writes before its promise resolves, so the seed is there for the first read.
+  // The memory adapter writes before its promise resolves, so the seed is there for the first read. It numbers
+  // records in the order they are made, so the exercises are "1" to "3".
+  EXERCISES.forEach((name, i) => void db.create("exercise", { name, cue: "Brace", rest: 90 + 60 * i }, { entityRevision: 1 }));
   for (const values of rows) void db.create("lift", values, { entityRevision: 1 });
   return db;
 }
@@ -118,6 +157,7 @@ export function DayPage({ registry }: { readonly registry: Registry<ReactNode> }
   const [drafts] = useState(() => ({ store: createDraftStore(window.localStorage, { scope: "showcase-day" }) }));
   const [day, setDay] = useState("");
   const [exercise, setExercise] = useState("");
+  const [detailsOf, setDetailsOf] = useState("");
   return (
     <>
       <div data-showcase-toolbar="">
@@ -141,6 +181,21 @@ export function DayPage({ registry }: { readonly registry: Registry<ReactNode> }
         </label>
       </div>
       <DashboardRenderer dashboard={dayHome} drafts={drafts} documents={set} registry={registry} dataSources={dataSources} params={{ day: day || undefined, exercise: exercise || undefined }} />
+      <div data-showcase-toolbar="">
+        <label>
+          Show details of{" "}
+          <select value={detailsOf} onChange={(e) => setDetailsOf(e.target.value)}>
+            <option value="">None</option>
+            {EXERCISES.map((x, i) => (
+              <option key={x} value={String(i + 1)}>
+                {x}
+              </option>
+            ))}
+            <option value="removed">A removed exercise</option>
+          </select>
+        </label>
+      </div>
+      <DashboardRenderer dashboard={detailsHome} drafts={drafts} documents={set} registry={registry} dataSources={dataSources} params={{ details: detailsOf || undefined }} />
     </>
   );
 }
