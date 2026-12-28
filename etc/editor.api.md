@@ -424,6 +424,13 @@ export type NewWidget = {
 };
 
 // @public
+export const NUMBER_FORMAT_LABELS: {
+    readonly plain: "Plain number";
+    readonly decimals: "A number of decimals";
+    readonly duration: "Time (minutes and seconds)";
+};
+
+// @public
 export function offerRecordAction(view: ActionOfferingView, entity: EntityDocument, actionId: string): Result;
 
 // @public

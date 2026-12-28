@@ -22,6 +22,7 @@ import type { FieldValue } from '@yadad/core';
 import type { FormView } from '@yadad/core';
 import type { GridItem } from '@yadad/core';
 import type { Measure } from '@yadad/core';
+import type { NumberFieldFormat } from '@yadad/core';
 import type { Page } from '@yadad/core';
 import type { ParamDeclaration } from '@yadad/core';
 import type { ParamValue } from '@yadad/core';
@@ -496,6 +497,12 @@ export function findViewerDocument(documents: Iterable<Document_2>): ViewerDocum
 export function formatDateTime(value: string, options?: DateTimeOptions): string;
 
 // @public
+export function formatMeasureValue(value: number, format: NumberFieldFormat, op: Measure["op"] | undefined, locale?: string): string;
+
+// @public
+export function formatNumberValue(value: number, format: NumberFieldFormat, locale?: string): string;
+
+// @public
 export function formatParams(values: ParamValues): Record<string, string>;
 
 // @public
@@ -693,6 +700,19 @@ export function nextDayStart(now: Date, timeZone?: string): Date;
 export const NO_PARAMS: ReadyParams;
 
 // @public
+export function numberInputText(value: number, format: NumberFieldFormat, locale?: string): string;
+
+// @public
+export type NumberTextResult = {
+    readonly ok: true;
+    readonly value: number | undefined;
+} | {
+    readonly ok: false;
+    readonly message: string;
+    readonly partial: boolean;
+};
+
+// @public
 export type ParamRefusal = "repeated" | "too-long" | "invalid";
 
 // @public
@@ -712,6 +732,9 @@ export interface ParsedParams {
     readonly refused: readonly RefusedParam[];
     readonly values: ParamValues;
 }
+
+// @public
+export function parseNumberText(input: string, format: NumberFieldFormat, locale?: string): NumberTextResult;
 
 // @public
 export function parseParams(view: ParamsHolder, text: ParamText): ParsedParams;

@@ -141,7 +141,7 @@ States that cannot exist are left out: a locked record when there are no records
 ## Starting values
 
 A form's `initial` (RFC 0013 item 3): `startingValues(entity, view, params, { now, timeZone, viewer })` gives what a new record starts with, `startingDraftId(view, starting)` the draft id that keeps input typed under one hidden param value apart from another, `setTypedValue` and `sameFieldValue` tell typed input from a value put back, and `withoutUnchanged` takes such values out of a stored draft.
-\nA number field's `format` (RFC 0013 item 7): `formatNumberValue(value, format, locale)` is what a cell shows, `numberInputText` what a text box holds, `parseNumberText(text, format, locale)` reads it back or says why it cannot, and `formatMeasureValue` writes a figure. See [how a number is written](../../docs/reference.md#how-a-number-is-written).
+A number field's `format` (RFC 0013 item 7): `formatNumberValue(value, format, locale)` is what a cell shows, `numberInputText` what a text box holds, `parseNumberText(text, format, locale)` reads it back or says why it cannot, and `formatMeasureValue` writes a figure. See [how a number is written](../../docs/reference.md#how-a-number-is-written).
 
 ## Drafts
 

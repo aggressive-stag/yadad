@@ -837,7 +837,7 @@ export interface FieldDisplayExtras {
     // (undocumented)
     readonly datetime: DatetimeDisplayExtras;
     // (undocumented)
-    readonly number: Record<never, never>;
+    readonly number: NumberDisplayExtras;
     // (undocumented)
     readonly reference: ReferenceDisplayExtras;
     // (undocumented)
@@ -877,7 +877,7 @@ export interface FieldInputExtras {
     // (undocumented)
     readonly datetime: DatetimeInputExtras;
     // (undocumented)
-    readonly number: Record<never, never>;
+    readonly number: NumberInputExtras;
     // (undocumented)
     readonly reference: ReferenceInputExtras;
     // (undocumented)
@@ -1142,8 +1142,15 @@ export class NetworkError extends AdapterError {
     });
 }
 
+// @public
+export interface NumberDisplayExtras {
+    // (undocumented)
+    readonly text?: string;
+}
+
 // @public (undocumented)
 export interface NumberField extends FieldBase {
+    readonly format?: NumberFieldFormat;
     // (undocumented)
     readonly max?: number;
     // (undocumented)
@@ -1152,6 +1159,23 @@ export interface NumberField extends FieldBase {
     // (undocumented)
     readonly type: "number";
     readonly unit?: string;
+}
+
+// @public
+export type NumberFieldFormat = {
+    readonly decimals: number;
+    readonly duration?: never;
+} | {
+    readonly duration: "seconds";
+    readonly decimals?: never;
+};
+
+// @public
+export interface NumberInputExtras {
+    // (undocumented)
+    readonly onText?: (text: string) => void;
+    // (undocumented)
+    readonly text?: string;
 }
 
 // @public (undocumented)
@@ -1686,6 +1710,7 @@ export interface SeriesWidgetProps {
     // (undocumented)
     readonly display: SeriesDisplay;
     readonly error?: string;
+    readonly formatValue?: (value: number) => string;
     readonly groups: readonly SeriesGroupProps[];
     readonly label: string;
     readonly loading: boolean;
