@@ -345,6 +345,8 @@ const [list, setList] = useState<string>();
 
 When `list` changes the table goes back to page 1. A row edit that was still open is kept and comes back when its record is listed again, so switching lists never loses typed text.
 
+A kept draft also never replaces a value the person has not seen. When a draft comes back — after a reload, or when its record is listed again — a field someone else changed shows both values, and nothing is saved until "Load the latest version" is pressed; a change to another field is taken over quietly. Drafts live in the renderers' opt-in `drafts` store. See the [form reference](reference.md#form).
+
 A task added on that page should belong to that list. The add form says so with `initial`, what a new record starts with:
 
 ```json

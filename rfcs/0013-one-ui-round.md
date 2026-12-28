@@ -312,6 +312,8 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 - *`can`.* A withheld field is shown as not editable and never sent, and `can.update: false` offers no Save. This holds for every form that edits a record, `editForm` included, which did not read `can` before.
 - *State grid.* Besides "record not found", a form with `record` has the loading, failed and conflict source states, and the record-locked permission state.
 
+**Follow-up, implemented (card 110u).** A *restored* draft keeps the same guarantee as an open form. Beside each typed field of an existing record a draft keeps what the field held when it was typed over (`Draft.was`), and on restore a field someone else changed shows both values, with nothing saved until "Load the latest version" is pressed. A change to another field is taken over quietly, and someone else setting exactly what was typed is no conflict. A draft written before this release holds no such values: when the record's version differs, every typed field that differs from the record asks the same question, saying it cannot be told whether someone changed it. `@yadad/runtime` 0.35.0 and `@yadad/renderer` 0.36.1.
+
 ### 5. Rows under headings
 
 **Implemented** (card 110j): `@yadad/core` 0.30.0, `@yadad/runtime` 0.33.0, `@yadad/renderer` 0.34.0, `@yadad/editor` 0.31.0 and `@yadad/testing` 0.25.0. The components release that draws it (yadad-components card 52) is `@yadad/components` 0.54.1.

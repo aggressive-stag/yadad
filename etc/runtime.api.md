@@ -439,7 +439,11 @@ export interface Draft {
     readonly units?: Readonly<Record<string, string>>;
     // (undocumented)
     readonly values: RecordValues;
+    readonly was?: RecordValues;
 }
+
+// @public
+export function draftBasis(entity: EntityDocument, values: RecordValues, was: RecordValues, record: DataRecord, olderVersions?: readonly (string | undefined)[], timeZone?: string): Pick<Draft, "was" | "recordVersion">;
 
 // @public
 export interface DraftOptions {
@@ -461,6 +465,9 @@ export interface DraftStore {
     // (undocumented)
     save(formId: string, recordId: string | undefined, draft: Draft): void;
 }
+
+// @public
+export function draftWas(draft: Draft, values: RecordValues, record: DataRecord): RecordValues;
 
 // @public
 export function editFormOffered(view: {
@@ -1126,6 +1133,9 @@ export const UNIT_TEXT_MAX_LENGTH = 16;
 
 // @public
 export function unitText(raw: unknown): string | undefined;
+
+// @public
+export function unseenChanges(entity: EntityDocument, typed: RecordValues, was: RecordValues, current: RecordValues, timeZone?: string): readonly string[];
 
 // @public
 export function validateActionInput(action: RecordAction, input: RecordValues): readonly DocumentError[];
