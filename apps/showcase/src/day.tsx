@@ -19,8 +19,10 @@ const lift: EntityDocument = {
   fields: [
     { id: "exercise", type: "select", label: "Exercise", options: { source: "static", values: EXERCISES } },
     { id: "day", type: "date", label: "Day" },
-    { id: "weight", type: "number", label: "Weight" },
+    // RFC 0013 item 7: written `42.5` and `1:30`, stored as numbers.
+    { id: "weight", type: "number", label: "Weight", format: { decimals: 1 } },
     { id: "reps", type: "number", label: "Reps" },
+    { id: "rest", type: "number", label: "Rest", min: 0, step: 1, format: { duration: "seconds" } },
   ],
   // RFC 0013 item 3: the dialog opens with today.
   actions: [{ id: "move", label: "Move", input: [{ id: "day", type: "date", label: "New day", default: { daysFromToday: 0 } }] }],
@@ -40,7 +42,8 @@ const lifts: TableView = {
   revision: 1,
   dataSource: "day",
   params,
-  columns: [{ field: "exercise" }, { field: "weight", editable: true }, { field: "reps", editable: true }],
+  columns: [{ field: "exercise" }, { field: "weight", editable: true }, { field: "reps", editable: true }, { field: "rest", editable: true }],
+  quickFilters: [{ field: "rest" }],
   filter: { op: "and", conditions: [{ op: "eq", field: "day", value: { param: "day" } }, { op: "eq", field: "exercise", value: { param: "exercise" } }] },
   sort: [{ field: "weight", dir: "asc" }],
   pageSize: 3,
@@ -72,8 +75,8 @@ const logLift: FormView = {
   params,
   initial: [{ field: "day", value: { param: "day" } }, { field: "exercise", value: { param: "exercise" } }],
   // And it starts from the last lift, so that logging the same again is one press.
-  startFrom: { view: "last_lift", fields: ["weight", "reps"] },
-  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "weight" }, { field: "reps" }] }],
+  startFrom: { view: "last_lift", fields: ["weight", "reps", "rest"] },
+  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "weight" }, { field: "reps" }, { field: "rest" }] }],
 };
 
 const dayHome: DashboardView = {
@@ -89,8 +92,9 @@ const dayHome: DashboardView = {
       title: "Day",
       items: [
         { id: "count", x: 0, y: 0, w: 3, h: 2, widget: "count", label: "Lifts", view: "day_lifts" },
-        { id: "table", x: 0, y: 2, w: 6, h: 8, widget: "view", view: "day_lifts" },
-        { id: "chart", x: 6, y: 2, w: 6, h: 8, widget: "series", label: "Heaviest by exercise", view: "day_lifts", groupBy: { field: "exercise" }, measure: { op: "max", field: "weight" }, display: "bar" },
+        { id: "rest", x: 3, y: 0, w: 3, h: 2, widget: "stat", label: "Average rest", view: "day_lifts", measure: { op: "avg", field: "rest" } },
+        { id: "table", x: 0, y: 2, w: 12, h: 8, widget: "view", view: "day_lifts" },
+        { id: "chart", x: 6, y: 10, w: 6, h: 8, widget: "series", label: "Heaviest by exercise", view: "day_lifts", groupBy: { field: "exercise" }, measure: { op: "max", field: "weight" }, display: "bar" },
         { id: "log", x: 0, y: 10, w: 6, h: 8, widget: "view", view: "day_log" },
       ],
     },
@@ -103,7 +107,7 @@ const set: DocumentSet = { entities: new Map([[lift.id, lift]]), views: new Map(
 
 function seeded(): DataAdapter {
   const db = createMemoryAdapter({ actions: { "lift.move": (_record, input) => ({ values: { day: input["day"] ?? null } }) } });
-  const rows = DAYS.flatMap((day, d) => EXERCISES.flatMap((exercise, e) => (d === 1 && exercise === "Row" ? [] : [0, 1].map((n) => ({ day, exercise, weight: 40 + 20 * e + 5 * n + 10 * d, reps: 5 + n })))));
+  const rows = DAYS.flatMap((day, d) => EXERCISES.flatMap((exercise, e) => (d === 1 && exercise === "Row" ? [] : [0, 1].map((n) => ({ day, exercise, weight: 40 + 20 * e + 5 * n + 10 * d, reps: 5 + n, rest: 90 + 30 * n + 60 * e })))));
   // The memory adapter writes before its promise resolves, so the seed is there for the first read.
   for (const values of rows) void db.create("lift", values, { entityRevision: 1 });
   return db;
