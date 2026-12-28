@@ -356,6 +356,7 @@ Table keys:
 
 - `sort` is the initial sort, `sortable: false` turns sorting off for a list the server serves in one order, `pageSize` is rows per page (1 to 1000; above 500 the validator warns, because a records-protocol server answers at most 500 in one read).
 - `filter` is a condition every row must match. It cannot read the viewer.
+- `groupBy` puts the rows under headings: see [Rows under headings](#rows-under-headings).
 - `emptyText` (1 to 200 characters) is what the table says when it has no records for its own filter, instead of "No records yet.", for example `"Nothing logged on this day."`. When the viewer's filters, a saved filter, a drill or an optional param narrow the table it still says "No records match the filters."; loading, a failed load and a missing param keep their own words.
 - `filters` are named saved filters: each is `{ id, name, condition }`, shown as chips. Which one is selected is the host's business.
 - `quickFilters` give the viewer controls over fields; each may carry a `default`, a `label` and a `placeholder`.
@@ -391,6 +392,30 @@ Table keys:
   "columns": [{ "field": "text" }, { "field": "done" }]
 }
 ```
+
+### Rows under headings
+
+`"groupBy": { "field", "orderBy"?, "dir"? }` draws a heading where the value of `field` changes, for example a log's lifts under each exercise, or a history under each day. The rows stay one paged query.
+
+```json
+{
+  "kind": "table", "specVersion": 10, "id": "tasks_by_day", "title": "By day", "entity": "task", "revision": 1, "dataSource": "default",
+  "columns": [{ "field": "title" }, { "field": "status" }],
+  "groupBy": { "field": "due", "dir": "desc" },
+  "sort": [{ "field": "title", "dir": "asc" }]
+}
+```
+
+- `field` is a `text`, `select`, `boolean`, `date`, `number` or `reference` field. The heading is its value, drawn as the same value is in a cell: an option with its label and colour, a reference with the record's label, a date and a formatted number as in the viewer's cells. Rows with no value come last, under "None". The field need not be a column, and a column of it that `visibleWhen` hides from a viewer does not hide the headings.
+- `orderBy` (default: `field`) is what the groups are sorted by, and `dir` (`asc`, the default, or `desc`) is its direction. A reference needs an `orderBy`, since a record id says nothing about order. It cannot be a reference or `tags` field. **Every row of a group must have the same `orderBy` value** (an exercise's position, not the time of the set): otherwise the sort itself takes a group apart and its heading comes more than once.
+- The query's sort is `orderBy`, then `field` (both in `dir`), then the viewer's sort or the document's `sort`. So a column header sorts the rows **inside** the groups, and the headers of `field` and `orderBy` offer no sort. `field` is sorted by even when it is a reference, so that two records with one `orderBy` value do not mix their rows; they come in the order of their ids.
+- Refused with `sortable: false`, and `sort` must not name `field` or `orderBy`.
+- **Across pages.** A heading says the rows below it have this value, not that they are all of them. A page that starts inside a group the page before ended in shows the heading marked "(continued)". A counting server is asked for one row more, with the page itself (a page of 500 rows reads it on its own, the protocol's `limit` being 500; a `compare` column's read of the previous row serves both). A cursor page remembers the last row of the page it was reached from.
+- **No counts or totals in headings.** A page cannot know them. A `stat` widget or a server field can.
+- Headings are read off the rows in the order the server sent them; nothing is re-sorted. A server that splits a group gets its heading twice. Two texts that differ only in case, accents or leading zeros are one group, as the engine's sort ties them; select options and references are compared exactly, so two records with the same label have a heading each.
+- Filters, saved filters, quick filters, params, `pageSize` and the pager's page count work as on a flat table. An edit that changes a row's group moves it under the other heading.
+
+The component draws the headings: `TableProps.groups` is `{ id, heading, firstRow, continued }[]`, one `tbody` per group headed by a `th scope="rowgroup"`. **A component set that does not know `groups` shows a flat table without headings** (correctly sorted), so check yours draws them before relying on the key: `describeRegistryContract` from `@yadad/testing` does.
 
 ### Row actions
 

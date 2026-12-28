@@ -394,6 +394,16 @@ A filter can follow the calendar. `{ "startOf": "week" }` is this Monday in the 
 
 See [conditions](reference.md#conditions).
 
+## Interlude: rows under headings
+
+A log reads better with each day's entries together. `groupBy` sorts by the field first and draws a heading where it changes; a column header then sorts inside each day:
+
+```jsonc
+"groupBy": { "field": "due", "dir": "desc" }
+```
+
+A group that runs over a page is headed again, marked "(continued)". See [rows under headings](reference.md#rows-under-headings).
+
 ## Interlude: a row that opens another screen
 
 A `rowAction` with `{ "field", "param" }` bindings can open **any** view: a form, a dashboard, a calendar. The target declares params, and the row fills them:
