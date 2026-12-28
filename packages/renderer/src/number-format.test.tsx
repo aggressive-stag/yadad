@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // RFC 0013 item 7: how a number is written, on screen and in entry.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { BoardView, CalendarView, DashboardView, DataAdapter, EntityDocument, Field, FormView, Registry, RecordValues, SeriesWidgetProps, TableView } from "@yadad/core";
+import type { BoardView, CalendarView, DashboardView, DataAdapter, EntityDocument, FormView, Registry, RecordValues, SeriesWidgetProps, TableView } from "@yadad/core";
 import { createDraftStore, createMemoryAdapter } from "@yadad/runtime";
 import type { DraftStorage } from "@yadad/runtime";
 import { mockRegistry, waitForRows } from "@yadad/testing";
