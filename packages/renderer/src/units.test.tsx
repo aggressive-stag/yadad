@@ -314,3 +314,13 @@ describe("a row edit", () => {
     await waitFor(() => expect(update).toHaveBeenCalled());
   });
 });
+
+describe("rows under headings", () => {
+  test("write a fact's unit in a number's heading", async () => {
+    const grouped: TableView = { ...table, id: "grouped", columns: [{ field: "name" }], groupBy: { field: "volume" }, sort: [{ field: "name", dir: "asc" }], quickFilters: [] };
+    const { dataSources } = await seeded(row("a", 100, "kg", 5));
+    render(<TableRenderer entity={entity} view={grouped} registry={mockRegistry} dataSources={dataSources} viewer={gallons} />);
+    await waitForRows(document.body, { count: 1 });
+    expect(cellUnits("volume")).toEqual(["gallons"]);
+  });
+});

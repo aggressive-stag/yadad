@@ -70,6 +70,7 @@ const expected: Record<string, Picked[]> = {
     { path: "/fields/5/unitFrom/field", code: "invalid-value", document: "thing", allowed: ["t"] },
     { path: "/fields/6/unitFrom/field", code: "unknown-reference", document: "thing", allowed: ["t"] },
     { path: "/actions/0/input/0/unitFrom/field", code: "unknown-reference", document: "thing", allowed: ["t"] },
+    { path: "/groupBy/field", code: "invalid-value", document: "grouped_table", allowed: undefined },
     { path: "/fields/0/unitFrom/fact", code: "unknown-reference", document: "other", allowed: [] },
     { path: "/fields/1/unitFrom/fact", code: "invalid-value", document: "other", allowed: [] },
   ],

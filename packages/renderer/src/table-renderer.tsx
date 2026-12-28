@@ -1138,7 +1138,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       ? []
       : rowGroups(items, groupField, rows.previous).map(({ id, value, firstRow, continued }) => ({
           id,
-          heading: value === undefined ? "None" : renderDisplay(registry, groupField, value, references, formatting),
+          heading: value === undefined ? "None" : renderDisplay(registry, units.field(groupField, items[firstRow]!), value, references, formatting),
           firstRow,
           continued,
         }));

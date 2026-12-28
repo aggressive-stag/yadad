@@ -129,5 +129,42 @@
         }
       }
     ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "grouped",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "unit",
+        "type": "text",
+        "label": "Unit"
+      },
+      {
+        "id": "w",
+        "type": "number",
+        "label": "W",
+        "unitFrom": {
+          "field": "unit"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "grouped_table",
+    "entity": "grouped",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "w"
+      }
+    ],
+    "groupBy": {
+      "field": "w"
+    }
   }
 ]

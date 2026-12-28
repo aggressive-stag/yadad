@@ -2836,6 +2836,10 @@ function checkTableGroupFields(errors: DocumentError[], view: TableView, entity:
     const allowed = entity.fields.filter((f) => groupable.includes(f.type)).map((f) => f.id);
     errors.push({ path: jsonPointer(["groupBy", "field"]), code: "invalid-value", message: `A table cannot group by the ${field.type} field "${field.id}".`, hint: `Group by a ${TABLE_GROUP_FIELD_TYPES.join(", ")} field${allowed.length > 0 ? `: ${allowed.join(", ")}` : ""}.`, document: view.id, allowed });
   }
+  // RFC 0013 item 8: one heading would cover amounts that are not the same.
+  if (field?.type === "number" && field.unitFrom?.field !== undefined) {
+    errors.push({ path: jsonPointer(["groupBy", "field"]), code: "invalid-value", message: `A table cannot group by "${field.id}": its unit is in "${field.unitFrom.field}", so one heading would cover different amounts.`, hint: "Group by another field.", document: view.id });
+  }
   const orderBy = groupBy.orderBy;
   if (orderBy !== undefined) {
     checkField(orderBy, ["groupBy", "orderBy"]);

@@ -464,7 +464,7 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 - A unit is shown only when it is certain: none for an unknown fact, a new record whose unit field is not on the form, a partial read, or a quick filter over records.
 - Typed numbers remember their unit, also in drafts, and are not saved under another until the person has looked. `startFrom` copies a number only into the unit it was in.
 - A product has no unit. A series whose groups are in different units is drawn as a table.
-- A series cannot group by a number, so nothing had to be refused there.
+- A series cannot group by a number. A table that groups by a number with `unitFrom.field` is refused.
 - The unit text is at most 16 characters; a longer one is left out.
 
 **State grid.** Facts already have an axis; a fact that only names units gets one too. **Components.** None: the renderer passes the resolved text as the field's `unit`. A chart writes it on its value axis through `formatValue`. **Host code.** Workout log: the doubled columns. **Size.** One card. It touches the same code as item 7, so it follows it.
