@@ -52,6 +52,8 @@ export function problems(results: readonly StateCheckResult[]): string[];
 export type StateCheck = "render-threw" | "console-error" | "yadad-warning" | "field-shown-but-hidden" | "field-missing" | "required-marker" | "accessible-name" | "error-message" | "viewer-visibility" | "editable-offered" | "editable-missing" | "can-fields-offered" | "can-fields-missing" | "group-by-ignored" | "mode-ignored" | "anchor-ignored" | "action-offered" | "action-missing" | "done-missing" | "done-offered" | "saved-filter" | "diff-missing" | "diff-offered" | "sort-offered" | "sort-missing" | "quick-default" | "notice-missing" | "axis-missing" | "grid-fault"
 /** A document names a data source key the host does not provide (option `dataSources`). */
 | "data-source-missing" | "params-missing" | "params-ignored"
+/** A form with `record` whose record is not there shows a form, or says nothing (RFC 0013 item 4). */
+| "record-not-found"
 /** A `param` row action offers the wrong records, or `onOpen` was given the wrong thing. */
 | "open-target" | "too-many-skipped";
 

@@ -42,7 +42,7 @@ export interface SourceAxis {
 }
 
 // @public
-export type SourceState = "ready" | "loading" | "error" | "refused" | "conflict" | "notice-info" | "notice-warning";
+export type SourceState = "ready" | "loading" | "error" | "refused" | "conflict" | "notice-info" | "notice-warning" | "not-found";
 
 // @public
 export function sourceStates(result: ViewStatesResult, documents: readonly Document_2[]): SourceStatesResult;

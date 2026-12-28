@@ -62,6 +62,7 @@ adapter.configure({ source: "ready" }); // switch while the test runs
 - `"error"`: reads reject with an `Error` carrying `message`.
 - `"refused"`: writes throw a `RecordValidationError` with one field error (400, the default, pointing at `field`) or a `ForbiddenError` (`status: 403`).
 - `"conflict"`: writes throw a `RecordConflictError` (409) carrying the stored record.
+- `"not-found"`: `findOne` answers null. A form with `record` gets this state: it must say the record is not there and show no form (the `record-not-found` check).
 - `"notice-info"` and `"notice-warning"`: a working source whose list answers carry a `notice` (`{ tone: "info" | "warning", text }`), the text being `message`. Writes work as normal. A server uses a notice to say something about one answer, for example that it was served without search. Every view that lists records gets these two states. The `notice-missing` check reads them: it fails when the text is not in a `role="status"` region, or the region shows another tone.
 
 `act` works on every source: the same guard order as the memory adapter (unknown record, then stale `baseVersion`, then the source's refusal), then a no-op — the record comes back unchanged. A confirm dialog and its failure states are testable without a server.

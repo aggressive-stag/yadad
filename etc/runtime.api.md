@@ -535,6 +535,7 @@ export interface FormStateRender {
     // (undocumented)
     readonly now: Date;
     readonly params?: ParamValues;
+    readonly records?: readonly DataRecord[];
     readonly rows?: number;
     readonly values: RecordValues;
     // (undocumented)

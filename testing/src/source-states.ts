@@ -41,17 +41,19 @@ const LABELS: Record<SourceState, string> = {
   conflict: "save conflicts",
   "notice-info": "server notice (info)",
   "notice-warning": "server notice (warning)",
+  "not-found": "record not found",
 };
 
 /**
  * The source states that make sense for a view: a save can only be refused or
  * conflict where the view writes, and a conflict needs a stored record to
- * collide with (so not a form, which only creates).
+ * collide with (so only a form with `record`, which reads one and can also
+ * find it gone).
  */
 export function applicableSources(view: ViewDocument): readonly SourceState[] {
   switch (view.kind) {
     case "form":
-      return ["ready", "refused"];
+      return view.record === undefined ? ["ready", "refused"] : ["ready", "loading", "error", "refused", "conflict", "not-found"];
     case "table":
       // RFC 0010 item 7: only a table lists with a page, so only a table can carry the server's notice.
       return view.columns.some((c) => c.editable === true) ? ["ready", "loading", "error", "refused", "conflict", "notice-info", "notice-warning"] : ["ready", "loading", "error", "notice-info", "notice-warning"];
@@ -65,7 +67,7 @@ export function applicableSources(view: ViewDocument): readonly SourceState[] {
 
 function recordCount(state: ViewState): number {
   const render = state.render;
-  if (render.kind === "form") return 0;
+  if (render.kind === "form") return render.records?.length ?? 0;
   if (render.kind === "dashboard") return render.widgets.reduce((n, w) => n + recordCount(w.state), 0);
   return render.records.length;
 }
@@ -73,6 +75,11 @@ function recordCount(state: ViewState): number {
 /** The state a source mode is shown on: one that gives it something to act on. */
 function representative(source: SourceState, all: readonly ViewState[], entity: EntityDocument | undefined, view: ViewDocument): ViewState | undefined {
   const states = all.filter((s) => s.values["params"] !== "missing"); // a view missing a param reads nothing from its source
+  if (view.kind === "form" && view.record !== undefined) {
+    // Only a state that names a record reads or saves one.
+    const named = states.filter((s) => recordCount(s) > 0);
+    return source === "loading" || source === "error" || source === "not-found" ? named[0] : (named.find((s) => s.render.kind === "form" && Object.keys(s.render.values).length > 0) ?? named[0]);
+  }
   if (source === "loading" || source === "error") return states[0];
   if (source === "notice-info" || source === "notice-warning") return states.reduce<ViewState | undefined>((best, s) => (best === undefined || recordCount(s) > recordCount(best) ? s : best), undefined); // no records are shown, so the data does not matter
   const first = states[0];
@@ -83,7 +90,7 @@ function representative(source: SourceState, all: readonly ViewState[], entity: 
       if (render.kind !== "form" || !entity || view.kind !== "form") return false;
       const params = resolveParams(view, render.params, render.now);
       const starting = params.status === "ready" ? startingValues(entity, view, params, { now: render.now }) : {};
-      return validateRecord(entity, Object.fromEntries(Object.entries({ ...starting, ...render.values }).filter(([, v]) => v !== null))).length === 0;
+      return validateRecord(entity, Object.fromEntries(Object.entries({ ...starting, ...render.records?.[0]?.values, ...render.values }).filter(([, v]) => v !== null))).length === 0;
     };
     const valid = states.find((s) => saved(s.render));
     return valid ?? first;

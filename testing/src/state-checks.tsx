@@ -50,6 +50,8 @@ export type StateCheck =
   | "data-source-missing"
   | "params-missing"
   | "params-ignored"
+  /** A form with `record` whose record is not there shows a form, or says nothing (RFC 0013 item 4). */
+  | "record-not-found"
   /** A `param` row action offers the wrong records, or `onOpen` was given the wrong thing. */
   | "open-target"
   | "too-many-skipped";
@@ -326,7 +328,12 @@ async function checkState(
     if (view.params !== undefined && (container.textContent ?? "").includes("nothing chosen yet.")) {
       found.push({ check: "params-ignored", message: "every required param was given, but the page says one is missing: pass the state's `params` to the renderer" });
     }
-    if (view.kind === "form" && entity) found.push(...formChecks(container, view, entity, state));
+    // A form with `record` draws no fields until it has the record.
+    const unread = view.kind === "form" && view.record !== undefined && (state.source === "loading" || state.source === "error" || state.source === "not-found");
+    if (view.kind === "form" && entity && !unread) found.push(...formChecks(container, view, entity, state));
+    if (state.source === "not-found" && (container.querySelector("[data-yadad-form]") !== null || !(container.textContent ?? "").includes("no longer exists"))) {
+      found.push({ check: "record-not-found", message: "the record is not there: the form must say so and show no form" });
+    }
     found.push(...viewerChecks(container, view, state, seen));
     if (resolved.status === "ready") found.push(...(await openChecks(container, view, documents, state, seen, resolved, opened)));
     found.push(...groupChecks(state, seen));
@@ -422,7 +429,8 @@ function draftsFor(state: SourceViewState, view: ViewDocument | undefined, entit
   });
   // A form's draft is kept under its hidden starting values, so it is seeded there.
   const id = view?.kind === "form" && entity && state.render.kind === "form" ? formDraftId(entity, view, state.render.params, { now: state.render.now, viewer: state.viewer }) : undefined;
-  store.save(state.render.view, id, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime() });
+  const record = state.render.records?.find((r) => r.id === id);
+  store.save(state.render.view, id, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime(), ...(record ? { recordVersion: record.version } : {}) });
   return { store };
 }
 
@@ -483,7 +491,8 @@ function formChecks(container: HTMLElement, view: FormView, entity: EntityDocume
   const out: StateProblem[] = [];
   if (state.render.kind !== "form") return out;
   const items = view.sections.flatMap(sectionItems); // RFC 0008/9: card 47b
-  const rules = evaluateFormRules(view, { ...startingIn(state, view, entity), ...state.render.values }, state.viewer);
+  const under = state.render.records?.[0]?.values ?? startingIn(state, view, entity);
+  const rules = evaluateFormRules(view, { ...under, ...state.render.values }, state.viewer);
   const shown = shownFields(container, entity, items.map((i) => i.field));
   for (const item of items) {
     const field = entity.fields.find((f) => f.id === item.field);

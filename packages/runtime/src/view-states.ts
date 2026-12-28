@@ -80,6 +80,11 @@ export interface FormStateRender {
   readonly values: RecordValues;
   /** For a batch composer (`repeat: "batch"`): how many rows are queued. Pass it to the renderer's `initialRows`. Absent otherwise. */
   readonly rows?: number;
+  /**
+   * For a form with `record` (RFC 0013 item 4) in a state that names one: what the data source holds, the
+   * record its param names. `values` are then typed over it. Absent otherwise.
+   */
+  readonly records?: readonly DataRecord[];
   readonly now: Date;
 }
 
@@ -674,7 +679,21 @@ function formItems(view: FormView) {
   return view.sections.flatMap(sectionItems); // RFC 0008/9: card 47b
 }
 
-function planForm(view: FormView, ctx: Context): Plan {
+/**
+ * The record a form with `record` is on (RFC 0013 item 4): every field holds a typical value, under the id
+ * the params give, so that what is typed over it is a change.
+ */
+function storedRecord(entity: EntityDocument, id: ParamValue, ctx: Context, chosen: ReadonlyMap<string, FieldValue>): DataRecord {
+  const values: Record<string, FieldValue> = {};
+  for (const field of entity.fields) {
+    const value = chosen.has(field.id) ? chosen.get(field.id)! : typicalValue(field, ctx.today, ctx.datetime);
+    if (value !== null) values[field.id] = value;
+  }
+  return { id: String(id), entityId: entity.id, entityRevision: entity.revision, version: "1", values };
+}
+
+/** `editing` is false for the state in which a form with an optional `record` param creates. */
+function planForm(view: FormView, ctx: Context, editing: boolean = view.record !== undefined): Plan {
   const entity = findEntity(ctx, view.entity);
   if (!entity) return missing(`entity "${view.entity}" is not among the documents`);
   const conditions = formItems(view).flatMap((i) => [i.visibleWhen, i.requiredWhen].filter((c): c is Condition => c !== undefined));
@@ -688,8 +707,8 @@ function planForm(view: FormView, ctx: Context): Plan {
     label: "Other fields",
     kind: "fill",
     values: [
-      { id: "empty", label: "other fields empty" },
-      { id: "filled", label: "other fields filled" },
+      { id: "empty", label: view.record === undefined ? "other fields empty" : "nothing typed" },
+      { id: "filled", label: view.record === undefined ? "other fields filled" : "other fields typed in" },
       // RFC 0013 item 3: nothing typed, so the fields hold the form's starting values.
       ...(startsWith.size > 0 ? [{ id: "started", label: "as the form opens" }] : []),
     ],
@@ -710,6 +729,17 @@ function planForm(view: FormView, ctx: Context): Plan {
     skipped: found.skipped,
     build(selection) {
       const values: Record<string, FieldValue> = {};
+      if (editing) {
+        // The axis values are what the record holds; "filled" types a change over its text fields.
+        const chosen = selectedValues(found.byAxis, selection);
+        const record = storedRecord(entity, sampleParams(view, ctx)[view.record!.param]!, ctx, chosen);
+        const problem = validateRecord(entity, record.values, { mode: "stored" })[0];
+        if (problem) return { ok: false, reason: `generated record ${record.id} is not valid: ${problem.message}`, kind: "fault" };
+        if (selection["fill"] === "filled") {
+          for (const field of formFields) if (field.type === "text" && field.readOnly !== true && !chosen.has(field.id)) values[field.id] = fitText(field, SAMPLE_TEXT, " edited");
+        }
+        return { ok: true, render: { kind: "form", view: view.id, values, records: [record], now: ctx.now } };
+      }
       // Over a starting value, an empty field is one the person emptied.
       const emptied = (fieldId: string): boolean => selection["fill"] !== "started" && startsWith.has(fieldId);
       if (selection["fill"] === "empty") {
@@ -1106,12 +1136,15 @@ function planWithParams(view: Exclude<ViewDocument, DashboardView>, ctx: Context
   if (view.kind === "form") {
     const plan = planForm(view, ctx);
     if (!params) return plan;
+    const creating = view.record === undefined ? plan : planForm(view, ctx, false);
     return {
       axes: [...plan.axes, ...(params.axis ? [params.axis] : [])],
       skipped: plan.skipped,
       build(selection) {
-        const built = plan.build(selection);
-        return built.ok ? { ok: true, render: { ...built.render, params: params.given(selection[PARAMS_AXIS]) } as ViewStateRender } : built;
+        const given = params.given(selection[PARAMS_AXIS]);
+        // With the record param unset the form creates; with it missing altogether it holds no record either.
+        const built = (view.record !== undefined && given[view.record.param] === undefined ? creating : plan).build(selection);
+        return built.ok ? { ok: true, render: { ...built.render, params: given } as ViewStateRender } : built;
       },
     };
   }
@@ -1173,7 +1206,8 @@ interface ViewerPlan {
 function hasEditSurface(view: ViewDocument, ctx: Context): boolean {
   switch (view.kind) {
     case "form":
-      return false;
+      // RFC 0013 item 4: a record that may not be updated shows with no Save.
+      return view.record !== undefined;
     case "table":
       return view.columns.some((c) => c.editable === true);
     case "calendar":
@@ -1250,14 +1284,14 @@ const needsRecord = (selection: AxisSelection): boolean =>
 
 /** True when a render has a record to lock: "1 record locked" is impossible next to "no records". */
 function hasRecordToLock(render: ViewStateRender): boolean {
-  return (render.kind === "table" || render.kind === "calendar" || render.kind === "board") && render.records.length > 0;
+  return render.kind !== "dashboard" && (render.records?.length ?? 0) > 0;
 }
 
 /** In the record-locked state the first record of a table, calendar or board cannot be updated. */
 function lockRecords(render: ViewStateRender, selection: AxisSelection): ViewStateRender {
   if (selection[PERMISSION_AXIS] !== RECORD_LOCKED) return render;
-  if (render.kind !== "table" && render.kind !== "calendar" && render.kind !== "board") return render;
-  const [first, ...rest] = render.records;
+  if (render.kind === "dashboard") return render;
+  const [first, ...rest] = render.records ?? [];
   if (!first) return render;
   return { ...render, records: [{ ...first, can: { ...first.can, update: false } }, ...rest] };
 }

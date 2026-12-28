@@ -601,6 +601,7 @@ const expectedSetWarnings: Record<string, { path: string; code: string; document
   "initial.json": [],
   "start-from.json": [],
   "row-open.json": [],
+  "record-form.json": [],
   "calendar-board-edit-form.json": [],
   "viewer-minimal.json": [],
   "viewer-unread-fact.json": [{ path: "/facts/1", code: "empty", document: "viewer" }],

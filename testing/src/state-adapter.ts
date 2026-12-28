@@ -4,9 +4,9 @@ import type { ViewState } from "@yadad/runtime";
 import { runQuery } from "@yadad/runtime";
 
 /** What the data source is doing: the values of the `source` axis. */
-export type SourceState = "ready" | "loading" | "error" | "refused" | "conflict" | "notice-info" | "notice-warning";
+export type SourceState = "ready" | "loading" | "error" | "refused" | "conflict" | "notice-info" | "notice-warning" | "not-found";
 
-export const SOURCE_STATES: readonly SourceState[] = ["ready", "loading", "error", "refused", "conflict", "notice-info", "notice-warning"];
+export const SOURCE_STATES: readonly SourceState[] = ["ready", "loading", "error", "refused", "conflict", "notice-info", "notice-warning", "not-found"];
 
 export interface StateAdapterOptions {
   /**
@@ -17,6 +17,8 @@ export interface StateAdapterOptions {
    * - "refused": every write is refused: a `RecordValidationError` (400) with one
    *   field error, or a `ForbiddenError` (403) when `status` is 403.
    * - "conflict": every write throws a `RecordConflictError` (409) carrying the stored record.
+   * - "not-found" (RFC 0013 item 4): no record is there. `findOne` answers null, a list is empty, and an
+   *   update or delete throws a `RecordNotFoundError`.
    * - "notice-info" / "notice-warning" (RFC 0010 item 7): a working source whose list answers carry
    *   `notice: { tone, text }`, the text being `message`.
    * Reads work in "refused" and "conflict"; writes work in "loading" and "error" and in the notice states.
@@ -48,6 +50,7 @@ const DEFAULT_MESSAGES: Record<SourceState, string> = {
   conflict: "The record was changed since you loaded it.",
   "notice-info": "This answer was served from a cached copy.",
   "notice-warning": "This answer was served without search, so results may be incomplete.",
+  "not-found": "",
 };
 
 /** The records a state puts in the data source: its own, or those of the views it embeds. */
@@ -66,8 +69,8 @@ export function stateRecords(state: ViewState): readonly DataRecord[] {
       for (const widget of render.widgets) visit(widget.state.render);
       // RFC 0001 slice 2 (card 43g): a series widget's groups need their own seeded records.
       for (const series of render.series ?? []) overwrite(series.records);
-    } else if (render.kind !== "form") {
-      put(render.records);
+    } else {
+      put(render.records ?? []);
     }
   };
   visit(state.render);
@@ -113,6 +116,7 @@ export function createStateAdapter(seed: ViewState | readonly DataRecord[], opti
     return run();
   };
   const refuse = (entity: string, id?: string): void => {
+    if (current.source === "not-found" && id !== undefined) throw new RecordNotFoundError(`No "${entity}" record with id "${id}".`);
     if (current.source === "refused") {
       if (current.status === 403) throw new ForbiddenError(current.message);
       const issue: DocumentError = {
@@ -143,13 +147,13 @@ export function createStateAdapter(seed: ViewState | readonly DataRecord[], opti
     records: () => [...tables.values()].flatMap((t) => [...t.values()]),
     find: (entity: string, query: Query) =>
       read(() => {
-        const page = runQuery([...table(entity).values()], query);
+        const page = runQuery(current.source === "not-found" ? [] : [...table(entity).values()], query);
         if (current.source === "notice-info" || current.source === "notice-warning") {
           return { ...page, notice: { tone: current.source === "notice-info" ? ("info" as const) : ("warning" as const), text: current.message } };
         }
         return page;
       }),
-    findOne: (entity: string, id: string) => read(() => table(entity).get(id) ?? null),
+    findOne: (entity: string, id: string) => read(() => (current.source === "not-found" ? null : (table(entity).get(id) ?? null))),
     async create(entity, values, meta) {
       refuse(entity);
       const record = make(entity, values, meta);
