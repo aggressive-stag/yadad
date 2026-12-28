@@ -1,5 +1,17 @@
 # @yadad/renderer
 
+## 0.35.0
+
+### Minor Changes
+
+- a498ba4: `increment` on a number field's form item says how far a stepper button moves, apart from `step` (RFC 0013 item 17; core 0.31.0). It is a number above 0 that is a multiple of the field's `step`, or a `{ "param" }` of a `number` param that is optional or has a default. A number input gets it as the new `increment` prop. It changes the buttons only: what may be typed and saved is unchanged, and a component set that ignores the prop behaves as before.
+
+### Patch Changes
+
+- Updated dependencies [a498ba4]
+  - @yadad/core@0.31.0
+  - @yadad/runtime@0.33.1
+
 ## 0.34.0
 
 ### Minor Changes
