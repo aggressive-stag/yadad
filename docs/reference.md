@@ -300,6 +300,16 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 ```
 
 - **Unsaved input** is what the person changed. A field put back to the value it was loaded with is not: it is left out of the save and the draft, so it never overwrites what someone else changed meanwhile. This holds for an open row edit and a checklist row too. Empty text, an empty list and no value are the same (for a checkbox, also unchecked); a datetime is compared to the minute.
+- **A restored draft** (the renderers' opt-in `drafts`) never replaces a value the person has not seen. Beside each typed field of an existing record a draft keeps what that field held when it was typed over, and nothing about other fields. When the draft comes back:
+
+| Since the text was typed | What happens |
+| --- | --- |
+| Nothing, or only other fields changed | The record's values show under the typed text, without a word, and a save goes through |
+| Someone set a typed field to what was typed | That field no longer counts as typed; with nothing else typed the draft is removed |
+| Someone set a typed field to something else | Both values show and nothing is saved until "Load the latest version" is pressed; a save after that replaces theirs |
+| The draft holds no earlier values (written by an older release, or a custom store that drops `was`) and the record's version differs | The same, for every typed field that differs from the record, saying that it cannot be told whether someone changed it |
+
+  Putting a field back to what the record holds now settles it. A checklist row and a form set aside under another param value are kept in memory with the version they were made from, so a save over a newer change is refused by the server.
 - **Batch composer.** `"repeat": "batch"` shows the field set several times and creates all the records in one write that either saves them all or none. It only creates, so it cannot be an `editForm`.
 - **Checklist.** A section with `subRecords` is an inline checklist over a child entity: each step is its own record that points back at the parent through the `via` reference field. The form only hosts the editing; a create form has no parent record yet, so the section says so until the record exists (the host passes the parent record to the form; a form editing a record uses that record). The add box is an input and a button; after an add the cursor returns to the emptied box and the new step is not opened for editing, so several steps can be typed with the keyboard alone. A checklist always has its add box; there is no key that removes it, and Remove is hidden only when the server's `can` withholds the title field. See [Moving checklist rows](#moving-checklist-rows) for `movable`.
 

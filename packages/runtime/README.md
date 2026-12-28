@@ -166,6 +166,8 @@ clearDrafts(window.localStorage);
 
 When a draft is loaded, `restoreDraft(entity, draft)` fits it to the entity as it is now: values for fields the entity no longer has are dropped (and listed in `droppedFields`), values the current schema rejects are kept but reported in `invalidFields` (the renderer seeds them into the form's errors, so the field frames invalid instead of the bad value restoring silently), `revisionChanged` says the entity revision moved since the draft was taken, and it returns `null` if nothing is left to restore. The renderer uses this for its `drafts` option.
 
+For a record being edited a draft also has `was`: what each typed field held when it was typed over (`null` for empty), and no other field. `unseenChanges(entity, typed, was, record.values)` lists the typed fields whose save would replace a value the person has not seen. `draftWas(draft, values, record)` gives the `was` of a stored draft seen from a record, and `draftBasis(entity, values, was, record, olderVersions)` the `was` and `recordVersion` to store. Both new parts are optional in `Draft`. A custom `DraftStore` should keep them as given: without `was`, a person returning to a record that has changed is asked about every typed field that differs from it, also when the change was to another field; without `recordVersion` as well, on every return.
+
 ## How it fits
 
 `runtime` imports `core` only and has no React, so the same logic runs in a test, a server or a browser. The renderer and editor build on it, and its HTTP adapter is the client half of the records protocol (see the [dependency graph](../../ARCHITECTURE.md#4-dependency-rules) and the [load and write sequence](../../ARCHITECTURE.md#one-load-and-one-write)).
