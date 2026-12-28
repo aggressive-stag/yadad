@@ -1069,3 +1069,26 @@ describe("samples inside the field limits", () => {
     for (const field of ["emoji", "code", "day"]) expect(new Set(series(field)?.records.map((x) => x.values[field])).size).toBe(3);
   });
 });
+
+describe("viewStates and increment (RFC 0013 item 17)", () => {
+  const view: FormView = {
+    ...base,
+    kind: "form",
+    id: "log",
+    entity: "set",
+    params: [{ id: "by", label: "Increment", type: "number", optional: true }, { id: "rest_by", label: "Rest increment", type: "number", optional: true }],
+    sections: [{ id: "main", items: [{ field: "weight", increment: { param: "by" } }, { field: "plates", increment: { param: "by" } }, { field: "rest", increment: { param: "rest_by" } }] }],
+  };
+  const set: EntityDocument = {
+    kind: "entity",
+    specVersion: 4,
+    id: "set",
+    revision: 1,
+    fields: [{ id: "weight", label: "Weight", type: "number", step: 0.5 }, { id: "plates", label: "Plates", type: "number", step: 2.5 }, { id: "rest", label: "Rest", type: "number" }],
+  };
+
+  it("samples an increment's param with a value its fields can use", () => {
+    const given = viewStates(view, [set], { now: NOW }).states.map((s) => s.render.params).find((p) => p?.["by"] !== undefined);
+    expect(given).toEqual({ by: 2.5, rest_by: 1 });
+  });
+});

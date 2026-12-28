@@ -1118,7 +1118,7 @@ function paramFields(view: ViewDocument, ctx: Context, into: Map<string, Field> 
 }
 
 /** A value for one param that the grid's generated records can match. A date is today, so a calendar anchored on it shows them. */
-function paramSample(param: ParamDeclaration, field: Field | undefined, ctx: Context): ParamValue {
+function paramSample(param: ParamDeclaration, field: Field | undefined, ctx: Context, step?: number): ParamValue {
   const fixed = typeof param.default === "string" || typeof param.default === "number" || typeof param.default === "boolean" ? param.default : undefined;
   switch (param.type) {
     case "date":
@@ -1131,6 +1131,7 @@ function paramSample(param: ParamDeclaration, field: Field | undefined, ctx: Con
       return fixed ?? true;
     case "number": {
       if (fixed !== undefined) return fixed;
+      if (step !== undefined) return step;
       const value = field ? firstValid(field, [1, typicalValue(field, ctx.today, ctx.datetime)]) : null;
       return typeof value === "number" ? value : 1;
     }
@@ -1145,7 +1146,19 @@ function paramSample(param: ParamDeclaration, field: Field | undefined, ctx: Con
 /** The values a state passes for every param the view declares. What a dashboard passes down wins. */
 function sampleParams(view: ViewDocument, ctx: Context): Record<string, ParamValue> {
   const fields = paramFields(view, ctx);
-  return Object.fromEntries((view.params ?? []).map((p) => [p.id, ctx.passed?.get(p.id) ?? paramSample(p, fields.get(p.id), ctx)]));
+  return Object.fromEntries((view.params ?? []).map((p) => [p.id, ctx.passed?.get(p.id) ?? paramSample(p, fields.get(p.id), ctx, incrementStep(view, p.id, ctx))]));
+}
+
+/** For a param a form reads as an `increment` (RFC 0013 item 17): the coarsest step of the fields it moves. */
+function incrementStep(view: ViewDocument, param: string, ctx: Context): number | undefined {
+  if (view.kind !== "form") return undefined;
+  const fields = findEntity(ctx, view.entity)?.fields ?? [];
+  const steps = view.sections.flatMap(sectionItems).flatMap((item) => {
+    if (!isParamRef(item.increment) || item.increment.param !== param) return [];
+    const field = fields.find((f) => f.id === item.field);
+    return field?.type === "number" ? [field.step ?? 1] : [];
+  });
+  return steps.length === 0 ? undefined : Math.max(...steps);
 }
 
 /** The view as it reads with `given`: every `{ param }` replaced, so the generator sees constants. */
