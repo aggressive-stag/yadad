@@ -73,6 +73,8 @@ export function fieldReferences(views: Iterable<ViewDocument>, entityId: string,
       if (view.filter && conditionFields(view.filter).includes(fieldId)) at("filter");
     } else {
       view.columns.forEach((c, i) => c.field === fieldId && at("columns", i));
+      if (view.groupBy?.field === fieldId) at("groupBy", "field");
+      if (view.groupBy?.orderBy === fieldId) at("groupBy", "orderBy");
       view.sort?.forEach((s, i) => s.field === fieldId && at("sort", i));
       view.quickFilters?.forEach((f, i) => f.field === fieldId && at("quickFilters", i));
       if (view.filter && conditionFields(view.filter).includes(fieldId)) at("filter");

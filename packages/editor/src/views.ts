@@ -1,6 +1,6 @@
 import { isRowParamBinding } from "@yadad/core";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES_DEFAULT, FORM_ITEM_LABEL_MAX, MEASURE_FIELD_TYPES, RECORD_ACTIONS_MAX, SERIES_DISPLAYS, SERIES_GROUP_FIELD_TYPES, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, jsonPointer, sectionItems, validateDocument, validateDocuments } from "@yadad/core";
-import type { BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormInitial, FormStartFrom, FormView, InitialValue, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
+import type { TableGroupBy, BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormInitial, FormStartFrom, FormView, InitialValue, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
 import type { Json, PatchOperation } from "@yadad/runtime";
 
 // Patches for form and table views. Views are layout only: they reference
@@ -224,6 +224,7 @@ export function setColumnSortable(view: TableView, fieldId: string, sortable: bo
 export function setTableSortable(view: TableView, sortable: boolean): Result {
   if (sortable) return ok(view.sortable === undefined ? [] : [{ op: "remove", path: "/sortable" }]);
   if (view.sort !== undefined && view.sort.length > 0) return fail(["sort"], "The table declares a sort.", "Clear the sort first.");
+  if (view.groupBy !== undefined) return fail(["groupBy"], "The table groups its rows, which needs a sort.", "Remove the grouping first.");
   return ok(view.sortable === undefined ? [{ op: "add", path: "/sortable", value: false }] : []);
 }
 
@@ -375,6 +376,19 @@ export function setTableTitle(view: TableView, title: string): PatchOperation[] 
 /** Sets the initial sort to one key, or clears it. */
 export function setTableSort(view: TableView, sort: SortSpec | undefined): PatchOperation[] {
   return setOptional(view.sort !== undefined, "/sort", sort ? [{ field: sort.field, dir: sort.dir }] : undefined);
+}
+
+/**
+ * Sets or clears a table's grouping (RFC 0013 item 5). Nothing changes while it groups and orders the same way,
+ * so an `orderBy` or `dir` written out with its default stays as written.
+ */
+export function setTableGroupBy(view: TableView, groupBy: TableGroupBy | undefined, entity: EntityDocument): Result {
+  const meaning = (g: TableGroupBy | undefined) => JSON.stringify(g ? [g.field, g.orderBy ?? g.field, g.dir ?? "asc"] : null);
+  if (meaning(groupBy) === meaning(view.groupBy)) return ok([]);
+  // The set's rule, which a single document cannot check.
+  if (groupBy !== undefined && groupBy.orderBy === undefined && entity.fields.find((f) => f.id === groupBy.field)?.type === "reference")
+    return fail(["groupBy"], `Grouping by the reference field "${groupBy.field}" needs an "orderBy".`, "Choose what the groups are ordered by: a record id says nothing about order.");
+  return ok(setOptional(view.groupBy !== undefined, "/groupBy", groupBy as unknown as Json | undefined));
 }
 
 /** Sets what the table says when it has no records; empty text goes back to "No records yet.". */

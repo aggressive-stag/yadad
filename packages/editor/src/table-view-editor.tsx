@@ -1,3 +1,4 @@
+import { TABLE_GROUP_FIELD_TYPES } from "@yadad/core";
 import type { ColumnCompare, DocumentError, EntityDocument, FieldValue, FormView, NamedFilter, Registry, TableView, ViewerDocument } from "@yadad/core";
 import type { PatchOperation } from "@yadad/runtime";
 import { useEditSession, FollowDocument } from "./follow-session.js";
@@ -12,9 +13,9 @@ import type { EditorResult } from "./save-result.js";
 import { arrowStep, DropIndicator, ReorderGrip, useReorder } from "./reorder.js";
 import { builtOf, ConditionBuilder, draftFor } from "./condition-builder.js";
 import type { ConditionDraft } from "./condition-builder.js";
-import { asText, choiceField, describeCondition, propertyInput, toolbarStyle } from "./ui.js";
+import { asText, choiceField, describeCondition, pickLabel, propertyInput, toolbarStyle } from "./ui.js";
 import { ViewerRule } from "./viewer-rule.js";
-import { setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableEmptyText, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
+import { setColumnCompare, setColumnEditableWhen, setColumnVisibleWhen, addColumn, canQuickFilter, fieldsNotInTable, moveColumn, moveColumnTo, removeColumn, setColumnEditable, setColumnSortable, setTableSortable, setPageSize, setQuickFilter, setTableAddForm, setTableEditForm, setEditVisibleWhen, tableEditFormTargets, setTableFilter, setTableFilters, setTableSort, setTableEmptyText, setTableGroupBy, setTableTitle, tableAddFormTargets, QUICK_FILTER_REASON } from "./views.js";
 import { EditVisibleRule } from "./edit-visible-rule.js";
 import { QuickFiltersPanel } from "./quick-filters-panel.js";
 import { ParamsPanel } from "./params-panel.js";
@@ -47,6 +48,8 @@ export interface TableViewEditorProps {
 const NO_SORT = "(none)";
 const NO_ADD_FORM = "(plain add)";
 const NO_EDIT_FORM = "(no edit form)";
+const NO_GROUPS = "(no groups)";
+const BY_GROUP_FIELD = "(the grouped field)";
 
 /** A table editor's apply-and-report helper, shared by its panels. */
 type RunFn = (result: EditorResult, onOk?: () => void) => boolean;
@@ -59,6 +62,9 @@ interface Settings {
   readonly pageSize: number | undefined;
   readonly sortField: string | undefined;
   readonly sortDir: "asc" | "desc";
+  readonly groupField: string | undefined;
+  readonly groupOrderBy: string | undefined;
+  readonly groupDir: "asc" | "desc";
 }
 
 const settingsOf = (view: TableView): Settings => ({
@@ -67,6 +73,9 @@ const settingsOf = (view: TableView): Settings => ({
   pageSize: view.pageSize,
   sortField: view.sort?.[0]?.field,
   sortDir: view.sort?.[0]?.dir ?? "asc",
+  groupField: view.groupBy?.field,
+  groupOrderBy: view.groupBy?.orderBy,
+  groupDir: view.groupBy?.dir ?? "asc",
 });
 
 /**
@@ -150,17 +159,32 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
   const columnIndicatorAfterTable = columnDrag.target !== undefined && columnDrag.target.index >= columnOthers.length;
 
   // Title, page size and sort apply together, as one undoable edit.
-  const applySettings = () =>
+  const applySettings = () => {
+    const grouping = setTableGroupBy(current, settings.groupField ? { field: settings.groupField, ...(settings.groupOrderBy ? { orderBy: settings.groupOrderBy } : {}), ...(settings.groupDir === "desc" ? { dir: settings.groupDir } : {}) } : undefined, entity);
+    if (!grouping.ok) return setProblems([grouping.error]);
     run([
       ...setTableTitle(current, settings.title),
       ...setTableEmptyText(current, settings.emptyText),
       ...setPageSize(current, settings.pageSize),
       ...setTableSort(current, settings.sortField ? { field: settings.sortField, dir: settings.sortDir } : undefined),
+      ...grouping.patch,
     ]);
+  };
 
   // A reference holds a record id, which says nothing about order, so it is not offered as a sort key.
   const entityIds = entity.fields.filter((f) => f.type !== "reference").map((f) => f.id);
   const missing = fieldsNotInTable(entity, current);
+  // RFC 0013 item 5: what can be a heading, and what the groups can be sorted by.
+  const groupable: readonly string[] = TABLE_GROUP_FIELD_TYPES;
+  const groupFields = entity.fields.filter((f) => groupable.includes(f.type));
+  const orderFields = entity.fields.filter((f) => f.type !== "reference" && f.type !== "tags" && f.id !== settings.groupField);
+  const picked = (among: typeof entity.fields, id: string | undefined, none: string): string => {
+    const field = entity.fields.find((f) => f.id === id);
+    return field ? pickLabel(field, among) : none;
+  };
+  const pickedId = (among: typeof entity.fields, v: FieldValue | undefined) => among.find((f) => pickLabel(f, among) === v)?.id;
+  const dirLabelOf = (dir: "asc" | "desc") => (Object.keys(DIRECTIONS) as DirectionLabel[]).find((k) => DIRECTIONS[k] === dir);
+
   const addChoice = adding && missing.includes(adding) ? adding : missing[0];
   const filtered = new Set(current.quickFilters?.map((f) => f.field));
   const fieldType = (id: string) => entity.fields.find((f) => f.id === id)?.type;
@@ -308,6 +332,18 @@ function TableViewEditorBody({ view, entity, registry, context, viewer, onSave, 
             propertyInput(registry, `${base}-dir`, dirPicker, dirLabel, (v) => {
               const key = (Object.keys(DIRECTIONS) as DirectionLabel[]).find((k) => k === v);
               setSettings((s) => ({ ...s, sortDir: key ? DIRECTIONS[key] : "asc" }));
+            })}
+          {propertyInput(registry, `${base}-group`, choiceField("group_field", "Group rows by", [NO_GROUPS, ...groupFields.map((f) => pickLabel(f, groupFields))]), picked(groupFields, settings.groupField, NO_GROUPS), (v) => {
+            const groupField = pickedId(groupFields, v);
+            // An order naming the new group field itself is the default.
+            setSettings((s) => ({ ...s, groupField, groupOrderBy: groupField === undefined || s.groupOrderBy === groupField ? undefined : s.groupOrderBy }));
+          })}
+          {settings.groupField &&
+            propertyInput(registry, `${base}-group-order`, choiceField("group_order", "Order groups by", [BY_GROUP_FIELD, ...orderFields.map((f) => pickLabel(f, orderFields))]), picked(orderFields, settings.groupOrderBy, BY_GROUP_FIELD), (v) => setSettings((s) => ({ ...s, groupOrderBy: pickedId(orderFields, v) })))}
+          {settings.groupField &&
+            propertyInput(registry, `${base}-group-dir`, choiceField("group_dir", "Group direction", Object.keys(DIRECTIONS)), dirLabelOf(settings.groupDir), (v) => {
+              const key = (Object.keys(DIRECTIONS) as DirectionLabel[]).find((k) => k === v);
+              setSettings((s) => ({ ...s, groupDir: key ? DIRECTIONS[key] : "asc" }));
             })}
           <Button label="Apply settings" type="button" variant="secondary" disabled={false} onPress={applySettings} />
           {propertyInput(registry, `${base}-not-sortable`, { id: "not_sortable", type: "boolean", label: "Not sortable (every column)" }, current.sortable === false, (v) =>
