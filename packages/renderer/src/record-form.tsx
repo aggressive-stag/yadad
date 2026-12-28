@@ -3,7 +3,8 @@
 // form, and a form that holds typed input stays (hidden) until its record is named again.
 
 import { AdapterError } from "@yadad/core";
-import type { DataAdapter, DataRecord, DocumentError, EntityDocument, FieldValue, Registry } from "@yadad/core";
+import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, Registry } from "@yadad/core";
+import { formatNumberValue } from "@yadad/runtime";
 import type { DraftStore } from "@yadad/runtime";
 import { Activity, useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -149,8 +150,9 @@ function RecordForm({ id, holds, onHeld, onNotSaved, entity, viewId, registry, a
   );
 }
 
-function plain(value: FieldValue): string {
+function plain(field: Field, value: FieldValue): string {
   if (value === null) return "(emptied)";
+  if (field.type === "number" && field.format !== undefined && typeof value === "number") return formatNumberValue(value, field.format);
   if (typeof value === "boolean") return value ? "yes" : "no";
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
@@ -173,7 +175,7 @@ function Gone({ message, entity, viewId, id, drafts, registry }: { readonly mess
           <ul>
             {kept.map((k) => (
               <li key={k.field.id}>
-                {k.field.label}: {plain(k.value)}
+                {k.field.label}: {plain(k.field, k.value)}
               </li>
             ))}
           </ul>
