@@ -14,6 +14,7 @@ import { useReferences } from "./references.js";
 import { SubRecordChecklist } from "./sub-records.js";
 import { useViewerSetup } from "./viewer.js";
 import { sameContent, useContentStable } from "./use-stable.js";
+import { useIncrements, withoutIncrementParams } from "./increment.js";
 import { ParamsGate, useParamScope } from "./params.js";
 import { followsClock, useClock } from "./relative.js";
 import { useStartFrom } from "./start-from.js";
@@ -127,15 +128,19 @@ export function FormRenderer({ params, ...props }: FormRendererProps): ReactNode
   const named = props.record === undefined ? props.view.record?.param : undefined;
   const given = named === undefined ? undefined : params?.[named];
   const view = useGatingView(props.view, props.record !== undefined, given !== undefined && given !== "", props.documents);
+  const increments = useIncrements(props.view, props.entity, params);
   const { resolved, derived, pass } = useParamScope(view, params);
   return (
     <ParamsGate resolved={resolved} derived={derived}>
-      {(ready) => (named === undefined ? <FormBody {...props} ready={ready} derived={derived} pass={pass} /> : <NamedRecordForm {...props} named={named} ready={ready} derived={derived} pass={pass} />)}
+      {(ready) => {
+        const body = { ...props, ready, derived, pass, increments };
+        return named === undefined ? <FormBody {...body} /> : <NamedRecordForm {...body} named={named} />;
+      }}
     </ParamsGate>
   );
 }
 
-type BodyProps = Omit<FormRendererProps, "params"> & { readonly ready: ReadyParams; readonly derived: ReadonlySet<string>; readonly pass: ParamValues | undefined; readonly loaded?: LoadedRecord };
+type BodyProps = Omit<FormRendererProps, "params"> & { readonly ready: ReadyParams; readonly derived: ReadonlySet<string>; readonly pass: ParamValues | undefined; readonly increments: ReadonlyMap<string, number>; readonly loaded?: LoadedRecord };
 
 /** A form whose view names its record with a param: one `FormBody` per record, each with its own input. */
 function NamedRecordForm({ named, ...props }: BodyProps & { readonly named: string }): ReactNode {
@@ -177,14 +182,16 @@ function NamedRecordForm({ named, ...props }: BodyProps & { readonly named: stri
  * Starting values are for new records, so editing one waits for no param that only they read. Nor, with a
  * record from the host, for the param that would have named one (`record`).
  */
-function useGatingView(view: FormView, handed: boolean, named: boolean, documents: DocumentSet | undefined): FormView {
+function useGatingView(full: FormView, handed: boolean, named: boolean, documents: DocumentSet | undefined): FormView {
   return useMemo(() => {
+    // RFC 0013 item 17: a param that only sizes a button press is read apart.
+    const view = withoutIncrementParams(full, documents);
     const from = view.startFrom === undefined ? undefined : documents?.views.get(view.startFrom.view);
     const editing = handed || named;
     const read = new Set([...(handed && view.record !== undefined ? [view.record.param] : []), ...(view.initial ?? []).flatMap((e) => (isParamRef(e.value) ? [e.value.param] : [])), ...(from?.kind === "table" ? (from.params ?? []).map((p) => p.id) : [])]);
     if (!editing || read.size === 0 || view.params === undefined) return view;
     return { ...view, params: view.params.map((p) => (read.has(p.id) && p.default === undefined ? { ...p, optional: true } : p)) };
-  }, [view, handed, named, documents]);
+  }, [full, handed, named, documents]);
 }
 
 /** What a create form holds for one set of values it is about: kept while another one is being filled in. */
@@ -203,7 +210,7 @@ function aboutLabels(view: FormView): string {
   return (view.params ?? []).filter((p) => ids.has(p.id)).map((p) => p.label).join(", ");
 }
 
-function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, onSaved, drafts, viewer: viewerProp, documents: documentsProp, formatting, parent, reloadKey, initialRows, record: recordProp, now, ready, derived, pass, loaded }: BodyProps): ReactNode {
+function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, onSaved, drafts, viewer: viewerProp, documents: documentsProp, formatting, parent, reloadKey, initialRows, record: recordProp, now, ready, derived, pass, increments, loaded }: BodyProps): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -745,7 +752,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
         {input}
       </FieldFrame>
     );
-    const input = renderInput(registry, field, rowValues[field.id], common, onChange, references, formatting, undefined, { errorId, frame });
+    const input = renderInput(registry, field, rowValues[field.id], common, onChange, references, formatting, undefined, { errorId, frame }, increments.get(field.id));
     // A formatted number frames itself, to say what it could not read.
     return isFormattedNumber(field) ? <Fragment key={field.id}>{input}</Fragment> : frame(input);
   };

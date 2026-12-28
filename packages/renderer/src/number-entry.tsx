@@ -42,7 +42,7 @@ export function numberTextErrors(fields: readonly Field[], values: Readonly<Reco
  * on a number, nothing (an empty box), or the text itself when it cannot be read. What was typed stays in
  * the box as typed until focus leaves; half-typed text is not reported while the person is still in it.
  */
-export function NumberEntry({ registry, field, value, common, onChange, locale, frame }: {
+export function NumberEntry({ registry, field, value, common, onChange, locale, frame, increment }: {
   readonly registry: Registry<ReactNode>;
   readonly field: FormattedNumberField;
   /** The number, or the refused text. */
@@ -51,6 +51,8 @@ export function NumberEntry({ registry, field, value, common, onChange, locale, 
   readonly onChange: (value: number | string | undefined) => void;
   readonly locale?: string | undefined;
   readonly frame?: NumberFrame | undefined;
+  /** How far the stepper buttons move (RFC 0013 item 17). */
+  readonly increment?: number;
 }): ReactNode {
   const [typed, setTyped] = useState<{ readonly text: string; readonly value: number | undefined }>();
   const [left, setLeft] = useState(false);
@@ -76,6 +78,7 @@ export function NumberEntry({ registry, field, value, common, onChange, locale, 
       <Input
         {...common}
         {...(problem !== undefined ? { invalid: true, ...(common.describedBy === undefined && frame !== undefined ? { describedBy: frame.errorId } : {}) } : {})}
+        {...(increment === undefined ? {} : { increment })}
         field={field}
         value={number}
         text={text}

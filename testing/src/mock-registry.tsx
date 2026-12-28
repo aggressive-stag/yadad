@@ -72,12 +72,15 @@ function MockTextInput(props: FieldInputProps<"text">): ReactNode {
 }
 
 function MockNumberInput(props: FieldInputProps<"number">): ReactNode {
-  const { field, value, onChange, text, onText } = props;
+  const { field, value, onChange, text, onText, increment } = props;
+  // RFC 0013 item 17: the mock has no stepper buttons; a test reads how far they would move.
+  const moves = increment === undefined ? {} : { "data-increment": increment };
   // RFC 0013 item 7: a formatted number is typed into a plain text box.
-  if (onText !== undefined) return <input {...controlProps(props)} type="text" value={text ?? ""} onChange={(e) => onText(e.target.value)} />;
+  if (onText !== undefined) return <input {...controlProps(props)} {...moves} type="text" value={text ?? ""} onChange={(e) => onText(e.target.value)} />;
   return (
     <input
       {...controlProps(props)}
+      {...moves}
       type="number"
       min={field.min}
       max={field.max}

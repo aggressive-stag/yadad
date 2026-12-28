@@ -63,6 +63,8 @@ export function renderInput(
   formatting?: FieldFormatting,
   placeholder?: string,
   numberFrame?: NumberFrame,
+  /** How far a number's stepper buttons move (RFC 0013 item 17): a form item's, so absent everywhere else. */
+  increment?: number,
 ): ReactNode {
   switch (field.type) {
     case "text": {
@@ -71,8 +73,9 @@ export function renderInput(
     }
     case "number": {
       const { Input } = registry.fields.number;
-      if (!isFormattedNumber(field)) return <Input {...common} field={field} value={asNumber(value)} onChange={onChange} />;
-      return <NumberEntry key={field.id} registry={registry} field={field} value={asString(value) ?? asNumber(value)} common={common} onChange={onChange} locale={formatting?.locale} frame={numberFrame} />;
+      const moves = increment === undefined ? {} : { increment };
+      if (!isFormattedNumber(field)) return <Input {...common} {...moves} field={field} value={asNumber(value)} onChange={onChange} />;
+      return <NumberEntry key={field.id} registry={registry} field={field} value={asString(value) ?? asNumber(value)} common={common} onChange={onChange} locale={formatting?.locale} frame={numberFrame} {...moves} />;
     }
     case "boolean": {
       const { Input } = registry.fields.boolean;
