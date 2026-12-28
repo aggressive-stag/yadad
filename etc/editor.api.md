@@ -43,6 +43,7 @@ import type { SeriesSortDir } from '@yadad/core';
 import type { SeriesWidget } from '@yadad/core';
 import type { SortSpec } from '@yadad/core';
 import type { StaticOptionValue } from '@yadad/core';
+import type { TableGroupBy } from '@yadad/core';
 import type { TableView } from '@yadad/core';
 import type { ViewDocument } from '@yadad/core';
 import type { ViewerCondition } from '@yadad/core';
@@ -778,6 +779,9 @@ export function setTableFilter(view: TableView, condition: Condition | undefined
 
 // @public
 export function setTableFilters(view: TableView, filters: readonly NamedFilter[]): Result;
+
+// @public
+export function setTableGroupBy(view: TableView, groupBy: TableGroupBy | undefined, entity: EntityDocument): Result;
 
 // @public
 export function setTableSort(view: TableView, sort: SortSpec | undefined): PatchOperation[];

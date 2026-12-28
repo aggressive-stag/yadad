@@ -1783,6 +1783,9 @@ export const SUPPORTED_SPEC_VERSIONS: readonly [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 // @public
 export const TABLE_EMPTY_TEXT_MAX = 200;
 
+// @public
+export const TABLE_GROUP_FIELD_TYPES: readonly ["text", "select", "boolean", "date", "number", "reference"];
+
 // @public (undocumented)
 export interface TableColumn {
     readonly compare?: ColumnCompare;
@@ -1805,6 +1808,13 @@ export interface TableColumnHeader {
     readonly sortable: boolean;
 }
 
+// @public
+export interface TableGroupBy {
+    readonly dir?: "asc" | "desc";
+    readonly field: string;
+    readonly orderBy?: string;
+}
+
 // @public (undocumented)
 export interface TableProps<N> {
     readonly actionsLabel?: string;
@@ -1812,6 +1822,7 @@ export interface TableProps<N> {
     // (undocumented)
     readonly columns: readonly TableColumnHeader[];
     readonly empty: N;
+    readonly groups?: readonly TableRowGroup<N>[];
     readonly onSort: (columnId: string) => void;
     // (undocumented)
     readonly rows: readonly TableRow<N>[];
@@ -1822,6 +1833,14 @@ export interface TableRow<N> {
     readonly actions?: readonly RecordActionItem[];
     readonly cells: readonly N[];
     // (undocumented)
+    readonly id: string;
+}
+
+// @public
+export interface TableRowGroup<N> {
+    readonly continued: boolean;
+    readonly firstRow: number;
+    readonly heading: N;
     readonly id: string;
 }
 
@@ -1838,6 +1857,7 @@ export interface TableView {
     readonly entity: string;
     readonly filter?: Condition;
     readonly filters?: readonly NamedFilter[];
+    readonly groupBy?: TableGroupBy;
     // (undocumented)
     readonly id: string;
     // (undocumented)

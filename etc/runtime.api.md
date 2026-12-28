@@ -45,6 +45,7 @@ import type { SeriesSortBy } from '@yadad/core';
 import type { SeriesSortDir } from '@yadad/core';
 import type { SortSpec } from '@yadad/core';
 import type { TableColumn } from '@yadad/core';
+import type { TableGroupBy } from '@yadad/core';
 import type { TableView } from '@yadad/core';
 import type { ViewDocument } from '@yadad/core';
 import type { ViewerCondition } from '@yadad/core';
@@ -549,6 +550,9 @@ export function groupByColumn(field: Field, columns: readonly BoardColumnDef[], 
 export function groupByDay(records: readonly DataRecord[], dateField: string): Map<string, DataRecord[]>;
 
 // @public
+export function groupSort(groupBy: TableGroupBy, sort: readonly SortSpec[]): readonly SortSpec[];
+
+// @public
 export interface HttpAdapterOptions {
     readonly baseUrl: string;
     readonly credentials?: FetchCredentials;
@@ -904,6 +908,17 @@ export function restoreDraft(entity: EntityDocument, draft: Draft, recordVersion
 export function rowActionVisible(action: RowAction, viewer: ResolvedViewer): boolean;
 
 // @public
+export function rowGroups(rows: readonly DataRecord[], field: Field, previous?: DataRecord): RowGroupSpan[];
+
+// @public
+export interface RowGroupSpan {
+    readonly continued: boolean;
+    readonly firstRow: number;
+    readonly id: string;
+    readonly value: FieldValue | undefined;
+}
+
+// @public
 export interface RowMove {
     readonly position: number;
     readonly updates: readonly {
@@ -1074,6 +1089,7 @@ export const TABLE_DEFAULT_PAGE_SIZE = 25;
 
 // @public (undocumented)
 export interface TableStateRender extends CollectionRenderBase {
+    readonly initialPage?: number;
     // (undocumented)
     readonly kind: "table";
     // (undocumented)

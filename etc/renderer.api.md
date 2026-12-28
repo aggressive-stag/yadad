@@ -213,6 +213,7 @@ export interface TableRendererProps {
     // (undocumented)
     readonly entity: EntityDocument;
     readonly formatting?: FieldFormatting;
+    readonly initialPage?: number | undefined;
     readonly now?: Date;
     readonly onChanged?: () => void;
     readonly onDrillChange?: (drill: readonly DrillStep[]) => void;
