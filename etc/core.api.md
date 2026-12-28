@@ -976,6 +976,7 @@ export interface FormView {
     // (undocumented)
     readonly kind: "form";
     readonly params?: readonly ParamDeclaration[];
+    readonly record?: ParamRef;
     readonly repeat?: "batch";
     // (undocumented)
     readonly revision: number;

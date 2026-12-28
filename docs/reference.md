@@ -227,6 +227,44 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 }
 ```
 
+### A form for one record
+
+`record` names the record the form edits: a [param](#params) that is a reference to the form's own entity (RFC 0013 item 4). A detail page or a settings screen needs no table around it.
+
+```json
+{
+  "kind": "form", "specVersion": 10, "id": "project_details", "entity": "project", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "project", "label": "Project", "type": "reference", "entity": "project" }],
+  "record": { "param": "project" },
+  "sections": [{ "id": "main", "items": [{ "field": "name" }] }]
+}
+```
+
+The form reads the record with one `findOne`, and again when `reloadKey` changes, on Retry, and when a form that was set aside is shown again. It saves as an [edit form](#table) does: only the changed fields, under the record's version, and then stays on the server's answer. A conflict keeps what was typed and offers the latest version.
+
+| The param | The form |
+| --- | --- |
+| Required, no value | "Project: nothing chosen yet." Nothing is read |
+| With a `default` | Edits that record when the host gives none (one settings record per account: the server serves it under an id the host knows) |
+| `"optional": true`, unset | Creates, so one form serves "new" and "edit". `initial` and `startFrom` are allowed only then |
+
+| The record | What is shown |
+| --- | --- |
+| Being read | "Loading…" |
+| Not there | "This record no longer exists." and no form |
+| Refused (403) | "You are not allowed to see this record.", the server's message, and no form |
+| No answer, or another failure | The message and Retry |
+| Gone or closed while the person has typed | The form stays with the text, says why, offers no Save and can be discarded |
+| Changed elsewhere, not in a typed field | The new values show; the typed ones stay |
+| Changed elsewhere in a typed field | The typed text stays, the form says so, and a save conflicts until the latest version is loaded |
+| `can.update` is `false` | The values, not editable, and no Save |
+| `can.fields` withholds a field | That field is shown, not editable. Text typed before that is said and not sent |
+
+- **Typed input belongs to its record.** When the param names another record, the form with unsaved input (checklist text included) is set aside, says so, and returns with its record. Drafts are kept per record. A draft of a record that is gone is listed, not shown as a form.
+- **Two forms on one record** follow each other's saves. In the one draft each keeps the fields it was typed in; for the same field the last typed wins.
+- **With `addForm` and `editForm`.** A table that names the form in `addForm` always creates with it (the param must be optional); in `editForm` it edits the row. A `record` the host gives `FormRenderer` wins.
+- **Refused:** `"repeat": "batch"`; `initial` or `startFrom` when the param is not optional; an `initial` value that reads the record's own param. A form has no record actions.
+
 ### Starting values
 
 `initial` says what a **new** record starts with: a list of `{ "field", "value" }`, each field once.
@@ -436,7 +474,7 @@ The widgets:
 }
 ```
 
-The board, form and batch form examples above can be embedded the same way. Views are separate documents, so a dashboard never repeats them; it points at them by id.
+A form with [`record`](#a-form-for-one-record) on a dashboard reads again when another widget writes. The board, form and batch form examples above can be embedded the same way. Views are separate documents, so a dashboard never repeats them; it points at them by id.
 
 ## When the server cannot be reached
 

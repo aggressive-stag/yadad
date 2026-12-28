@@ -360,6 +360,19 @@ The form shows no list picker; the list is saved with the task. Name the form in
 
 Where the next record is usually like the last one (a log of sets, of visits, of readings), the form can also copy from it: `"startFrom": { "view": "last_entries", "fields": ["weight", "reps"] }` reads the first record of that table view, so saving the same again is one press. See [start from the last record](reference.md#start-from-the-last-record).
 
+The same param can hold the one record a form edits. A list's own details, on its page, need no table:
+
+```json
+{
+  "kind": "form", "specVersion": 10, "id": "list_details", "entity": "list", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "list", "label": "List", "type": "reference", "entity": "list" }],
+  "record": { "param": "list" },
+  "sections": [{ "id": "main", "items": [{ "field": "name" }] }]
+}
+```
+
+The form reads that list, saves only what changed and reports a list that is gone. What is typed for one list stays with it when the page moves to another. See [a form for one record](reference.md#a-form-for-one-record).
+
 ## Interlude: times and weights
 
 A number is stored as a number, and `format` says how people read and type it:
