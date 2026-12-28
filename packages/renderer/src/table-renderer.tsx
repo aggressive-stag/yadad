@@ -1,9 +1,9 @@
 import { MAX_ROW_ACTION_DEPTH, conditionFields, jsonPointer } from "@yadad/core";
-import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableView } from "@yadad/core";
-import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, formatNumberValue, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, setTypedValue, submitEdit, visibleColumns, withoutUnchanged } from "@yadad/runtime";
+import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableRowGroup, TableView } from "@yadad/core";
+import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, formatNumberValue, groupSort, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, rowGroups, setTypedValue, submitEdit, visibleColumns, withoutUnchanged } from "@yadad/runtime";
 import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { FocusEvent, ReactNode, RefObject } from "react";
 import { FormRenderer } from "./form-renderer.js";
 import { LoadFailure, failureOf } from "./load-failure.js";
 import type { Failure } from "./load-failure.js";
@@ -183,7 +183,7 @@ interface Asked {
 
 type Rows =
   | { readonly status: "loading" }
-  | { readonly status: "loaded"; readonly filter: Condition | undefined; readonly for: Asked; readonly read: unknown; readonly items: readonly DataRecord[]; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice }
+  | { readonly status: "loaded"; readonly filter: Condition | undefined; readonly for: Asked; readonly read: unknown; readonly items: readonly DataRecord[]; readonly previous?: DataRecord | undefined; readonly total?: number; readonly next?: string | null; readonly notice?: PageNotice }
   | { readonly status: "failed"; readonly for: Asked; readonly failure: Failure };
 
 const LOADING: Rows = { status: "loading" };
@@ -490,7 +490,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const [page, setPage] = useState(0);
   // RFC 0007 cursor paging: the cursors visited so Previous works without backward cursors.
   // Keyed by the query signature; a sort, quick filter or page-size change is a new signature and clears the stack.
-  const [paging, setPaging] = useState<{ readonly sig: string; readonly cursors: readonly (string | undefined)[]; readonly mode: "offset" | "cursor" }>({ sig: "", cursors: [undefined], mode: "offset" });
+  const [paging, setPaging] = useState<Paging>(NEW_QUESTION);
   // Read in the load effect without re-triggering it: the stack updates after every load.
   const pagingRef = useRef(paging);
   pagingRef.current = paging;
@@ -531,7 +531,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const startView = useMemo((): TableView => (quickDefaults === view.quickFilters ? view : { ...view, quickFilters: quickDefaults ?? [] }), [view, quickDefaults]);
   const [quick, setQuick] = useState<RecordValues>(() => initialQuickFilters(startView, entity, viewerZone(formatting)));
   // The document's own starting point changed under a mounted table (an editor's preview): start from the new one.
-  const startsFrom = JSON.stringify([view.sort ?? [], view.quickFilters ?? []]);
+  const startsFrom = JSON.stringify([view.sort ?? [], view.quickFilters ?? [], view.groupBy ?? null]);
   const [startedFrom, setStartedFrom] = useState(startsFrom);
   if (startsFrom !== startedFrom) {
     setStartedFrom(startsFrom);
@@ -561,7 +561,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   if (seen.ready !== ready) {
     setSeen({ ready, quickDefaults });
     setPage(0);
-    setPaging((p) => ({ sig: "", cursors: [undefined], mode: p.mode }));
+    setPaging((p) => ({ ...NEW_QUESTION, mode: p.mode }));
     const starts = (filters: typeof quickDefaults): RecordValues => initialQuickFilters({ ...view, quickFilters: filters ?? [] }, entity, viewerZone(formatting));
     const before = starts(seen.quickDefaults);
     const after = starts(quickDefaults);
@@ -621,21 +621,29 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     // A cursor belongs to the old query.
     if (paging.mode === "cursor") {
       setPage(0);
-      setPaging((p) => ({ sig: "", cursors: [undefined], mode: p.mode }));
+      setPaging((p) => ({ ...NEW_QUESTION, mode: p.mode }));
     }
   }
   // Rows read for other params, or before the clock changed a value, are not this view's rows.
   const rows = loaded.status !== "loading" && loaded.for !== at ? LOADING : loaded;
   // Record actions (RFC 0007): buttons the component draws from TableRow.actions.
   const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), now, data: rows.status === "loaded" ? rows.read : undefined, shownFields: shownColumns.map((c) => c.field) });
+  // RFC 0013 item 5: on a grouped table the group keys come first in the sort, and the viewer's sort orders
+  // the rows inside a group. `sort` stays what the viewer chose.
+  const groupBy = view.groupBy;
+  const groupField = groupBy && entity.fields.find((f) => f.id === groupBy.field);
+  const groupKeys = JSON.stringify(groupBy ?? null); // a host may build a new view object on every render
+  const querySort = useMemo(() => (groupBy ? groupSort(groupBy, sort) : sort), [sort, groupKeys]);
   // The query signature: sort, filter and page size. A change is a new question — the cursor stack is cleared (RFC 0007).
-  const sig = JSON.stringify([sort, filter, pageSize]);
+  const sig = JSON.stringify([querySort, filter, pageSize]);
 
   // Every write through this data source puts its answer on screen at once, and moves an open edit on to the
   // version it answered (card 110o), never past a typed field that came back different.
   const writes = useRecordWrites(adapter, (write) => {
     if (write.entity !== entity.id) return;
-    setRows((r) => (r.status === "loaded" ? { ...r, items: applyWrite(r.items, write) } : r));
+    const written = (record: DataRecord | undefined): DataRecord | undefined => (record === undefined ? undefined : applyWrite([record], write)[0]);
+    setRows((r) => (r.status === "loaded" ? { ...r, items: applyWrite(r.items, write), previous: written(r.previous) } : r));
+    setPaging((p) => ({ ...p, lasts: p.lasts.map(written) }));
     const rebased = (e: Editing): Editing => {
       const record = rebaseHeld(entity.id, e.record, write, e.state.values);
       return record === e.record ? e : { ...e, record };
@@ -653,7 +661,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     // RFC 0007: the first request has no cursor and offset 0; a visited page goes by its saved cursor.
     const visited = pagingRef.current;
     const cursor = page > 0 && visited.sig === sig ? visited.cursors[page] : undefined;
-    const mainQuery = { sort, page: cursor !== undefined ? { cursor, limit: pageSize } : { offset: page * pageSize, limit: pageSize }, ...(fixed ? { filter: fixed } : {}) };
+    const mainQuery = { sort: querySort, page: cursor !== undefined ? { cursor, limit: pageSize } : { offset: page * pageSize, limit: pageSize }, ...(fixed ? { filter: fixed } : {}) };
     // A `to` compare column needs the row just outside the page edge (RFC 0007): neighbourQuery widens the query,
     // and the extra row is kept for compareCells only — the page itself never shows it.
     const compareCols = shownColumns.filter((c) => c.compare !== undefined && entity.fields.some((f) => f.id === c.field && f.type === "text"));
@@ -661,24 +669,38 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     const nextCol = compareCols.find((c) => c.compare?.to === "nextRow");
     const prevLoad = prevCol !== undefined && page > 0 ? adapter.find(entity.id, neighbourQuery(mainQuery, prevCol)) : undefined;
     const nextLoad = nextCol !== undefined ? adapter.find(entity.id, neighbourQuery(mainQuery, nextCol)) : undefined;
-    Promise.all([adapter.find(entity.id, mainQuery), prevLoad, nextLoad]).then(
-      ([result, prev, next]) => {
+    // A grouped table also needs the row before the page, to say that a heading continues (RFC 0013 item 5). A
+    // cursor page remembers it from the page it came from. An offset page reads it with the page itself, so
+    // grouping adds no read; only a page already at the protocol's largest limit reads it on its own.
+    const remembered = cursor !== undefined ? visited.lasts[page] : undefined;
+    const wantsPrevious = groupKeys !== "null" && page > 0 && cursor === undefined && prevLoad === undefined;
+    const offset = page * pageSize;
+    const widened = wantsPrevious && pageSize < PROTOCOL_LIMIT_MAX;
+    const previousLoad = wantsPrevious && !widened ? adapter.find(entity.id, { ...mainQuery, page: { offset: offset - 1, limit: 1 } }) : undefined;
+    const sent = widened ? { ...mainQuery, page: { offset: offset - 1, limit: pageSize + 1 } } : mainQuery;
+    Promise.all([adapter.find(entity.id, sent), prevLoad, nextLoad, previousLoad]).then(
+      ([answer, prev, next, alone]) => {
         if (!current) return;
+        const result = widened ? { ...answer, items: answer.items.slice(1) } : answer;
+        const before = widened ? answer.items[0] : cursor !== undefined ? remembered : (prev ?? alone)?.items[0];
+        const previousRow = before !== undefined && before.id !== result.items[0]?.id ? before : undefined;
         if (result.items.length === 0 && page > 0) {
           // The page is gone: its last records were removed or left the filter. Go to the last one
           // that exists; "No records yet." and no pager would leave the viewer nowhere to go.
           setPage(result.total === undefined ? page - 1 : Math.min(page - 1, Math.max(0, Math.ceil(result.total / pageSize) - 1)));
           return;
         }
-        setRows({ status: "loaded", for: at, filter, read: result, items: writes.apply(entity.id, since, result.items), ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
+        setRows({ status: "loaded", for: at, filter, read: result, items: writes.apply(entity.id, since, result.items), previous: previousRow && writes.apply(entity.id, since, [previousRow])[0], ...(result.total !== undefined ? { total: result.total } : {}), ...(result.next !== undefined ? { next: result.next } : {}), ...(result.notice !== undefined ? { notice: result.notice } : {}) });
         // The response decides: total keeps offset paging; next with no total switches to cursors (RFC 0007).
         setPaging((prev) => {
-          const base = prev.sig === sig ? prev : { sig, cursors: [undefined] as (string | undefined)[], mode: "offset" as "offset" | "cursor" };
+          const base: Paging = prev.sig === sig ? prev : { ...NEW_QUESTION, sig };
           if (result.total !== undefined) return base.mode === "offset" && base === prev ? prev : { ...base, mode: "offset" };
           const mode = result.next != null || base.mode === "cursor" ? "cursor" : "offset";
           const cursors = [...base.cursors];
           cursors[page + 1] = result.next ?? undefined;
-          return { sig, cursors, mode };
+          const lasts = [...base.lasts];
+          lasts[page + 1] = result.items.at(-1);
+          return { sig, cursors, lasts, mode };
         });
         const nextEdgeRow = next?.items[pageSize];
         setEdges({
@@ -691,11 +713,13 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, sort, page, pageSize, filter, at, nowMs, zone, reloadKey, reloadSignal, reloads, shownColumns]);
+  }, [adapter, entity.id, querySort, groupKeys, page, pageSize, filter, at, nowMs, zone, reloadKey, reloadSignal, reloads, shownColumns]);
 
   // Labels for the references on the loaded page; picker options only while a row is being edited.
   const referenceColumns = shownColumns.flatMap((c) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === c.field));
-  const wants = rows.status !== "loaded" ? [] : rows.items.flatMap((record) => referenceColumns.flatMap((field) => {
+  // A grouped reference is drawn in headings, whether or not a column shows it.
+  const labelled = groupField?.type === "reference" && !referenceColumns.some((f) => f.id === groupField.id) ? [...referenceColumns, groupField] : referenceColumns;
+  const wants = rows.status !== "loaded" ? [] : rows.items.flatMap((record) => labelled.flatMap((field) => {
     const value = (editing?.record.id === record.id && field.id in editing.state.values ? editing.state.values[field.id] : undefined) ?? record.values[field.id];
     return typeof value === "string" && value !== "" ? [{ field, id: value }] : [];
   }));
@@ -707,6 +731,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
 
   // An edit a changed param took off the list, by record id: kept until that record is listed again.
   const [setAside, setSetAside] = useState<ReadonlyMap<string, Editing>>(new Map());
+  const rowFocus = useRowFocus(rootRef);
 
   // Entering edit mode moves focus to the row's first editable input.
   const editingId = editing?.record.id;
@@ -757,6 +782,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const refs = [
     ...view.columns.map((c, i) => ({ field: c.field, path: ["columns", i, "field"] })),
     ...(view.sort ?? []).map((s, i) => ({ field: s.field, path: ["sort", i, "field"] })),
+    ...(groupBy ? [{ field: groupBy.field, path: ["groupBy", "field"] }, { field: groupBy.orderBy ?? groupBy.field, path: ["groupBy", "orderBy"] }] : []),
     ...(view.filter ? conditionFields(view.filter).map((field) => ({ field, path: ["filter"] })) : []),
     ...(view.quickFilters ?? []).map((f, i) => ({ field: f.field, path: ["quickFilters", i, "field"] })),
   ];
@@ -802,7 +828,9 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     ...columns.map(({ field, sortable }) => {
       const active = sort[0]?.field === field.id ? { sort: sort[0].dir } : {};
       // A reference holds a record id, which says nothing about order.
-      return { id: field.id, headerId: headerId(field.id), label: field.label, sortable: sortable && field.type !== "reference", ...active };
+      // Every row of a group has one value for the group's keys, so sorting by them inside it changes nothing.
+      const grouping = field.id === groupBy?.field || field.id === groupBy?.orderBy;
+      return { id: field.id, headerId: headerId(field.id), label: field.label, sortable: sortable && !grouping && field.type !== "reference", ...active };
     }),
     ...(hasActions ? [{ id: ACTIONS_COLUMN, headerId: headerId(ACTIONS_COLUMN), label: rowButtonsLabel, sortable: false }] : []),
   ];
@@ -1061,15 +1089,28 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     cells: [...columns.map(({ field, editable }, colIndex) => {
       const cell = renderCell(record, field, editable, columnDiffs[colIndex]?.[rowIndex]);
       // A row with actions names its record in the DOM (an empty marker in its first cell), so a pressed action's focus return finds the row again after a re-sort.
-      return colIndex === 0 && rowActions[rowIndex]!.length > 0 ? (
+      const marked = colIndex === 0 && rowActions[rowIndex]!.length > 0;
+      const grouped = colIndex === 0 && groupBy !== undefined;
+      return marked || grouped ? (
         <>
-          <span hidden data-yadad-record={record.id} data-yadad-record-view={recordActions.viewKey} />
+          {grouped && <span hidden data-yadad-row={record.id} />}
+          {marked && <span hidden data-yadad-record={record.id} data-yadad-record-view={recordActions.viewKey} />}
           {cell}
         </>
       ) : cell;
     }), ...(hasActions ? [renderActions(record)] : [])],
     ...(rowActions[rowIndex]!.length > 0 ? { actions: rowActions[rowIndex] } : {}),
   }));
+  // RFC 0013 item 5: headings are read off the rows as they arrived, drawn as the value is in a cell.
+  const groups: TableRowGroup<ReactNode>[] =
+    groupField === undefined || rows.status !== "loaded"
+      ? []
+      : rowGroups(items, groupField, rows.previous).map(({ id, value, firstRow, continued }) => ({
+          id,
+          heading: value === undefined ? "None" : renderDisplay(registry, groupField, value, references, formatting),
+          firstRow,
+          continued,
+        }));
   // A server that returns neither total nor next cannot say "there is more": its page is the last (RFC 0007).
   const cursorMode = paging.mode === "cursor" && paging.sig === sig;
   const total = rows.status === "loaded" ? rows.total ?? 0 : 0;
@@ -1151,7 +1192,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         />
       </div>
     )}
-    <div ref={rootRef} data-yadad-table-view={view.id} {...(formOpen ? { hidden: true } : {})}>
+    <div ref={rootRef} data-yadad-table-view={view.id} {...(formOpen ? { hidden: true } : {})} {...(groupBy ? rowFocus : {})}>
       {savedChips.length > 0 && (
         <nav aria-label="Saved filters" data-yadad-saved-filters="">
           {savedChips.map((x) => (
@@ -1255,6 +1296,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         caption={view.title ?? entity.id}
         columns={headers}
         rows={tableRows}
+        {...(groups.length > 0 ? { groups } : {})}
         onSort={onSort}
         empty={rows.status === "loading" ? "Loading…" : rows.status === "failed" ? "No records to show." : viewerFiltered ? "No records match the filters." : emptyOfItsOwn()}
         {...(rowActions.some((a) => a.length > 0) ? { actionsLabel: "Actions" } : {})}
@@ -1285,6 +1327,55 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     </div>
     </>
   );
+}
+
+/** Where a table is in its pages (RFC 0007). */
+interface Paging {
+  /** The query these belong to. */
+  readonly sig: string;
+  readonly cursors: readonly (string | undefined)[];
+  /** Per page, the last row of the page before it: what a grouped table's "continued" is told from. */
+  readonly lasts: readonly (DataRecord | undefined)[];
+  readonly mode: "offset" | "cursor";
+}
+
+const NEW_QUESTION: Paging = { sig: "", cursors: [undefined], lasts: [], mode: "offset" };
+
+/** A records-protocol server refuses a larger `limit`. */
+const PROTOCOL_LIMIT_MAX = 500;
+
+const ROW_CONTROLS = "button, a[href], input, select, textarea, [tabindex]";
+const controlName = (el: Element): string => `${el.tagName} ${el.getAttribute("aria-label") ?? el.textContent ?? ""}`;
+
+/**
+ * A row that moves to another group is built anew (another `tbody`), which would drop the focus held in it. The
+ * focused control is remembered by its row and put back on the same control of the rebuilt row.
+ */
+function useRowFocus(root: RefObject<HTMLDivElement | null>): { readonly onFocus: (event: FocusEvent) => void; readonly onBlur: (event: FocusEvent) => void } {
+  const held = useRef<{ readonly element: Element; readonly record: string; readonly name: string; readonly index: number } | undefined>(undefined);
+  const controlsOf = (row: Element) => [...row.querySelectorAll<HTMLElement>(ROW_CONTROLS)];
+  // After every commit, and after the record actions' own focus return, which knows more about its buttons.
+  useEffect(() => {
+    const last = held.current;
+    if (last === undefined || last.element.isConnected) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const row = root.current?.querySelector(`[data-yadad-row="${CSS.escape(last.record)}"]`)?.closest("tr, [role=row]");
+    if (!row) return; // the row is not there (yet): a later commit may bring it
+    const controls = controlsOf(row);
+    (controls.find((c) => controlName(c) === last.name) ?? controls[last.index])?.focus();
+  });
+  return {
+    onFocus: ({ target }) => {
+      const row = target.closest("tr, [role=row]");
+      const record = row?.querySelector("[data-yadad-row]")?.getAttribute("data-yadad-row");
+      held.current = row && record ? { element: target, record, name: controlName(target), index: controlsOf(row).indexOf(target as HTMLElement) } : undefined;
+    },
+    // The person left for nothing in particular (a press on the page): nothing to put back. A removal by a
+    // re-render reports no blur.
+    onBlur: ({ target, relatedTarget }) => {
+      if (relatedTarget === null && target.isConnected && !(target as HTMLButtonElement).disabled) held.current = undefined;
+    },
+  };
 }
 
 /** A compare column by what it compares, so two columns over one field keep their own diffs. */
