@@ -111,7 +111,8 @@ export interface TextInputExtras {
 }
 
 /**
- * Extra Input props for a number field with a `format` (RFC 0013 item 7); both are absent without one. When
+ * Extra Input props for a number field. `text` and `onText` are for one with a `format` (RFC 0013 item 7) and
+ * both absent without one. When
  * `onText` is given the Input is a plain text box that shows `text` and reports every change through `onText`:
  * the renderer reads it, and keeps text it cannot read on screen. `value` is then only for steppers, which
  * keep calling `onChange`; it is undefined while the box is empty or its text is refused. A component that
@@ -120,6 +121,20 @@ export interface TextInputExtras {
 export interface NumberInputExtras {
   readonly text?: string;
   readonly onText?: (text: string) => void;
+  /**
+   * How far one press of a stepper button moves the value (RFC 0013 item 17); absent, it moves by
+   * `field.step`. Given only on a form, from the item's `increment`: a positive number, and a whole number of
+   * steps when the field has a `step`. It changes the buttons only: the box keeps `field.step`, `min` and `max`.
+   *
+   * A component that has stepper buttons shows them when the field has a `step` or this is given, and on a
+   * press: with no value, gives 0 held inside `min` and `max` (on the step), without adding anything; else
+   * adds or takes away the increment, exact to the decimals of the value, the increment and the step (0.1 and
+   * 0.2 give 0.3); a result off the step (from a typed value that was off it) goes back to the last value on
+   * `min` (or 0) + n * step that does not pass the result, so every press moves and lands on a value that can
+   * be saved; and the result is held inside `min` and the last value on the step that is not above `max`.
+   * A component that ignores this moves by `field.step`, as before.
+   */
+  readonly increment?: number;
 }
 
 /**

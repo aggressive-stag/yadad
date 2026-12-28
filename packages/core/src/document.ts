@@ -252,6 +252,12 @@ export interface FormItem {
   readonly requiredWhen?: Condition;
   /** Drop the field's value while it is hidden. Defaults to false: hidden values are kept. */
   readonly clearWhenHidden?: boolean;
+  /**
+   * How far one press of a stepper button moves a number field (RFC 0013 item 17): a positive number, or a
+   * `number` param (optional or with a default). Absent, or with the param unset, the buttons move by `step`.
+   * It changes the buttons only: what may be typed and saved is still `step`, `min` and `max`.
+   */
+  readonly increment?: number | ParamRef;
 }
 
 /**
@@ -955,6 +961,21 @@ export type DocumentKind = Document["kind"];
  */
 export function defaultTitleField(entity: EntityDocument): string | undefined {
   return entity.fields.find((f) => f.type === "text")?.id;
+}
+
+/**
+ * `value` as a stepper increment on a field with `step`, or undefined when it cannot be one: not a positive
+ * finite number, or not a whole number of steps. A computed value such as `0.1 + 0.2` is off by a rounding
+ * error only, so it is taken and returned without it. The validator and the renderer share this rule.
+ */
+export function stepIncrement(value: number, step: number | undefined): number | undefined {
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  if (step === undefined) return value;
+  const ratio = value / step;
+  const steps = Math.round(ratio);
+  // A few rounding errors of the ratio itself; a fixed tolerance would refuse large counts of small steps.
+  if (steps < 1 || Math.abs(ratio - steps) > Math.max(1e-9, steps * Number.EPSILON * 8)) return undefined;
+  return Number((steps * step).toPrecision(15));
 }
 
 /**

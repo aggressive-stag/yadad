@@ -8,8 +8,8 @@
 import { CONDITION_OPS, MAX_PERIOD_OFFSETS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, PERIOD_UNITS, RELATIVE_DATE_OPS, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant } from "./condition.js";
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, PROTOCOL_LIMIT_MAX, TABLE_EMPTY_TEXT_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
-import { TABLE_GROUP_FIELD_TYPES, ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
-import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, InitialValue, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction, NumberField } from "./document.js";
+import { stepIncrement, sectionItems, TABLE_GROUP_FIELD_TYPES, ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
+import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, InitialValue, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction, NumberField, FormItem } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
 import { jsonPointer } from "./errors.js";
 import type { DocumentError, ErrorCode } from "./errors.js";
@@ -383,8 +383,9 @@ function validateForm(errors: Errors, doc: JsonObject): void {
         errors.add(itemPath, "type", "A form item must be a JSON object.", 'Use { "field": "<field id>" }.');
         return;
       }
-      checkKeys(errors, item, itemPath, ["field"], ["visibleWhen", "requiredWhen", "clearWhenHidden", "label"]);
+      checkKeys(errors, item, itemPath, ["field"], ["visibleWhen", "requiredWhen", "clearWhenHidden", "label", "increment"]);
       checkId(errors, item, itemPath, "field");
+      checkIncrement(errors, item["increment"], [...itemPath, "increment"]);
       checkBoundedLabel(errors, item, itemPath, "label");
       checkCondition(errors, item["visibleWhen"], [...itemPath, "visibleWhen"]);
       checkCondition(errors, item["requiredWhen"], [...itemPath, "requiredWhen"]);
@@ -408,6 +409,16 @@ function validateForm(errors: Errors, doc: JsonObject): void {
 }
 
 const INITIAL_SHAPE = 'Use { "field": "<field id>", "value": <a fixed value, { "daysFromToday": 0 }, { "hoursFromNow": 0 }, { "startOf": "week" } or { "param": "<id>" }> }.';
+
+const INCREMENT_HINT = 'Use a number above 0, such as 2.5, or { "param": "<id>" } of a number param that is optional or has a default.';
+
+/** The shape of a form item's `increment` (RFC 0013 item 17). Whether it fits its field is the set pass's business. */
+function checkIncrement(errors: Errors, value: unknown, path: Path): void {
+  if (value === undefined) return;
+  if (isObject(value)) return checkParamRef(errors, value, path);
+  if (typeof value !== "number") errors.add(path, "type", '"increment" says how far a stepper button moves: a number or a param.', INCREMENT_HINT);
+  else if (!Number.isFinite(value) || value <= 0) errors.add(path, "invalid-value", `"increment" must be above 0, but is ${value}.`, INCREMENT_HINT);
+}
 
 /** The shape of a form's `initial` (RFC 0013 item 3). Whether a value fits its field is the set pass's business. */
 function checkInitial(errors: Errors, doc: JsonObject): void {
@@ -1653,6 +1664,7 @@ function checkParamRef(errors: Errors, value: object, path: Path): void {
 interface DeclaredParam {
   readonly type: unknown;
   readonly optional: boolean;
+  readonly defaulted: boolean;
 }
 
 /** Checks the shape of a view's `params` and every place that reads one. Which types fit which fields is the set pass's business. */
@@ -1693,7 +1705,7 @@ function checkParams(errors: Errors, doc: JsonObject): void {
       }
       if (typeof entry["id"] === "string") {
         ids.push({ id: entry["id"], path: [...path, "id"] });
-        declared.set(entry["id"], { type, optional: entry["optional"] === true });
+        declared.set(entry["id"], { type, optional: entry["optional"] === true, defaulted: def !== undefined });
       }
     });
     reportDuplicates(errors, ids, "param", "a view (each param id once)");
@@ -1721,6 +1733,22 @@ function checkParams(errors: Errors, doc: JsonObject): void {
       read(cond["value"], [...path, "value"], droppable, "inside an or or a not");
     }
   };
+
+  // The buttons have `step` to fall back on, so an increment's param must be one that may go unset.
+  const sections: unknown[] = Array.isArray(doc["sections"]) ? doc["sections"] : [];
+  sections.forEach((section: unknown, i) => {
+    if (!isObject(section) || !Array.isArray(section["items"])) return;
+    section["items"].forEach((item: unknown, j: number) => {
+      if (!isObject(item) || !isParamRef(item["increment"])) return;
+      const path: Path = ["sections", i, "items", j, "increment"];
+      read(item["increment"], path, true, "as an increment");
+      const id = item["increment"].param;
+      const param = declared.get(id);
+      if (!param) return;
+      if (param.type !== "number") errors.add([...path, "param"], "invalid-value", `"increment" needs a number param, but "${id}" is ${typeof param.type === "string" ? `a ${param.type} param` : "not one"}.`, 'Declare it with "type": "number".');
+      else if (!param.optional && !param.defaulted) errors.add([...path, "param"], "invalid-value", `Param "${id}" says how far a button moves, so the form must not wait for it.`, `Make "${id}" "optional": true (while it is unset the buttons move by "step"), or give it a default.`);
+    });
+  });
 
   // An unset optional param gives a new record no starting value, which has only one meaning.
   if (Array.isArray(doc["initial"])) doc["initial"].forEach((entry: unknown, i) => isObject(entry) && isParamRef(entry["value"]) && read(entry["value"], ["initial", i, "value"], true, "as a starting value"));
@@ -1957,6 +1985,7 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
         checkConditionFields(item.requiredWhen, [...itemPath, "requiredWhen"], checkField);
         checkDates(item.visibleWhen, [...itemPath, "visibleWhen"]);
         checkDates(item.requiredWhen, [...itemPath, "requiredWhen"]);
+        checkIncrementFits(errors, view, entity, item, itemPath);
       });
     });
     return;
@@ -1991,6 +2020,32 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
   checkRecordActionRefs(errors, view, entity);
   checkCompareFields(errors, view, entity);
   if (view.rowAction) checkRowActionTarget(errors, view, entity, idx);
+}
+
+/**
+ * An `increment` against its field (RFC 0013 item 17): a number field, and a fixed value or a param's default
+ * that is a whole number of its steps, so that a press from a value that can be saved gives another one.
+ */
+function checkIncrementFits(errors: DocumentError[], view: FormView, entity: EntityDocument, item: FormItem, itemPath: Path): void {
+  const field = entity.fields.find((f) => f.id === item.field);
+  if (item.increment === undefined || field === undefined) return;
+  const add = (path: Path, message: string, hint: string): void => void errors.push({ path: jsonPointer(path), code: "invalid-value", message, hint, document: view.id });
+  if (field.type !== "number") {
+    add([...itemPath, "increment"], `"increment" is for number fields, but "${field.id}" is a ${field.type} field.`, 'Remove "increment".');
+    return;
+  }
+  const check = (value: number, path: Path, what: string): void => {
+    if (stepIncrement(value, field.step) !== undefined) return;
+    add(path, `${what} ${value} cannot be the increment of "${field.id}": ${value > 0 ? `the field moves in steps of ${field.step}` : "an increment is above 0"}.`, field.step === undefined ? "Use a number above 0." : `Use a multiple of ${field.step}.`);
+  };
+  if (typeof item.increment === "number") {
+    check(item.increment, [...itemPath, "increment"], "The number");
+    return;
+  }
+  const id = item.increment.param;
+  const at = (view.params ?? []).findIndex((p) => p.id === id);
+  const fallback = view.params?.[at]?.default;
+  if (typeof fallback === "number") check(fallback, ["params", at, "default"], "The default");
 }
 
 /**
@@ -3425,6 +3480,7 @@ function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs
     if (view.kind === "form") {
       const entity = idx.entities.get(view.entity);
       if (view.record) used.add(view.record.param);
+      for (const item of view.sections.flatMap(sectionItems)) if (isParamRef(item.increment)) used.add(item.increment.param);
       view.initial?.forEach((entry, i) => {
         if (!isParamRef(entry.value)) return;
         const param = declared.get(entry.value.param);

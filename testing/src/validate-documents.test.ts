@@ -499,6 +499,18 @@ const expected: Record<string, Picked[]> = {
   ],
   "compare-unknown-key.json": [{ path: "/columns/2/compare/against", code: "unknown-property", document: "t" }],
   // RFC 0013 item 1 (card 110a): params
+  // RFC 0013 item 17 (card 110n): how far a stepper button moves
+  "increment-negative.json": [{ "path": "/sections/0/items/0/increment", "code": "invalid-value", "document": "log" }],
+  "increment-not-a-multiple.json": [{ "path": "/sections/0/items/0/increment", "code": "invalid-value", "document": "log" }],
+  "increment-not-a-number.json": [{ "path": "/sections/0/items/0/increment", "code": "type", "document": "log" }],
+  "increment-on-text-field.json": [{ "path": "/sections/0/items/0/increment", "code": "invalid-value", "document": "log" }],
+  "increment-param-default-not-a-multiple.json": [{ "path": "/params/0/default", "code": "invalid-value", "document": "log" }],
+  "increment-param-default-zero.json": [{ "path": "/params/0/default", "code": "invalid-value", "document": "log" }],
+  "increment-param-extra-key.json": [{ "path": "/sections/0/items/0/increment/by", "code": "unknown-property", "document": "log", "allowed": ["param"] }],
+  "increment-param-required.json": [{ "path": "/sections/0/items/0/increment/param", "code": "invalid-value", "document": "log" }],
+  "increment-param-undeclared.json": [{ "path": "/sections/0/items/0/increment/param", "code": "unknown-reference", "document": "log", "allowed": [] }],
+  "increment-param-wrong-type.json": [{ "path": "/sections/0/items/0/increment/param", "code": "invalid-value", "document": "log" }],
+  "increment-zero.json": [{ "path": "/sections/0/items/0/increment", "code": "invalid-value", "document": "log" }],
   "initial-condition-object.json": [{ "path": "/initial/0/value", "code": "type", "document": "new_task" }],
   "initial-duplicate-field.json": [{ "path": "/initial/1/field", "code": "duplicate-id", "document": "new_task" }],
   "initial-empty-value.json": [{ "path": "/initial/0/value", "code": "invalid-value", "document": "new_task" }],
@@ -596,6 +608,7 @@ const validSetDir = new URL("../../fixtures/valid-sets/", import.meta.url);
 
 /** The exact warnings (and no errors) each whole-set valid fixture must yield. */
 const expectedSetWarnings: Record<string, { path: string; code: string; document: string | undefined }[]> = {
+  "increment.json": [],
   "movable-checklist.json": [],
   "table-group-by.json": [],
   "off-palette-colour.json": [{ path: "/fields/0/options/values/1/color", code: "empty", document: "thing" }],
