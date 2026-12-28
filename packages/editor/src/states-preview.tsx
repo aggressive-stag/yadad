@@ -71,7 +71,9 @@ function withView(documents: readonly Document[], ...views: readonly ViewDocumen
 /** The fields a form shows and the ones it requires in a state: the part of a form's rendering a condition changes. */
 function formFields(view: FormView, state: ViewState): string {
   if (state.render.kind !== "form") return "";
-  const { values, now } = state.render;
+  const { records, now } = state.render;
+  // A form with `record` shows what is typed over the record it is on.
+  const values = { ...records?.[0]?.values, ...state.render.values };
   const items = view.sections.flatMap(sectionItems); // RFC 0008/9: card 47b
   const shown = items.filter((i) => i.visibleWhen === undefined || evaluateCondition(i.visibleWhen, values, now, state.viewer));
   const required = shown.filter((i) => i.requiredWhen !== undefined && evaluateCondition(i.requiredWhen, values, now, state.viewer));

@@ -547,6 +547,7 @@ export function setFormItemLabel(view: FormView, fieldId: string, label: string 
 export function setFormRepeat(view: FormView, on: boolean): Result {
   const at = view.repeat !== undefined;
   if (on === (view.repeat === "batch")) return ok([]);
+  if (on && view.record !== undefined) return fail(["repeat"], "A form that edits one record cannot be a batch composer, which only creates.", "Turn off editing one record first.");
   return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(at, "/repeat", on ? "batch" : undefined)]);
 }
 
@@ -581,6 +582,20 @@ export function setStartFrom(view: FormView, entity: EntityDocument, from: FormS
     if (error) return { ok: false, error };
   }
   return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(view.startFrom !== undefined, "/startFrom", from as unknown as Json | undefined)]);
+}
+
+/**
+ * Sets or removes (undefined) the param that names the record a form edits (RFC 0013 item 4). A choice the
+ * document validator would refuse is refused in its words.
+ */
+export function setFormRecord(view: FormView, paramId: string | undefined): Result {
+  if (view.record?.param === paramId) return ok([]);
+  if (paramId !== undefined) {
+    const checked = validateDocument({ ...view, record: { param: paramId } });
+    const errors = checked.ok ? [] : checked.errors.filter((e) => /^\/(record|initial|startFrom)(\/|$)/.test(e.path));
+    if (errors[0]) return { ok: false, error: errors[0] };
+  }
+  return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(view.record !== undefined, "/record", paramId === undefined ? undefined : { param: paramId })]);
 }
 
 /** Child entities a sub-record section may point at: those carrying a reference back to the form's entity. */

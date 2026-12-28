@@ -9,6 +9,7 @@ import { flatIndex, insertIndex } from "./drag.js";
 import { useReportChange } from "./report-change.js";
 import { isDirty, redo, undo } from "./session.js";
 import { StartFromPanel, StartingValuesPanel } from "./starting-values-panel.js";
+import { RecordPanel } from "./record-panel.js";
 import { ParamsPanel } from "./params-panel.js";
 import { paramEntityIds } from "./param-entities.js";
 import { applyEdit, editRunner } from "./save-result.js";
@@ -555,7 +556,8 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, tables, 
           onPress={() => run(setFormRepeat(current, current.repeat !== "batch"), () => announce(current.repeat === "batch" ? "Batch composer off: one record per submit." : "Batch composer on: the host can offer this form as a batch."))}
         />
       </div>
-      <ParamsPanel view={current} entityIds={paramEntityIds(entity, { entities: entities ?? [] })} registry={registry} run={run} announce={announce} base={base} />
+      <ParamsPanel view={current} entityIds={paramEntityIds(entity, { entities: entities ?? [] })} registry={registry} run={run} announce={announce} base={base} keeps={(param) => (current.record?.param === param.id ? "The form edits the record this param names, so it stays." : undefined)} />
+      <RecordPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
       <StartingValuesPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
       <StartFromPanel view={current} entity={entity} tables={tables} registry={registry} run={run} announce={announce} base={base} />
       <Section id={`${base}-add`} title="Add to the form">

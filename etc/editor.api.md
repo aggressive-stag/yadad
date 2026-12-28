@@ -699,6 +699,9 @@ export function setFormItemCondition(view: FormView, fieldId: string, key: "visi
 export function setFormItemLabel(view: FormView, fieldId: string, label: string | undefined): Result;
 
 // @public
+export function setFormRecord(view: FormView, paramId: string | undefined): Result;
+
+// @public
 export function setFormRepeat(view: FormView, on: boolean): Result;
 
 // @public
