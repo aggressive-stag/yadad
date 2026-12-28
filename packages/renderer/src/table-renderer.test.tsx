@@ -288,7 +288,7 @@ describe("table drafts", () => {
     const id = await benchId(db);
     // A string in a number field: what a storage/schema drift produces, and
     // exactly what restoreDraft now flags instead of dropping.
-    storage.data.set(`yadad:draft:sets:${id}`, JSON.stringify({ values: { weight: "eighty-ish" }, entityRevision: 1, savedAt: Date.now(), recordVersion: "1" }));
+    storage.data.set(`yadad:draft:sets:${id}`, JSON.stringify({ values: { weight: "eighty-ish" }, entityRevision: 1, savedAt: Date.now(), recordVersion: (await db.findOne("workout_set", id))!.version }));
 
     await remount();
     fireEvent.click(within(screen.getAllByRole("row")[1]!).getByRole("button", { name: "Edit" }));

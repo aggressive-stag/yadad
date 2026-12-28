@@ -285,7 +285,9 @@ describe("FormRenderer with a record", () => {
     const changed = await db.update("task", a.id, { score: 8 }, { entityRevision: 2, baseVersion: a.version });
     mountForm(db, changed, { drafts: { store, debounceMs: 0 } });
     expect((screen.getByTestId("input-title") as HTMLInputElement).value).toBe("Draft title");
-    expect(screen.getByRole("status").textContent).toContain("The record changed elsewhere since then");
+    // Another field changed: taken over without a word (card 110u).
+    expect(screen.getByRole("status").textContent).toContain("Restored unsaved changes from");
+    expect(document.body.textContent).not.toContain("changed elsewhere");
   });
 });
 
