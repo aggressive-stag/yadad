@@ -616,6 +616,17 @@ The suite needs answers the protocol document does not give. These are the propo
 
 **State grid.** None new. **Components.** Yes: `InputProps` for a number gains `increment`. **Host code.** Workout log: none of its own; it passes the increment with the exercise. **Size.** Half a card.
 
+**Decided while building (card 110n).**
+
+- *A param must be `optional` or have a `default`.* A required one would replace the form with "nothing chosen yet" when a record has no increment of its own, against "with the param unset, the buttons move by `step`".
+- *A value of the wrong type is ignored like one that does not fit*, not treated as missing as item 1 does for other params, unless the form also reads that param in `initial`, `record` or for `startFrom`. It shows no data, so there is nothing to show wrongly.
+- *`null` and empty text are unset*, without a warning.
+- *An unusable value goes to `step`, not to the param's default.* A default that can never be used is refused by the validator.
+- *Larger than the range* is passed on; the component holds a press inside the limits.
+- *Multiples* are compared with a tolerance of a few rounding errors, and the increment is handed on as a whole number of steps, so `0.1 + 0.2` arrives as `0.3`.
+- *Where.* Form items only: not inline cells, checklist rows, quick filters or action inputs.
+- *With no `step`* any number above 0 is taken. The component rules (first press on an empty box, a value off the step, the limits) are in the reference, "How far a button moves".
+
 ## Fix without a contract change
 
 Found while checking the claims. Each is a bug or a wrong sentence, and none waits for a decision.

@@ -383,6 +383,14 @@ A number is stored as a number, and `format` says how people read and type it:
 
 The record holds `90`; cells show `01:30` and the form takes `1:30`. `{ "decimals": 1 }` writes `150` as `150.0`, with a decimal comma for a viewer whose locale has one. See [how a number is written](reference.md#how-a-number-is-written).
 
+Stepper buttons move by `step`, which also says what is valid. A form item can size the press on its own, with a number or a [param](reference.md#params):
+
+```json
+{ "field": "rest_s", "increment": 15 }
+```
+
+See [how far a button moves](reference.md#how-far-a-button-moves).
+
 ## Interlude: "since Monday", and words for an empty table
 
 A filter can follow the calendar. `{ "startOf": "week" }` is this Monday in the viewer's zone, on a `date` or `datetime` field, and it moves on by itself at midnight. `emptyText` says what an empty result means:

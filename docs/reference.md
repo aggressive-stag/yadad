@@ -110,6 +110,37 @@ The locale is the `formatting.locale` prop of the renderer, and the environment'
 
 In code, `formatNumberValue`, `numberInputText`, `parseNumberText` and `formatMeasureValue` are exported by `@yadad/runtime`.
 
+### How far a button moves
+
+A number input may have stepper buttons. They move by the field's `step`, which also says which values are valid: a weight with a `step` of 0.5 takes ten presses to go up 5. `increment` on the field's form item sizes the press alone (RFC 0013 item 17).
+
+```json
+{
+  "kind": "form", "specVersion": 10, "id": "log_set", "entity": "set_entry", "revision": 1, "dataSource": "default",
+  "params": [{ "id": "weight_increment", "label": "Weight increment", "type": "number", "optional": true }],
+  "sections": [{ "id": "main", "items": [
+    { "field": "weight", "increment": { "param": "weight_increment" } },
+    { "field": "duration_s", "increment": 15 }
+  ] }]
+}
+```
+
+- **It changes the buttons only.** What may be typed and saved is still `step`, `min` and `max`, and documents without the key behave as before.
+- **A number** must be above 0 and, when the field has a `step`, a multiple of it (0.3 is a multiple of 0.1). Anything else is refused by the validator. A field without a `step` takes any, and gets buttons too.
+- **A param** must be a `number` param that is `optional` or has a `default`, so that a missing increment never holds the form back. While it is unset (nothing passed, `undefined`, `null` or empty text) the default applies, else the buttons move by `step`. A value that is not a number above 0, or not a multiple of the field's `step`, is ignored with a console warning and the buttons move by `step`, default or not. Unlike other params, a value of the wrong type does not make the form show "nothing chosen yet", unless the form also reads the same param elsewhere. It may change while the form is open: the buttons follow, and what was typed stays.
+- **Larger than the range** (500 on a field from 0 to 100) is allowed: a press stops at the limit.
+- **In other units.** A field with a `format` moves in its stored unit: 15 on a duration is 15 seconds.
+- **Where it applies:** every form, so a new record, an edit, each row of a batch composer, [a form for one record](#a-form-for-one-record) and a table's, calendar's or board's edit dialog. It does **not** apply to inline cell edits, checklist rows, quick filters or action inputs, which have no form item.
+
+**What the component set does.** A number's `Input` gets `increment` (absent without a usable one). A set with stepper buttons shows them when the field has a `step` or `increment` is given, and on a press:
+
+- with no value, gives 0 held inside `min` and `max` (on the step), without adding anything;
+- otherwise adds or takes away `increment ?? step`, exact to the decimals of the value, the increment and the step;
+- if the result is off the step (the value typed was), goes back to the last value on `min` (or 0) + n × `step` that does not pass the result, so from 102.3 with 5 and a step of 0.5, up gives 107 and down 97.5;
+- holds the result inside `min` and the last value on the step that is not above `max`.
+
+The box keeps `field.step`, `min` and `max`, so arrow keys in it still move by the step. A set that ignores `increment` moves by `step`, as before.
+
 ## Viewer
 
 A **viewer** document declares the facts a host can tell the renderers about the person looking: a role, a plan, a flag. Conditions read them with `viewerIn`. A set has at most one. It draws nothing. The facts are `select` (2 to 8 values) or `boolean`, each with a `default`; pick the least privileged default, because it is what a viewer gets when the host says nothing.
@@ -174,10 +205,11 @@ A **param** is a value chosen while the app runs: a day, a record, a search text
 - The type must fit the field: a `text` param goes with a text or select field (and `contains`), `number`, `boolean`, `date` and `datetime` with a field of the same type, and a `reference` with a reference field that points at the same entity.
 - A quick filter's `default` may be `{ "param": "<id>" }` (select, text, boolean and reference fields), or a number, date or datetime range may read one in `from` or `to`. The param sets where the filter starts; the viewer can still change or clear it.
 - A calendar may say `"anchor": { "param": "<id>" }`, naming a `date` param: it opens on the period holding that day. Previous and Next stay the viewer's.
+- A form item's `increment` may read a `number` param: it sizes that field's stepper buttons ([how far a button moves](#how-far-a-button-moves)).
 
 **An unset optional param drops its comparison**, but only where "dropped" has one meaning: at the top of a filter, or directly inside `and` conditions from the top. Inside `or` or `not` it is an error, because there dropping could mean everything or nothing.
 
-**A missing required param means no query.** The view shows "Status: nothing chosen yet." and asks the server for nothing. A value of the wrong type (a mangled link) counts as missing, even for a param with a default or an optional one: falling back would show other data than the link asked for.
+**A missing required param means no query.** The view shows "Status: nothing chosen yet." and asks the server for nothing. A value of the wrong type (a mangled link) counts as missing, even for a param with a default or an optional one: falling back would show other data than the link asked for. A param only a form item's `increment` reads is the exception: it shows no data, so a value it cannot use leaves the form as it is.
 
 **Params pass by id.** When one view embeds or opens another (a dashboard widget, `addForm`, `editForm`, `rowAction`), the outer view must declare every param the inner one requires (except those a [`param` row action](#row-actions) binds), with the same type, and a same-named param must have the same type on both. The host passes one object for the whole page: a view reads the ids it declares and ignores the rest. A param nothing reads is a warning.
 
