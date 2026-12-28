@@ -58,7 +58,10 @@ export function contextFor(state: SourceViewState, view: ViewDocument, docs: rea
   if (state.render.kind === "form" && entity && Object.keys(state.render.values).length > 0) {
     const data = new Map<string, string>();
     const store = createDraftStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) });
-    store.save(state.render.view, view.kind === "form" ? formDraftId(entity, view, state.render.params, { now: state.render.now, viewer: state.viewer }) : undefined, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime() });
+    const id = view.kind === "form" ? formDraftId(entity, view, state.render.params, { now: state.render.now, viewer: state.viewer }) : undefined;
+    // Typed over the record as this state holds it: without its version the form would ask about every value.
+    const record = state.render.records?.find((r) => r.id === id);
+    store.save(state.render.view, id, { values: state.render.values, entityRevision: entity.revision, savedAt: state.render.now.getTime(), ...(record ? { recordVersion: record.version } : {}) });
     drafts = { store };
   }
   return { view, entity, documents: docs, registry, adapter, dataSources, drafts, now, viewer: state.viewer, omitViewer: state.omitViewer === true, onOpen: () => undefined };

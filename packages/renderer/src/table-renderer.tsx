@@ -1,6 +1,6 @@
 import { MAX_ROW_ACTION_DEPTH, conditionFields, jsonPointer } from "@yadad/core";
 import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableRowGroup, TableView } from "@yadad/core";
-import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, formatNumberValue, groupSort, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, rowGroups, setTypedValue, submitEdit, visibleColumns, withoutUnchanged, fieldWithUnit, numberUnit } from "@yadad/runtime";
+import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, draftBasis, draftWas, editFormOffered, compareCells, emptyFormState, formatNumberValue, groupSort, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, rowGroups, sameFieldValue, setTypedValue, submitEdit, unseenChanges, visibleColumns, withoutUnchanged, fieldWithUnit, numberUnit } from "@yadad/runtime";
 import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FocusEvent, ReactNode, RefObject } from "react";
@@ -25,6 +25,7 @@ import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
 import { ParamsGate, useParamScope } from "./params.js";
 import { sameContent } from "./use-stable.js";
 import { applyWrite, rebaseHeld, useRecordWrites } from "./record-writes.js";
+import { UnseenNote } from "./unseen-note.js";
 
 export interface TableRendererProps {
   /**
@@ -176,6 +177,10 @@ interface Editing {
   readonly state: FormState;
   /** The params the edit was last seen listed under. */
   readonly at: Asked;
+  /** What the typed fields were typed over; a typed field missing from it is not known (card 110u). */
+  readonly was: RecordValues;
+  /** The version a restored draft was typed on. */
+  readonly version?: string;
   /** The save was refused because the record changed: offer to load it. */
   readonly conflict?: boolean | undefined;
   /** The fields that came back different, once the latest record was loaded: all of them, the typed ones replaced by a save. */
@@ -764,6 +769,18 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     ));
   }, [rows, edges, shownColumns, entity]);
 
+  /** An open row edit as it is stored. */
+  const draftOf = ({ record, state, was, version }: Editing) => ({
+    values: state.values,
+    entityRevision: entity.revision,
+    savedAt: Date.now(),
+    ...draftBasis(entity, state.values, was, record, [version], formatting?.timeZone),
+    ...(state.units ? { units: state.units } : {}),
+  });
+  /** The typed fields whose save would replace a value not shown yet (a restored draft, card 110u). */
+  const unseenIn = ({ record, state, was }: Editing): readonly string[] =>
+    unseenChanges(entity, state.values, was, record.values, formatting?.timeZone).filter((f) => canEditField(record, f));
+
   // Drafts (the form's rule): typed input in the open row edit is stored after a pause; a
   // restored draft alone never rewrites the store. An emptied edit clears the stored draft.
   useEffect(() => {
@@ -771,7 +788,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     const { record, state } = editing;
     const timer = setTimeout(() => {
       if (Object.keys(state.values).length === 0) store.clear(view.id, record.id);
-      else store.save(view.id, record.id, { values: state.values, ...(state.units ? { units: state.units } : {}), entityRevision: entity.revision, savedAt: Date.now(), recordVersion: record.version });
+      else store.save(view.id, record.id, draftOf(editing));
     }, debounceMs);
     return () => clearTimeout(timer);
   }, [store, debounceMs, view.id, entity.revision, editing]);
@@ -855,6 +872,10 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
 
   async function saveEdit(): Promise<void> {
     if (!adapter || !editing || saving || held.length > 0 || writes.busy(entity.id, editing.record.id)) return;
+    if (unseenIn(editing).length > 0) {
+      setEditing({ ...editing, conflict: true, state: { ...editing.state, errors: [{ path: "", code: "conflict", message: "Nothing was saved.", hint: "Load the latest version first, then save." }] } });
+      return;
+    }
     setSaving(true);
     const flight = writes.start(entity.id, editing.record);
     const result = await submitEdit(entity, editing.record, editing.state.values, adapter);
@@ -898,8 +919,17 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       return;
     }
     const record = latest;
-    const changed = entity.fields.filter((f) => shownColumns.some((c) => c.field === f.id) && JSON.stringify(held.record.values[f.id] ?? null) !== JSON.stringify(record.values[f.id] ?? null)).map((f) => f.id);
-    setEditing((e) => (e === undefined || e.record.id !== record.id ? e : { ...e, record, conflict: false, changed, state: { ...e.state, errors: [] } }));
+    // Changed since the person saw it: by this read, or (a restored draft) since it was typed over.
+    const before = unseenChanges(entity, held.state.values, held.was, record.values, formatting?.timeZone);
+    const changed = entity.fields
+      .filter((f) => before.includes(f.id) || (shownColumns.some((c) => c.field === f.id) && JSON.stringify(held.record.values[f.id] ?? null) !== JSON.stringify(record.values[f.id] ?? null)))
+      .map((f) => f.id);
+    const was = Object.fromEntries(entity.fields.map((f) => [f.id, record.values[f.id] ?? null]));
+    setEditing((e) => {
+      if (e === undefined || e.record.id !== record.id) return e;
+      const { version: _version, ...rest } = e;
+      return { ...rest, record, was, conflict: false, changed, state: { ...e.state, errors: [] } };
+    });
   }
   /** Open a row's in-place edit, restoring its unsaved draft when one is stored. */
   const openEdit = (record: DataRecord): void => {
@@ -911,17 +941,18 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     }
     const draft = store?.load(view.id, record.id);
     let restoredDraft = draft ? restoreDraft(entity, draft, record.version) : null;
-    if (draft && restoredDraft && draft.recordVersion === record.version) {
-      // A draft from an older version may hold a field that was put back to what the record holds.
+    if (draft && restoredDraft) {
+      // What the record already holds replaces nothing: put back, or set to the same by someone else.
       const values = withoutUnchanged(entity, restoredDraft.values, record.values, formatting?.timeZone);
       if (Object.keys(values).length !== Object.keys(restoredDraft.values).length) {
         if (Object.keys(values).length === 0) store?.clear(view.id, record.id);
-        else store?.save(view.id, record.id, { ...draft, values });
+        else store?.save(view.id, record.id, { ...draft, values, ...(draft.was !== undefined ? { was: Object.fromEntries(Object.entries(draft.was).filter(([f]) => f in values)) } : {}) });
         restoredDraft = Object.keys(values).length === 0 ? null : { ...restoredDraft, values, invalidFields: restoredDraft.invalidFields.filter((e) => e.path.slice(1) in values) };
       }
     }
     setRestored(restoredDraft ?? undefined);
-    setEditing({ record, at, state: restoredDraft ? { values: restoredDraft.values, ...(restoredDraft.units ? { units: restoredDraft.units } : {}), errors: numberTextErrors(entity.fields, restoredDraft.values, restoredDraft.invalidFields, formatting?.locale) } : emptyFormState });
+    const was = draft && restoredDraft ? draftWas(draft, restoredDraft.values, record) : {};
+    setEditing({ record, at, was, ...(restoredDraft && draft?.recordVersion !== undefined ? { version: draft.recordVersion } : {}), state: restoredDraft ? { values: restoredDraft.values, ...(restoredDraft.units ? { units: restoredDraft.units } : {}), errors: numberTextErrors(entity.fields, restoredDraft.values, restoredDraft.invalidFields, formatting?.locale) } : emptyFormState });
   };
 
   const forget = (recordId: string): void =>
@@ -949,7 +980,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       }
       if (Object.keys(editing.state.values).length > 0) {
         // Written now: the debounced write below is dropped when the edit closes.
-        store?.save(view.id, editing.record.id, { values: editing.state.values, ...(editing.state.units ? { units: editing.state.units } : {}), entityRevision: entity.revision, savedAt: Date.now(), recordVersion: editing.record.version });
+        store?.save(view.id, editing.record.id, draftOf(editing));
         setSetAside((m) => new Map(m).set(editing.record.id, editing));
       }
       typed.current = false;
@@ -974,7 +1005,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     typed.current = false;
     store?.clear(view.id, editing?.record.id);
     setRestored(undefined);
-    setEditing((e) => (e ? { ...e, state: emptyFormState } : e));
+    setEditing((e) => (e ? { ...e, was: {}, state: emptyFormState } : e));
   };
 
   /** The unit a number of the open edit is in: what was typed goes by the viewer as they are, the rest by the record. */
@@ -998,8 +1029,11 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       setEditing((e) => {
         if (e) typed.current = true;
         if (!e) return e;
-        const next = setTypedValue(e.state, field, v, e.record.values[field.id], formatting?.timeZone);
-        return { ...e, state: stampTyped(entity.fields, next, field.id, v, { ...e.record.values, ...e.state.values }, (f, values, typedValues) => unitNow(e.record, f, values, typedValues)) };
+        const current = e.record.values[field.id];
+        // A field not typed in yet, or typed to what the record holds, is typed over what is in front of the person.
+        const fresh = !(field.id in e.state.values) || sameFieldValue(field, e.state.values[field.id], current, formatting?.timeZone);
+        const next = setTypedValue(e.state, field, v, current, formatting?.timeZone);
+        return { ...e, ...(fresh ? { was: { ...e.was, [field.id]: current ?? null } } : {}), state: stampTyped(entity.fields, next, field.id, v, { ...e.record.values, ...e.state.values }, (f, values, typedValues) => unitNow(e.record, f, values, typedValues)) };
       });
     return renderInput(
       registry,
@@ -1083,7 +1117,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
             }}
           />
         ))}
-        {editing?.conflict === true && (
+        {editing !== undefined && (editing.conflict === true || unseenIn(editing).length > 0) && (
           <span data-yadad-row-latest={record.id}>
             <Button label="Load the latest version" type="button" variant="secondary" disabled={saving} onPress={() => void loadLatest()} />
           </span>
@@ -1245,7 +1279,6 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
             <>
               {restored.revisionChanged && <p>This table has changed since then. Check the restored values before saving.</p>}
               {restored.droppedFields.length > 0 && <p>Some values belong to fields this table no longer has and were left out.</p>}
-              {restored.recordChanged && <p>The record changed elsewhere since then. Saving may report a conflict.</p>}
               <Button label="Discard" type="button" variant="secondary" disabled={saving} onPress={discardDraft} />
             </>
           </Section>
@@ -1337,10 +1370,28 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       {recordActions.dialog}
       {editErrors.length > 0 && <ErrorSummary id={editErrorsId} errors={editErrors} />}
       {editing !== undefined && relabelledNumbers(entity, units, editing.record, editing.state.values, formatting?.locale).map((r) => <p key={r.id} role="status" data-yadad-table-units="">{r.text}</p>)}
+      {editing !== undefined && unseenIn(editing).length > 0 && (
+        <UnseenNote
+          id={view.id}
+          of="table"
+          sure={fieldsIn(entity, unseenIn(editing)).filter((f) => f.id in editing.was)}
+          unsure={fieldsIn(entity, unseenIn(editing)).filter((f) => !(f.id in editing.was))}
+          show={(fields) => {
+            // The row as last read, when it is listed: it may be newer than what the edit holds.
+            const read = (rows.status === "loaded" ? rows.items.find((r) => r.id === editing.record.id) : undefined) ?? editing.record;
+            return fields.map((field, i) => (
+              <span key={field.id}>
+                {i > 0 && ", "}
+                {field.label} (now {isEmptyValue(read.values[field.id]) ? "empty" : renderDisplay(registry, units.field(field, read), read.values[field.id], references, formatting)})
+              </span>
+            ));
+          }}
+        />
+      )}
       {editing?.changed !== undefined && (
         <div role="status" data-yadad-table-loaded-latest="">
           <p>Loaded the latest version. What you typed is kept.</p>
-          {columns.filter((c) => editing.changed?.includes(c.field.id)).map(({ field }) => (
+          {fieldsIn(entity, editing.changed, columns.map((c) => c.field.id)).map((field) => (
             <p key={field.id} data-yadad-table-changed={field.id}>
               {`${field.label} is now: `}
               {renderDisplay(registry, units.field(field, editing.record), editing.record.values[field.id], references, formatting)}
@@ -1409,6 +1460,14 @@ function useRowFocus(root: RefObject<HTMLDivElement | null>): { readonly onFocus
     },
   };
 }
+
+/** The entity's fields among `ids`: those of `first` in that order (the columns), then the rest. */
+function fieldsIn(entity: EntityDocument, ids: readonly string[], first: readonly string[] = []): readonly Field[] {
+  const rank = (f: Field): number => (first.includes(f.id) ? first.indexOf(f.id) : first.length);
+  return entity.fields.filter((f) => ids.includes(f.id)).sort((a, b) => rank(a) - rank(b));
+}
+
+const isEmptyValue = (v: FieldValue | undefined): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
 /** A compare column by what it compares, so two columns over one field keep their own diffs. */
 const diffKey = (c: { readonly field: string; readonly compare?: TableView["columns"][number]["compare"] }): string => JSON.stringify([c.field, c.compare]);

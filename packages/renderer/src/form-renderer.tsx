@@ -1,6 +1,6 @@
 import { conditionFields, isParamRef, jsonPointer, sectionItems } from "@yadad/core";
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormItem, FormSection, FormView, ParamValue, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
-import { applyFormRules, canEditField, canUpdate, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, setFieldValue, setTypedValue, startingDraftId, startingValues, submitBatchCreate, submitEdit, submitForm, withoutUnchanged, fieldWithUnit, viewerUnitKey } from "@yadad/runtime";
+import { applyFormRules, canEditField, canUpdate, draftBasis, draftWas, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, sameFieldValue, setFieldValue, setTypedValue, startingDraftId, startingValues, submitBatchCreate, submitEdit, submitForm, unseenChanges, withoutUnchanged, fieldWithUnit, viewerUnitKey } from "@yadad/runtime";
 import type { DraftStore, FormState, ReadyParams, RestoredDraft, SubmitResult } from "@yadad/runtime";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -12,6 +12,7 @@ import { isFormattedNumber, numberTextErrors } from "./number-entry.js";
 import type { CommonInputProps, FieldFormatting } from "./fields.js";
 import { useReferences } from "./references.js";
 import { SubRecordChecklist } from "./sub-records.js";
+import { UnseenNote } from "./unseen-note.js";
 import { useViewerSetup } from "./viewer.js";
 import { heldUnits, relabelledNumbers, stampTyped, useUnits, withTypedUnit, withUnits } from "./units.js";
 import type { HeldUnit } from "./units.js";
@@ -199,6 +200,32 @@ function useGatingView(full: FormView, handed: boolean, named: boolean, document
   }, [full, handed, named, documents]);
 }
 
+/** What typed values were typed over (`was`, by field; a field missing from it is not known), and the version a restored draft was typed on. */
+interface Over {
+  readonly was: RecordValues;
+  readonly version?: string;
+}
+
+const NOTHING_OVER: Over = { was: {} };
+
+type Restored = RestoredDraft & { readonly over: Over };
+
+/** A field with what the record holds in it, to name beside what was typed. */
+interface Theirs {
+  readonly field: Field;
+  readonly label: string;
+  readonly theirs: FieldValue | undefined;
+}
+
+function shownTheirs(entity: EntityDocument, typed: RecordValues, record: DataRecord | undefined): readonly Theirs[] {
+  return entity.fields.filter((f) => f.id in typed).map((field) => ({ field, label: field.label, theirs: record?.values[field.id] }));
+}
+
+/** Every field of a record the person has now been shown. */
+function allValues(entity: EntityDocument, record: DataRecord): RecordValues {
+  return Object.fromEntries(entity.fields.map((f) => [f.id, record.values[f.id] ?? null]));
+}
+
 /** What a create form holds for one set of values it is about: kept while another one is being filled in. */
 interface SetAside {
   state: FormState;
@@ -269,7 +296,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     else if (shares) store?.save(view.id, id, { ...stored, values: left });
   };
   /** The stored draft fitted to what the form is on now, without values nobody changed. */
-  const restore = (id: string | undefined, rec: DataRecord | undefined): RestoredDraft | null => {
+  const restore = (id: string | undefined, rec: DataRecord | undefined): Restored | null => {
     const draft = store?.load(view.id, id);
     if (!draft) return null;
     const next = restoreDraft(entity, draft, rec?.version);
@@ -280,19 +307,20 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       const onForm = new Set(view.sections.flatMap(sectionItems).map((i) => i.field));
       const replaced = new Set((view.initial ?? []).map((e) => e.field).filter((f) => !onForm.has(f)));
       values = Object.fromEntries(Object.entries(values).filter(([f]) => !replaced.has(f)));
-    } else if (draft.recordVersion === rec.version) {
-      // A draft from an older version may hold a field that was put back to what the record holds.
+    } else {
+      // What the record already holds replaces nothing: put back, or set to the same by someone else.
       values = withoutUnchanged(entity, values, rec.values, zone);
     }
+    const over: Over = rec === undefined ? NOTHING_OVER : { was: draftWas(draft, values, rec), ...(draft.recordVersion !== undefined ? { version: draft.recordVersion } : {}) };
     if (Object.keys(values).length !== Object.keys(next.values).length) {
       if (Object.keys(values).length === 0) {
         store?.clear(view.id, id);
         return null;
       }
-      store?.save(view.id, id, { ...draft, values });
+      store?.save(view.id, id, { ...draft, values, ...(draft.was !== undefined ? { was: Object.fromEntries(Object.entries(draft.was).filter(([f]) => f in values)) } : {}) });
     }
     own(id, store?.load(view.id, id)?.values ?? {});
-    return { ...next, values, invalidFields: next.invalidFields.filter((e) => e.path.slice(1) in values) };
+    return { ...next, values, over, invalidFields: next.invalidFields.filter((e) => e.path.slice(1) in values) };
   };
   const fromDraft = (draft: RestoredDraft | null): FormState => (draft ? { values: draft.values, errors: numberTextErrors(entity.fields, draft.values, draft.invalidFields, formatting?.locale), ...(draft.units === undefined ? {} : { units: draft.units }) } : emptyFormState);
 
@@ -302,6 +330,8 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   const [seenRecord, setSeenRecord] = useState(record);
   const [restored, setRestored] = useState<RestoredDraft | null>(initial);
   const [state, setState] = useState<FormState>(() => fromDraft(initial));
+  // What the typed values were typed over: a value the person has not seen is not replaced (card 110u).
+  const [over, setOver] = useState<Over>(initial?.over ?? NOTHING_OVER);
   const [saving, setSaving] = useState(false);
   /** A later read brought a change to a field the person has typed in: the form keeps the version it held. */
   const [stale, setStale] = useState(false);
@@ -312,7 +342,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   }
 
   // After "Load the latest version": which typed fields the other change touched too, to say so beside the form.
-  const [loadedLatest, setLoadedLatest] = useState<{ readonly clashes: readonly { readonly field: Field; readonly label: string; readonly theirs: FieldValue | undefined }[] } | null>(null);
+  const [loadedLatest, setLoadedLatest] = useState<{ readonly clashes: readonly (Theirs & { readonly unsure: boolean })[] } | null>(null);
   // Only input typed in this session is written back, so restoring alone never touches the stored draft.
   const typed = useRef(false);
   // When the person last typed. A draft carries this time, never the time an effect happened to rerun.
@@ -359,6 +389,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     setRestored(next);
     setLoadedLatest(null);
     setState(fromDraft(next));
+    setOver(next?.over ?? NOTHING_OVER);
   } else if (record === undefined && draftId !== aboutId) {
     const from = aboutId ?? "";
     const typedHere = isBatch ? rows.some((r) => Object.keys(r.values).length > 0) : Object.keys(state.values).length > 0;
@@ -452,7 +483,6 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     if (!store || !typed.current || isBatch) return;
     const savedAt = typedAt.current; // when the person typed: a sign-out after this moment drops the write
     const recordId = subject;
-    const recordVersion = base?.version;
     const write = (): void => {
       // Store what the form would save, so hidden clearWhenHidden values are not kept.
       let values = state.values;
@@ -462,17 +492,19 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       }
       if (Object.keys(values).length === 0) clearDraft(recordId);
       else {
-        const kept = shares ? others(recordId, store.load(view.id, recordId)?.values ?? {}) : {};
-        const stored = shares ? store.load(view.id, recordId)?.units : undefined;
-        const typedIn = Object.fromEntries(Object.entries({ ...stored, ...state.units }).filter(([f]) => f in values || f in kept));
-        store.save(view.id, recordId, { values: { ...kept, ...values }, entityRevision: entity.revision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}), ...(Object.keys(typedIn).length > 0 ? { units: typedIn } : {}) });
+        const stored = shares ? store.load(view.id, recordId) : null;
+        const kept = shares ? others(recordId, stored?.values ?? {}) : {};
+        const merged = { ...kept, ...values };
+        const typedIn = Object.fromEntries(Object.entries({ ...(stored?.units ?? {}), ...state.units }).filter(([f]) => f in values || f in kept));
+        const was = base && { ...(stored ? draftWas(stored, kept, base) : {}), ...Object.fromEntries(Object.entries(over.was).filter(([f]) => f in values)) };
+        store.save(view.id, recordId, { values: merged, entityRevision: entity.revision, savedAt, ...(base && was ? draftBasis(entity, merged, was, base, [over.version, stored?.recordVersion], zone) : {}), ...(Object.keys(typedIn).length > 0 ? { units: typedIn } : {}) });
         own(recordId, values);
       }
     };
     pendingWrite.current = write;
     const timer = setTimeout(flushPending, debounceMs);
     return () => clearTimeout(timer);
-  }, [store, debounceMs, entity, view, state.values, state.units, starting, viewer, isBatch, base, subject, flushPending]);
+  }, [store, debounceMs, entity, view, state.values, state.units, starting, viewer, isBatch, base, over, subject, flushPending]);
   // Input typed in the last `debounceMs` must not be lost when the form is handed another record
   // (the cleanup runs when `seenRecord` changes), unmounts, or the page is hidden or closed.
   useEffect(() => {
@@ -515,7 +547,9 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   const refEntities = entities ?? documents?.entities;
   const shownRefs = view.sections.flatMap((s) => sectionItems(s).flatMap((i) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === i.field)));
   // The other side's values of clashing reference fields need their labels too.
-  const clashWants = (loadedLatest?.clashes ?? []).flatMap((c) => (c.field.type === "reference" && typeof c.theirs === "string" && c.theirs !== "" ? [{ field: c.field, id: c.theirs }] : []));
+  // The record as last read, for naming what someone else's change left in a field not loaded yet.
+  const theirRecord = seenRecord !== undefined && seenRecord.id === base?.id ? seenRecord : base;
+  const clashWants = [...(loadedLatest?.clashes ?? []), ...(base === undefined ? [] : shownTheirs(entity, state.values, theirRecord))].flatMap((c) => (c.field.type === "reference" && typeof c.theirs === "string" && c.theirs !== "" ? [{ field: c.field, id: c.theirs }] : []));
   const wants = [...clashWants, ...(isBatch ? rows.map((r, i) => ({ ...startingFor(i), ...r.values })) : [current]).flatMap((values) =>
     shownRefs.flatMap((field) => {
       const value = values[field.id];
@@ -554,6 +588,10 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   const gone = loaded?.gone;
   const itemFields = view.sections.flatMap((s) => sectionItems(s).map((i) => i.field));
   const canSave = gone === undefined && (base === undefined || (canUpdate(base) && (itemFields.length === 0 || itemFields.some((f) => !locked(f)))));
+  // Typed values whose save would replace something not shown yet (a restored draft, card 110u): only those
+  // the save would send count.
+  const sends = base && canSave ? formEditPatch(entity, view, base, sendable, viewer, zone).patch : {};
+  const unseen = base ? shownTheirs(entity, Object.fromEntries(unseenChanges(entity, sendable, over.was, base.values, zone).filter((f) => f in sends).map((f) => [f, sendable[f]!])), theirRecord) : [];
   // Errors for fields not on screen (hidden or not in this view) go in the summary.
   const shown = new Set(view.sections.flatMap((s) => sectionItems(s).map((i) => i.field)).filter((id) => !rules.hidden.has(id)));
   /** An error on a field the person can not see, about a value the form itself started it with: say whose it is. */
@@ -639,8 +677,10 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       setStale(false);
       setRestored(null);
       setState((s) => ({ values: left, errors: [], ...(s.units === undefined ? {} : { units: s.units }) }));
-      if (base) setBase(result.record);
-      else {
+      if (base) {
+        setBase(result.record);
+        setOver({ was: allValues(entity, result.record) });
+      } else {
         startOver();
         copy.saved(result.record, sentSave);
       }
@@ -677,12 +717,12 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       return;
     }
     const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-    const clashes = Object.keys(state.values)
-      .filter((id) => !same(base.values[id], latest.values[id]) && !same(state.values[id], latest.values[id]))
-      .flatMap((id) => {
-        const field = entity.fields.find((f) => f.id === id);
-        return field ? [{ field, label: field.label, theirs: latest.values[id] }] : [];
-      });
+    // Changed since the person saw it: by this read, or (a restored draft) since it was typed over.
+    const before = unseenChanges(entity, state.values, over.was, latest.values, zone);
+    const clashes = shownTheirs(entity, state.values, latest)
+      .filter(({ field: { id } }) => !same(state.values[id], latest.values[id]) && (!same(base.values[id], latest.values[id]) || before.includes(id)))
+      .map((c) => ({ ...c, unsure: !(c.field.id in over.was) && same(base.values[c.field.id], latest.values[c.field.id]) }));
+    setOver({ was: allValues(entity, latest) });
     setBase(latest);
     setState((s) => ({ ...s, errors: [] }));
     setStale(false);
@@ -734,6 +774,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     setRestored(null);
     setStale(false);
     setState(emptyFormState);
+    setOver(NOTHING_OVER);
     copy.reset();
   };
 
@@ -742,6 +783,10 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (saving || !canSave) return;
+    if (unseen.length > 0) {
+      setState((s) => ({ ...s, errors: [{ path: "", code: "conflict", message: "Nothing was saved.", hint: "Load the latest version first, then save." }] }));
+      return;
+    }
     const at = Date.now();
     if (view.startFrom !== undefined && !base && pressedAt.current !== null && at - pressedAt.current < DOUBLE_PRESS_MS) return;
     pressedAt.current = at;
@@ -789,6 +834,10 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       typed.current = true;
       typedAt.current = Date.now();
       pressedAt.current = null;
+      // A field not typed in yet, or typed to what the record holds, is typed over what is in front of the person.
+      if (base && (!(field.id in state.values) || sameFieldValue(field, state.values[field.id], base.values[field.id], zone))) {
+        setOver((o) => ({ ...o, was: { ...o.was, [field.id]: base.values[field.id] ?? null } }));
+      }
       copy.touch(rowIndex, field.id);
       // Over a loaded or a starting value, putting it back is typing nothing.
       const set = (s: FormState): FormState =>
@@ -850,7 +899,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
 
   // What the other side's value looks like, drawn by the field's own Display. A reference whose label
   // cannot be found (yet, or at all) names only the field, never a raw record id.
-  const theirValue = (c: { readonly field: Field; readonly label: string; readonly theirs: FieldValue | undefined }): ReactNode => {
+  const theirValue = (c: Theirs): ReactNode => {
     const empty = c.theirs === undefined || c.theirs === null || c.theirs === "" || (Array.isArray(c.theirs) && c.theirs.length === 0);
     if (empty) return `${c.label} (now empty)`;
     if (c.field.type === "reference" && typeof c.theirs === "string" && references.display(c.field, c.theirs).status !== "found") return c.label;
@@ -860,6 +909,15 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   // A row's error on a field that row does not show has nowhere else to go.
   // A clashing field that was put back since is no longer replaced by a save.
   const clashes = (loadedLatest?.clashes ?? []).filter((c) => c.field.id in state.values);
+  const listed = (list: readonly Theirs[]): ReactNode =>
+    list.map((c, i) => (
+      <span key={c.field.id}>
+        {i > 0 && ", "}
+        {theirValue(c)}
+      </span>
+    ));
+  const sureClashes = clashes.filter((c) => !c.unsure);
+  const unsureClashes = clashes.filter((c) => c.unsure);
 
   const formLevelBatchErrors = batchErrors.flatMap((e) => {
     const row = /^\/rows\/(\d+)(\/.*)$/.exec(e.path);
@@ -911,7 +969,6 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
           <Section id={`${view.id}-draft`} title={`Restored unsaved changes from ${new Date(restored.savedAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`}>
             <>
               {restored.revisionChanged && <p>This form has changed since then. Check the restored values before saving.</p>}
-              {restored.recordChanged && <p>The record changed elsewhere since then. Saving may report a conflict.</p>}
               {restored.droppedFields.length > 0 && <p>Some values belong to fields this form no longer has and were left out.</p>}
               <Button label="Discard" type="button" variant="secondary" disabled={saving} onPress={discard} />
             </>
@@ -933,19 +990,20 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
           <span data-yadad-batch-count={view.id} role="status">{rows.length} {rows.length === 1 ? "row" : "rows"}</span>
         </div>
       )}
+      {gone === undefined && unseen.length > 0 && (
+        <UnseenNote id={view.id} of="form" sure={unseen.filter((c) => c.field.id in over.was)} unsure={unseen.filter((c) => !(c.field.id in over.was))} show={listed} />
+      )}
       {loadedLatest !== null && (
         <div role="status" data-yadad-form-loaded-latest={view.id}>
           <p>Loaded the latest version. What you typed is kept.</p>
-          {clashes.length > 0 && (
+          {sureClashes.length > 0 && (
             <p>
-              Also changed by someone else:{" "}
-              {clashes.map((c, i) => (
-                <span key={c.field.id}>
-                  {i > 0 && ", "}
-                  {theirValue(c)}
-                </span>
-              ))}
-              . Saving replaces {clashes.length === 1 ? "it" : "them"} with what you typed.
+              Also changed by someone else: {listed(sureClashes)}. Saving replaces {sureClashes.length === 1 ? "it" : "them"} with what you typed.
+            </p>
+          )}
+          {unsureClashes.length > 0 && (
+            <p>
+              May also have been changed by someone else: {listed(unsureClashes)}. Saving replaces {unsureClashes.length === 1 ? "it" : "them"} with what you typed.
             </p>
           )}
         </div>
@@ -959,7 +1017,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       )}
       {holding && <p role="alert">Nothing was saved. Check the numbers whose unit changed.</p>}
       {gone === undefined && formErrors.length > 0 && <ErrorSummary errors={formErrors} />}
-      {base && gone === undefined && (stale || state.errors.some((e) => e.code === "conflict")) && (
+      {base && gone === undefined && (stale || unseen.length > 0 || state.errors.some((e) => e.code === "conflict")) && (
         <Button label="Load the latest version" type="button" variant="secondary" disabled={saving} onPress={() => void loadLatest()} />
       )}
       {formLevelBatchErrors.length > 0 && <ErrorSummary errors={formLevelBatchErrors} />}

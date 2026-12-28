@@ -1,6 +1,7 @@
-import type { DocumentError, EntityDocument, FieldValue, RecordValues } from "@yadad/core";
+import type { DataRecord, DocumentError, EntityDocument, FieldValue, RecordValues } from "@yadad/core";
 import type { KeyValueStore } from "./key-value-adapter.js";
 import { validateRecord } from "./record.js";
+import { sameFieldValue } from "./starting.js";
 
 /** What drafts need from storage: the key-value interface plus removal. localStorage fits as-is. */
 export interface DraftStorage extends KeyValueStore {
@@ -18,6 +19,13 @@ export interface Draft {
   readonly recordVersion?: string;
   /** The unit each number was typed in (RFC 0013 item 8), where one was shown. */
   readonly units?: Readonly<Record<string, string>>;
+  /**
+   * What the record held in each typed field when it was typed over (null for empty), so a change someone else
+   * made to that field can be told from a change to another one. Optional: a draft without it (from an older
+   * release, or a store that does not keep it) is taken to know nothing once the record's version differs, and
+   * the person is asked about every typed field that differs from the record.
+   */
+  readonly was?: RecordValues;
 }
 
 /**
@@ -179,14 +187,56 @@ function isFieldValue(value: unknown): value is FieldValue {
 /** Accepts only the stored shape; anything else reads as "no draft". */
 function parseDraft(json: unknown): Draft | null {
   if (typeof json !== "object" || json === null) return null;
-  const { values, entityRevision, savedAt, recordVersion, units } = json as Record<string, unknown>;
+  const { values, entityRevision, savedAt, recordVersion, units, was } = json as Record<string, unknown>;
   if (typeof values !== "object" || values === null || Array.isArray(values)) return null;
   if (typeof entityRevision !== "number" || typeof savedAt !== "number") return null;
   if (recordVersion !== undefined && typeof recordVersion !== "string") return null;
   const entries = Object.entries(values);
   if (!entries.every(([, v]) => isFieldValue(v))) return null;
   const typedIn = typeof units === "object" && units !== null && !Array.isArray(units) ? Object.entries(units).filter((e): e is [string, string] => typeof e[1] === "string") : [];
-  return { values: Object.fromEntries(entries), entityRevision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}), ...(typedIn.length > 0 ? { units: Object.fromEntries(typedIn) } : {}) };
+  // A `was` that can not be read is as good as none: the typed values are still the person's.
+  const held = typeof was === "object" && was !== null && !Array.isArray(was) && Object.values(was).every(isFieldValue) ? (was as RecordValues) : undefined;
+  return { values: Object.fromEntries(entries), entityRevision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}), ...(typedIn.length > 0 ? { units: Object.fromEntries(typedIn) } : {}), ...(held !== undefined ? { was: held } : {}) };
+}
+
+/**
+ * What each of a stored draft's `values` was typed over, seen from `record`: the draft's `was`, or, for a
+ * draft typed on this very version, what the record holds. A field neither of them tells about is left out,
+ * which `unseenChanges` reads as "not known".
+ */
+export function draftWas(draft: Draft, values: RecordValues, record: DataRecord): RecordValues {
+  const was: Record<string, FieldValue> = {};
+  for (const id of Object.keys(values)) {
+    if (draft.was !== undefined && Object.hasOwn(draft.was, id)) was[id] = draft.was[id]!;
+    else if (draft.recordVersion === record.version) was[id] = record.values[id] ?? null;
+  }
+  return was;
+}
+
+/**
+ * The fields where saving `typed` over `current` would replace a value the person has not seen: the two
+ * differ, and `current` is not what the field held when it was typed over (`was`), or that is not known.
+ * A field that already holds what was typed replaces nothing.
+ */
+export function unseenChanges(entity: EntityDocument, typed: RecordValues, was: RecordValues, current: RecordValues, timeZone?: string): readonly string[] {
+  return Object.entries(typed).flatMap(([id, value]) => {
+    const field = entity.fields.find((f) => f.id === id);
+    if (field === undefined || sameFieldValue(field, value, current[id], timeZone)) return [];
+    return Object.hasOwn(was, id) && sameFieldValue(field, was[id], current[id], timeZone) ? [] : [id];
+  });
+}
+
+/**
+ * The `was` and `recordVersion` to store beside `values` typed over `record`. While some field holds a value
+ * the person has not seen, or one that is not known about, the record's version is not written: an older
+ * one (from `olderVersions`) or none is, so the draft is not later taken to have been typed on this version.
+ */
+export function draftBasis(entity: EntityDocument, values: RecordValues, was: RecordValues, record: DataRecord, olderVersions: readonly (string | undefined)[] = [], timeZone?: string): Pick<Draft, "was" | "recordVersion"> {
+  const ids = Object.keys(values);
+  const known = ids.filter((id) => Object.hasOwn(was, id));
+  const doubtful = known.length < ids.length || unseenChanges(entity, values, was, record.values, timeZone).length > 0;
+  const version = doubtful ? olderVersions.find((v) => v !== undefined && v !== record.version) : record.version;
+  return { was: Object.fromEntries(known.map((id) => [id, was[id]!])), ...(version !== undefined ? { recordVersion: version } : {}) };
 }
 
 /** A draft ready to put back into a form, with what changed since it was taken. */
