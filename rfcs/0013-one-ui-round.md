@@ -262,6 +262,8 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 - *A save still out* when the value changes clears or reports the old value's input, not what is on screen. What is typed while a save is out stays.
 - *State grid.* The `fill` axis gains `started` for a form with `initial`; in `empty` the fields with a starting value are emptied. A state's `values` are what was typed.
 
+**`startFrom` and the action default are implemented** (card 110h): `@yadad/core` 0.27.0, `@yadad/runtime` 0.30.0, `@yadad/renderer` 0.31.0, `@yadad/editor` 0.28.0.
+
 **Decided while building `startFrom`.**
 
 - *After a save* there is no second read. The write answers with the record, so the form starts from that: it cannot flash empty, a slow or failed read changes nothing, and a record another person saved in between does not replace what was just saved. Only when the saved record does not match the view's filter (another choice in a picker the view reads by param) does the form keep what it showed and read again.
