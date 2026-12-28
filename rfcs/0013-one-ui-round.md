@@ -384,6 +384,8 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 ### 7. How a number is written
 
+**Implemented** (card 110k): `@yadad/core` 0.28.0, `@yadad/runtime` 0.31.0, `@yadad/renderer` 0.32.0, `@yadad/editor` 0.29.0 and `@yadad/testing` 0.23.0.
+
 **Source.** The workout log: times as `22:15`, weights as `150.0`, distances as `2.40`. Its server sends extra text fields for display, which cannot be edited.
 
 **Options.** (a) `format` on the number field, formatted and parsed by yadad. (b) A `duration` field type: a new type in every switch, for what is still a number. (c) Server text fields: display only.
