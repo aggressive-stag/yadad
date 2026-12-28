@@ -1,6 +1,6 @@
 {
   "name": "@yadad/testing",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "yadad mock registry, source states, state checks, component contract test kit, focus contract kit and records-protocol conformance suite.",
   "license": "MIT",
   "type": "module",
