@@ -391,6 +391,14 @@ Stepper buttons move by `step`, which also says what is valid. A form item can s
 
 See [how far a button moves](reference.md#how-far-a-button-moves).
 
+A unit can differ by record or by viewer. `unitFrom` names the text or select field, or the viewer fact, that holds it:
+
+```json
+{ "id": "weight", "type": "number", "label": "Weight", "unitFrom": { "field": "unit" } }
+```
+
+yadad only writes the label: the server sends the number already in that unit, and nothing is converted. Where the unit is not known for certain, none is shown, and a sum over mixed units shows no number. See [a unit that depends on the record or the viewer](reference.md#a-unit-that-depends-on-the-record-or-the-viewer).
+
 ## Interlude: "since Monday", and words for an empty table
 
 A filter can follow the calendar. `{ "startOf": "week" }` is this Monday in the viewer's zone, on a `date` or `datetime` field, and it moves on by itself at midnight. `emptyText` says what an empty result means:

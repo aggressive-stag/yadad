@@ -1161,6 +1161,7 @@ export interface NumberField extends FieldBase {
     // (undocumented)
     readonly type: "number";
     readonly unit?: string;
+    readonly unitFrom?: UnitFrom;
 }
 
 // @public
@@ -1573,7 +1574,13 @@ export type RequiredFieldEntries<N> = {
 // @public
 export interface ResolvedViewer {
     // (undocumented)
-    readonly facts: readonly ViewerFactValue[];
+    readonly facts: readonly ResolvedViewerFact[];
+}
+
+// @public
+export interface ResolvedViewerFact extends ViewerFactValue {
+    readonly defaulted?: true;
+    readonly label?: string;
 }
 
 // @public
@@ -1949,6 +1956,15 @@ export interface TimeField extends FieldBase {
 export class UnauthorizedError extends AdapterError {
     constructor(message: string);
 }
+
+// @public
+export type UnitFrom = {
+    readonly field: string;
+    readonly fact?: never;
+} | {
+    readonly fact: string;
+    readonly field?: never;
+};
 
 // @public
 export function validateDocument(input: unknown): ValidationResult<Document_2>;

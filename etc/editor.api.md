@@ -923,6 +923,13 @@ export function undo<T extends Document_2>(session: EditSession<T>): EditSession
 export function uniqueItemId(dashboard: DashboardView, tabId: string, base: string): string;
 
 // @public
+export const UNIT_SOURCE_LABELS: {
+    readonly text: "The text above";
+    readonly field: "A field of the record";
+    readonly fact: "A viewer fact";
+};
+
+// @public
 export function unofferRecordAction(view: ActionOfferingView, entity: EntityDocument, actionId: string): Result;
 
 // @public

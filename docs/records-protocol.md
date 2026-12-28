@@ -11,6 +11,7 @@ It is in flux like the documents (no freeze is planned): a change here is a chan
 - **JSON** request and response bodies, `Content-Type: application/json`.
 - **Ids are opaque strings.** The server picks them; the client never parses or builds one. An id is never reused for a different record, even after a delete. A server whose ids follow position (and so can shift when a record is removed) must instead require `baseVersion` on every update and delete, so a stale id conflicts rather than hitting another record.
 - **Field values** are `string | number | boolean | readonly string[] | null`. Dates are `"YYYY-MM-DD"` strings, times are `"HH:MM"` strings (RFC 0008 item 14), and a `tags` field (RFC 0008 item 15) is the one type whose value is an array: a list of non-empty strings in the order entered — the server refuses a blank element (`400` at `/values/<field>`) and may trim or dedupe the rest on write; the client must tolerate that, and the display shows the list as the record holds it, repeats included. `null` means empty — for tags, so does an empty array.
+- **Units.** A number is a bare number; no unit goes over the wire. A number whose entity field says [`unitFrom`](reference.md#a-unit-that-depends-on-the-record-or-the-viewer) is in the unit of the record's unit field, or of the viewer who asks. The server does any converting; the client does none.
 
 ## Record
 

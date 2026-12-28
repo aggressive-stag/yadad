@@ -24,7 +24,9 @@ const lift: EntityDocument = {
     { id: "day", type: "date", label: "Day" },
     // RFC 0013 item 7: written `42.5` and `1:30`, stored as numbers.
     // RFC 0013 item 17: saved in steps of 0.5; the form's buttons move further (see `logLift`).
-    { id: "weight", type: "number", label: "Weight", min: 0, step: 0.5, format: { decimals: 1 } },
+    // Item 8: each lift says what it was weighed in. Nothing is converted.
+    { id: "unit", type: "select", label: "Unit", options: { source: "static", values: ["kg", "lb"] } },
+    { id: "weight", type: "number", label: "Weight", min: 0, step: 0.5, format: { decimals: 1 }, unitFrom: { field: "unit" } },
     { id: "reps", type: "number", label: "Reps" },
     { id: "rest", type: "number", label: "Rest", min: 0, step: 1, format: { duration: "seconds" } },
   ],
@@ -46,7 +48,7 @@ const lifts: TableView = {
   revision: 1,
   dataSource: "day",
   params,
-  columns: [{ field: "exercise", editable: true }, { field: "weight", editable: true }, { field: "reps", editable: true }, { field: "rest", editable: true }],
+  columns: [{ field: "exercise", editable: true }, { field: "weight", editable: true }, { field: "unit", editable: true }, { field: "reps", editable: true }, { field: "rest", editable: true }],
   quickFilters: [{ field: "rest" }],
   // RFC 0013 item 5: each exercise's lifts under its name; a page that starts inside one says it continues.
   groupBy: { field: "exercise" },
@@ -81,9 +83,9 @@ const logLift: FormView = {
   params: [...params, { id: "weight_step", label: "Weight increment", type: "number", optional: true }],
   initial: [{ field: "day", value: { param: "day" } }, { field: "exercise", value: { param: "exercise" } }],
   // And it starts from the last lift, so that logging the same again is one press.
-  startFrom: { view: "last_lift", fields: ["weight", "reps", "rest"] },
+  startFrom: { view: "last_lift", fields: ["unit", "weight", "reps", "rest"] },
   // RFC 0013 item 17: the host passes the exercise's own weight increment; rest moves by a quarter minute.
-  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "weight", increment: { param: "weight_step" } }, { field: "reps" }, { field: "rest", increment: 15 }] }],
+  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "unit" }, { field: "weight", increment: { param: "weight_step" } }, { field: "reps" }, { field: "rest", increment: 15 }] }],
 };
 
 const dayHome: DashboardView = {
@@ -100,6 +102,7 @@ const dayHome: DashboardView = {
       items: [
         { id: "count", x: 0, y: 0, w: 3, h: 2, widget: "count", label: "Lifts", view: "day_lifts" },
         { id: "rest", x: 3, y: 0, w: 3, h: 2, widget: "stat", label: "Average rest", view: "day_lifts", measure: { op: "avg", field: "rest" } },
+        { id: "heaviest", x: 6, y: 0, w: 3, h: 2, widget: "stat", label: "Heaviest", view: "day_lifts", measure: { op: "max", field: "weight" } },
         { id: "table", x: 0, y: 2, w: 12, h: 8, widget: "view", view: "day_lifts" },
         { id: "chart", x: 6, y: 10, w: 6, h: 8, widget: "series", label: "Heaviest by exercise", view: "day_lifts", groupBy: { field: "exercise" }, measure: { op: "max", field: "weight" }, display: "bar" },
         { id: "log", x: 0, y: 10, w: 6, h: 8, widget: "view", view: "day_log" },
@@ -150,7 +153,7 @@ const set: DocumentSet = { entities: new Map([[lift.id, lift], [exercise.id, exe
 
 function seeded(): DataAdapter {
   const db = createMemoryAdapter({ actions: { "lift.move": (_record, input) => ({ values: { day: input["day"] ?? null } }) } });
-  const rows = DAYS.flatMap((day, d) => EXERCISES.flatMap((exercise, e) => (d === 1 && exercise === "Row" ? [] : [0, 1].map((n) => ({ day, exercise, weight: 40 + 20 * e + 5 * n + 10 * d, reps: 5 + n, rest: 90 + 30 * n + 60 * e })))));
+  const rows = DAYS.flatMap((day, d) => EXERCISES.flatMap((exercise, e) => (d === 1 && exercise === "Row" ? [] : [0, 1].map((n) => ({ day, exercise, unit: exercise === "Row" ? "lb" : "kg", weight: 40 + 20 * e + 5 * n + 10 * d, reps: 5 + n, rest: 90 + 30 * n + 60 * e })))));
   // The memory adapter writes before its promise resolves, so the seed is there for the first read. It numbers
   // records in the order they are made, so the exercises are "1" to "3".
   EXERCISES.forEach((name, i) => void db.create("exercise", { name, cue: "Brace", rest: 90 + 60 * i }, { entityRevision: 1 }));

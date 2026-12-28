@@ -20,7 +20,7 @@ An **entity** is the data model: its fields, their types and the rules a record 
 The field types are `text`, `number`, `boolean`, `select`, `date`, `datetime`, `reference`, `time` and `tags`.
 
 - `text`: a short or long text. `multiline` shows a textarea; `maxLength` caps the length.
-- `number`: a number, with optional `min`, `max`, `step`, a `unit` shown next to it and a `format` ([how a number is written](#how-a-number-is-written)).
+- `number`: a number, with optional `min`, `max`, `step`, a `unit` shown next to it (which can [depend on the record or the viewer](#a-unit-that-depends-on-the-record-or-the-viewer)) and a `format` ([how a number is written](#how-a-number-is-written)).
 - `boolean`: yes or no. A required boolean must be true (a "I agree" box).
 - `select`: a fixed list of choices in `options`. An entry is a text, or `{ "value", "label", "color" }`.
 - `date`: a calendar day stored as `"YYYY-MM-DD"`, with optional `min` and `max`.
@@ -140,6 +140,60 @@ A number input may have stepper buttons. They move by the field's `step`, which 
 - holds the result inside `min` and the last value on the step that is not above `max`.
 
 The box keeps `field.step`, `min` and `max`, so arrow keys in it still move by the step. A set that ignores `increment` moves by `step`, as before.
+
+### A unit that depends on the record or the viewer
+
+Some people lift in kilograms and some in pounds, and one exercise may differ from the rest. `unitFrom` says where a number's unit comes from. It has exactly one key.
+
+- `{ "field": "unit" }`: a `text` or `select` field of the same entity, read from each record. A select's choice is shown by its label.
+- `{ "fact": "weight_unit" }`: a `select` [viewer fact](#viewer), also shown by its label.
+
+```json
+{
+  "kind": "entity", "specVersion": 10, "id": "lift", "revision": 1,
+  "fields": [
+    { "id": "unit", "type": "select", "label": "Unit", "options": { "source": "static", "values": ["kg", "lb"] } },
+    { "id": "weight", "type": "number", "label": "Weight", "unit": "kg", "unitFrom": { "field": "unit" } }
+  ]
+}
+```
+
+It is **a label only**. yadad never converts a number: the server has already sent it in that unit, and takes back what is typed in the unit that was shown. So `min`, `max`, `step`, sorting, filtering and conditions work on the stored numbers, whatever their unit. A duration has no unit. A unit is plain text of at most 16 characters; a longer one is left out, never cut.
+
+`unit` beside `field` is what a record whose unit field is empty is in. Declare it only if an empty field really means that. It is refused beside `fact`, where it could never be shown.
+
+**What the server must do.** With `field`: send the unit field in every record it returns, empty (`null` or left out) only where the `unit` fallback is true. A server that leaves it out shows the fallback, or nothing. With `fact`: send, and take, every number in the unit of the viewer who asks, and give the renderer a new `viewer` only once it does. The renderers then read again.
+
+**What the host must do.** Pass the fact in `resolveViewer`, also when it equals the default. A default filled in for a fact the host did not give is used by conditions, but never names a unit: until the host knows the viewer, nothing is labelled.
+
+**When no unit is shown.**
+
+| Case | Shown |
+| --- | --- |
+| The host did not give the fact, or gave a value the fact does not have | no unit |
+| A record's unit field is empty and there is no `unit` | no unit |
+| The unit text is longer than 16 characters | no unit |
+| A new record whose unit field is not on the form (or is hidden by a rule) and has no value from `initial` | no unit: only the server knows what it will store |
+| A quick filter on a number with `unitFrom.field` | no unit: the rows it compares may differ |
+| A record on screen that arrived under another unit of the viewer | no unit until it is read again. A `record` the host passes keeps none until the host passes a new one |
+| A count, a distinct count, or a sum or average of a product | no unit |
+| A `sum`, `avg`, `min` or `max` over records of which one has no known unit | the number, no unit |
+| The same over more than 5000 records, with `unitFrom.field` | the number, no unit: the rest were not read |
+| The same over records in **different** units | no number: a dash and "Mixed units (kg, lb): no figure." A product over mixed units likewise |
+| A series group of mixed units | "Mixed units", no number |
+| A series whose groups are each in one unit, but not the same one | a table, each group with its unit, whatever `display` says; sorted by group where it asked for `value` |
+
+yadad finds out without asking the server for anything more: a figure already reads every record it covers (up to 5000), and compares their unit fields. A figure's filter decides which records those are, so a figure filtered to one exercise can have a unit where the unfiltered one has none. A series cannot group by a number, so no group mixes amounts by its key.
+
+**A typed number keeps its unit.** A form, a row edit, an action input and a draft remember the unit each number was typed in. If another one applies before the save (the viewer switched, a newer record came, a draft is from before the switch), the text stays as typed, the field says so, and nothing is saved until the person changes the number, switches back, or presses "Keep 100 lb". Picking the unit in the same form is deliberate and applies to what was typed there. In an edit, stored numbers that a picked unit relabels without being retyped are named: "\"Weight\" still reads 100. It was in kg, and is now in lb." Whether to convert them when the unit field is saved is the server's decision. [`startFrom`](#start-from-the-last-record) copies such a number only into the unit it was in, so list the unit field in `startFrom.fields` and put it on the form.
+
+A fixed number in `initial`, in a `default` or in a condition is that number in whatever unit applies.
+
+**Where it shows.** Table cells and row edits, forms, action inputs and confirms, conflict messages, stats, series (each group, the value header, and `formatValue` for the axis), calendar entries and board cards with their accessible names, and the names of row buttons. A reference's label and a table drill-down's heading show the number alone, as they do for a plain `unit`. `stat` and `series` widgets also show a field's plain `unit`.
+
+**What the component set does.** A number's `Input` and `Display` show `field.unit`: the renderer puts the resolved text there and removes it when none is known. So a set that shows units needs nothing new, except on a chart's value axis, which needs the `formatValue` it is given. A set must treat the unit as text, and let a long one wrap rather than push the layout.
+
+In code, `numberUnit`, `unitText` and `fieldWithUnit` are exported by `@yadad/runtime`, and `aggregate` and `aggregateSeries` take a `viewer` and report `unit` and `mixedUnits`.
 
 ## Viewer
 

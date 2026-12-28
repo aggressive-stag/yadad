@@ -22,6 +22,7 @@ import type { FieldValue } from '@yadad/core';
 import type { FormView } from '@yadad/core';
 import type { GridItem } from '@yadad/core';
 import type { Measure } from '@yadad/core';
+import type { NumberField } from '@yadad/core';
 import type { NumberFieldFormat } from '@yadad/core';
 import type { Page } from '@yadad/core';
 import type { ParamDeclaration } from '@yadad/core';
@@ -103,13 +104,16 @@ export interface AggregateOptions {
     readonly now?: Date;
     readonly pageSize?: number;
     readonly timeZone?: string;
+    readonly viewer?: ResolvedViewer;
 }
 
 // @public (undocumented)
 export interface AggregateResult {
+    readonly mixedUnits?: readonly string[];
     readonly partial: boolean;
     readonly read: number;
     readonly total: number;
+    readonly unit?: string;
     readonly value: MeasureValue;
 }
 
@@ -432,6 +436,7 @@ export interface Draft {
     readonly entityRevision: number;
     readonly recordVersion?: string;
     readonly savedAt: number;
+    readonly units?: Readonly<Record<string, string>>;
     // (undocumented)
     readonly values: RecordValues;
 }
@@ -492,6 +497,9 @@ export type FetchLike = (input: string, init?: {
 }>;
 
 // @public
+export function fieldWithUnit<F extends Field>(field: F, unit: string | undefined): F;
+
+// @public
 export function findViewerDocument(documents: Iterable<Document_2>): ViewerDocument | undefined;
 
 // @public
@@ -525,6 +533,7 @@ export interface FormRules {
 export interface FormState {
     // (undocumented)
     readonly errors: readonly DocumentError[];
+    readonly units?: Readonly<Record<string, string>>;
     // (undocumented)
     readonly values: RecordValues;
 }
@@ -718,6 +727,9 @@ export type NumberTextResult = {
 };
 
 // @public
+export function numberUnit(entity: EntityDocument, field: NumberField, values: RecordValues | undefined, viewer?: ResolvedViewer): string | undefined;
+
+// @public
 export type ParamRefusal = "repeated" | "too-long" | "invalid";
 
 // @public
@@ -897,6 +909,7 @@ export interface RestoredDraft {
     readonly revisionChanged: boolean;
     // (undocumented)
     readonly savedAt: number;
+    readonly units?: Readonly<Record<string, string>>;
     // (undocumented)
     readonly values: RecordValues;
 }
@@ -957,6 +970,8 @@ export function sameFieldValue(field: Field, a: FieldValue | undefined, b: Field
 // @public
 export interface SeriesGroup {
     readonly key: string;
+    readonly mixedUnits?: readonly string[];
+    readonly unit?: string;
     readonly value: number | undefined;
 }
 
@@ -964,11 +979,13 @@ export interface SeriesGroup {
 export interface SeriesResult {
     // (undocumented)
     readonly groups: readonly SeriesGroup[];
+    readonly mixedUnits?: readonly string[];
     readonly partial?: {
         readonly read: number;
         readonly total: number;
     };
     readonly skipped: number;
+    readonly unit?: string;
 }
 
 // @public
@@ -1105,6 +1122,12 @@ export interface TableStateRender extends CollectionRenderBase {
 export const UNANSWERED_WRITE_HINT = "It may have been saved all the same, so check before you try again.";
 
 // @public
+export const UNIT_TEXT_MAX_LENGTH = 16;
+
+// @public
+export function unitText(raw: unknown): string | undefined;
+
+// @public
 export function validateActionInput(action: RecordAction, input: RecordValues): readonly DocumentError[];
 
 // @public
@@ -1145,6 +1168,9 @@ export interface ViewerLeaf {
 
 // @public
 export function viewerLeavesRead(view: ViewDocument, documents: Iterable<Document_2>): ViewerLeaf[];
+
+// @public
+export function viewerUnitKey(entity: EntityDocument, viewer: ResolvedViewer | undefined): string;
 
 // @public (undocumented)
 export interface ViewState {

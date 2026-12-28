@@ -455,10 +455,19 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 - Exactly one of `field` (a text or select field on the same entity) and `fact` (a select viewer fact). The text shown is the option's label, or the value.
 - It is **a label only**. The server has already sent the number in that unit.
 - `unit` may stand beside it as the fallback when the source is empty.
-- A stat or series using `field` shows the unit if every record it read agrees, and otherwise shows none: a sum of mixed units has no unit.
+- A stat or series using `field` shows the unit if every record it read agrees. Where two records differ it shows **no number either**: a sum of mixed units means nothing.
 - Stats and series show a field's plain `unit` too, which they do not do today.
 
-**State grid.** Facts already have an axis. **Components.** None: the renderer passes the resolved text as the field's `unit`. **Host code.** Workout log: the doubled columns. **Size.** One card. It touches the same code as item 7, so it follows it.
+**Decided while building.** The rules are in [docs/reference.md](../docs/reference.md#a-unit-that-depends-on-the-record-or-the-viewer). Beyond the first text:
+
+- `unit` is refused beside `fact`. A fact the host did not give names no unit (a resolved viewer marks such facts `defaulted`), so a fallback there could only guess.
+- A unit is shown only when it is certain: none for an unknown fact, a new record whose unit field is not on the form, a partial read, or a quick filter over records.
+- Typed numbers remember their unit, also in drafts, and are not saved under another until the person has looked. `startFrom` copies a number only into the unit it was in.
+- A product has no unit. A series whose groups are in different units is drawn as a table.
+- A series cannot group by a number, so nothing had to be refused there.
+- The unit text is at most 16 characters; a longer one is left out.
+
+**State grid.** Facts already have an axis; a fact that only names units gets one too. **Components.** None: the renderer passes the resolved text as the field's `unit`. A chart writes it on its value axis through `formatValue`. **Host code.** Workout log: the doubled columns. **Size.** One card. It touches the same code as item 7, so it follows it.
 
 ### 9. Dates tied to the calendar
 
