@@ -1,6 +1,6 @@
 import { isRowParamBinding } from "@yadad/core";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_LIST_START_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES_DEFAULT, FORM_ITEM_LABEL_MAX, MEASURE_FIELD_TYPES, RECORD_ACTIONS_MAX, SERIES_DISPLAYS, SERIES_GROUP_FIELD_TYPES, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, jsonPointer, sectionItems, validateDocument, validateDocuments } from "@yadad/core";
-import type { TableGroupBy, BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormInitial, FormStartFrom, FormView, InitialValue, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
+import type { TableGroupBy, BoardView, CalendarListStart, CalendarMode, CalendarView, ColumnCompare, Condition, DashboardView, DocumentError, EntityDocument, FieldType, FormInitial, FormItem, FormStartFrom, FormView, InitialValue, GridItem, Measure, MeasureOp, NamedFilter, ParamDeclaration, QuickFilterDefault, RowAction, SeriesBucket, SeriesDisplay, SeriesSortBy, SeriesSortDir, SeriesWidget, SortSpec, TableView, ViewerCondition, ViewDocument } from "@yadad/core";
 import type { Json, PatchOperation } from "@yadad/runtime";
 
 // Patches for form and table views. Views are layout only: they reference
@@ -555,6 +555,26 @@ export function setFormItemLabel(view: FormView, fieldId: string, label: string 
   const has = sectionItems(view.sections[at.s]!)[at.i]?.label !== undefined;
   const guard: PatchOperation = { op: "test", path: `/sections/${at.s}/items/${at.i}/field`, value: fieldId };
   return ok([guard, ...setOptional(has, `/sections/${at.s}/items/${at.i}/label`, trimmed === "" ? undefined : trimmed)]);
+}
+
+/**
+ * Sets or removes (undefined) how far the stepper buttons of one number field move (RFC 0013 item 17): a
+ * number or a param. A choice the validator would refuse is refused in its words.
+ */
+export function setFormItemIncrement(view: FormView, entity: EntityDocument, fieldId: string, increment: FormItem["increment"]): Result {
+  const at = findItem(view, fieldId);
+  if (!at) return fail(["sections"], `No field "${fieldId}" on this form.`, "Add it first.");
+  const current = sectionItems(view.sections[at.s]!)[at.i]?.increment;
+  if (JSON.stringify(current) === JSON.stringify(increment)) return ok([]);
+  const path = `/sections/${at.s}/items/${at.i}`;
+  if (increment !== undefined) {
+    const sections = view.sections.map((section) => (section.items === undefined ? section : { ...section, items: section.items.map((i) => (i.field === fieldId ? { ...i, increment } : i)) }));
+    const checked = validateDocuments([entity, { ...view, sections }]);
+    const errors = checked.ok ? [] : checked.errors.filter((e) => e.document === view.id && (e.path === `${path}/increment` || e.path.startsWith(`${path}/increment/`)));
+    if (errors[0]) return { ok: false, error: errors[0] };
+  }
+  const guard: PatchOperation = { op: "test", path: `${path}/field`, value: fieldId };
+  return ok([guard, ...setOptional(current !== undefined, `${path}/increment`, increment as Json | undefined)]);
 }
 
 /** Turns a form view's batch composer on or off (RFC 0009 item 4): `repeat: "batch"` or absent. */

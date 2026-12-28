@@ -30,6 +30,7 @@ import {
   removeSectionSubRecords,
   setClearWhenHidden,
   setFormItemCondition,
+  setFormItemIncrement,
   setFormItemLabel,
   setFormRepeat,
   setSectionSubRecords,
@@ -82,6 +83,8 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, tables, 
   const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
   const [adding, setAdding] = useState<{ readonly field?: string | undefined; readonly section?: string | undefined }>({});
   const [labels, setLabels] = useState<Readonly<Record<string, string>>>({});
+  // A typed increment not yet set, by field: `{}` is an emptied box.
+  const [moves, setMoves] = useState<Readonly<Record<string, { readonly value?: number | undefined }>>>({});
   const [subEdit, setSubEdit] = useState<{ readonly sectionId: string; readonly draft: SubRecordDraft } | undefined>(undefined);
   const [status, setStatus] = useState("");
   const { Table, Button, Section, ErrorSummary } = registry.layout;
@@ -103,6 +106,44 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, tables, 
   });
   const factLabel = (id: string) => viewer?.facts.find((f) => f.id === id)?.label ?? id;
   const sectionName = (id: string) => current.sections.find((s) => s.id === id)?.title ?? id;
+  /** How far the stepper buttons of a number field move (RFC 0013 item 17). */
+  const incrementControls = (item: FormItem): ReactNode => {
+    if (entity.fields.find((f) => f.id === item.field)?.type !== "number") return null;
+    const name = label(item.field);
+    const fixed = typeof item.increment === "number" ? item.increment : undefined;
+    const byParam = item.increment !== undefined && typeof item.increment !== "number" ? item.increment.param : undefined;
+    const draft = moves[item.field];
+    const typed = draft === undefined ? fixed : draft.value;
+    const choices = (current.params ?? []).filter((p) => p.type === "number" && (p.optional === true || p.default !== undefined));
+    const nameOf = (p: { readonly id: string; readonly label: string }): string => `${p.label} (${p.id})`;
+    const chosen = choices.find((p) => p.id === byParam);
+    const put = (next: FormItem["increment"], message: string): void => {
+      run(setFormItemIncrement(current, entity, item.field, next), () => {
+        setMoves(({ [item.field]: _set, ...rest }) => rest);
+        announce(message);
+      });
+    };
+    const stepped = `The buttons of ${name} move by the step.`;
+    return (
+      <>
+        {byParam === undefined && (
+          <>
+            {propertyInput(registry, `${base}-increment-${item.field}`, { id: "item_increment", type: "number", label: `Button increment for ${name}` }, typed, (v) =>
+              setMoves((m) => ({ ...m, [item.field]: { value: typeof v === "number" ? v : undefined } })),
+            )}
+            <Button label={`Set increment for ${name}`} type="button" variant="secondary" disabled={typed === fixed} onPress={() => put(typed, typed === undefined ? stepped : `The buttons of ${name} move by ${typed}.`)} />
+          </>
+        )}
+        {(choices.length > 0 || byParam !== undefined) &&
+          propertyInput(registry, `${base}-increment-param-${item.field}`, choiceField("item_increment_param", `Increment param for ${name}`, ["None", ...choices.map(nameOf)]), chosen ? nameOf(chosen) : (byParam ?? "None"), (v) => {
+            const next = choices.find((p) => nameOf(p) === asText(v));
+            if (next) put({ param: next.id }, `The buttons of ${name} move by ${next.label}.`);
+            else if (asText(v) === "None" && byParam !== undefined) put(undefined, stepped);
+          })}
+      </>
+    );
+  };
+
   const announce = (message: string) => {
     setProblems([]);
     setStatus(message);
@@ -484,6 +525,7 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, tables, 
               })
             }
           />
+          {incrementControls(item)}
         </span>,
         <span key="rules">
           {conditionText(item) || "None"}
@@ -556,7 +598,7 @@ function FormViewEditorBody({ view, entity, registry, viewer, entities, tables, 
           onPress={() => run(setFormRepeat(current, current.repeat !== "batch"), () => announce(current.repeat === "batch" ? "Batch composer off: one record per submit." : "Batch composer on: the host can offer this form as a batch."))}
         />
       </div>
-      <ParamsPanel view={current} entityIds={paramEntityIds(entity, { entities: entities ?? [] })} registry={registry} run={run} announce={announce} base={base} keeps={(param) => (current.record?.param === param.id ? "The form edits the record this param names, so it stays." : undefined)} />
+      <ParamsPanel view={current} entityIds={paramEntityIds(entity, { entities: entities ?? [] })} registry={registry} run={run} announce={announce} base={base} keeps={(param) => (current.record?.param === param.id ? "The form edits the record this param names, so it stays." : current.sections.flatMap(sectionItems).some((i) => typeof i.increment === "object" && i.increment.param === param.id) ? "A button increment reads this param, so it stays." : undefined)} />
       <RecordPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
       <StartingValuesPanel view={current} entity={entity} registry={registry} run={run} announce={announce} base={base} />
       <StartFromPanel view={current} entity={entity} tables={tables} registry={registry} run={run} announce={announce} base={base} />
