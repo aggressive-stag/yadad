@@ -1,0 +1,133 @@
+[
+  {
+    "kind": "viewer",
+    "specVersion": 10,
+    "id": "viewer",
+    "revision": 1,
+    "facts": [
+      {
+        "id": "beta",
+        "label": "Beta",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "thing",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "t",
+        "type": "text",
+        "label": "T"
+      },
+      {
+        "id": "n",
+        "type": "number",
+        "label": "N"
+      },
+      {
+        "id": "a",
+        "type": "number",
+        "label": "A",
+        "unitFrom": {}
+      },
+      {
+        "id": "b",
+        "type": "number",
+        "label": "B",
+        "unitFrom": {
+          "field": "t",
+          "fact": "beta"
+        }
+      },
+      {
+        "id": "c",
+        "type": "number",
+        "label": "C",
+        "unitFrom": "t"
+      },
+      {
+        "id": "d",
+        "type": "number",
+        "label": "D",
+        "unitFrom": {
+          "field": "n"
+        }
+      },
+      {
+        "id": "e",
+        "type": "number",
+        "label": "E",
+        "unitFrom": {
+          "field": "gone"
+        }
+      },
+      {
+        "id": "g",
+        "type": "number",
+        "label": "G",
+        "unit": "kg",
+        "unitFrom": {
+          "fact": "beta"
+        }
+      },
+      {
+        "id": "h",
+        "type": "number",
+        "label": "H",
+        "min": 0,
+        "step": 1,
+        "format": {
+          "duration": "seconds"
+        },
+        "unitFrom": {
+          "field": "t"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "x",
+        "label": "X",
+        "input": [
+          {
+            "id": "k",
+            "type": "number",
+            "label": "K",
+            "unitFrom": {
+              "field": "nope"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "other",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "i",
+        "type": "number",
+        "label": "I",
+        "unitFrom": {
+          "fact": "nothing"
+        }
+      },
+      {
+        "id": "j",
+        "type": "number",
+        "label": "J",
+        "unitFrom": {
+          "fact": "beta"
+        }
+      }
+    ]
+  }
+]

@@ -102,6 +102,32 @@ function validateEntity(errors: Errors, doc: JsonObject): void {
     if (typeof field["id"] === "string") ids.push({ id: field["id"], path: [...path, "id"] });
   });
   reportDuplicates(errors, ids, "field", "an entity");
+  checkUnitSourceFields(errors, doc, fields);
+}
+
+/** `unitFrom.field` names a text or select field of the same entity, also from an action's input (RFC 0013 item 8). */
+function checkUnitSourceFields(errors: Errors, doc: JsonObject, fields: readonly unknown[]): void {
+  const sources = fields.filter((f): f is JsonObject => isObject(f) && (f["type"] === "text" || f["type"] === "select")).map((f) => f["id"]).filter((id): id is string => typeof id === "string");
+  const check = (field: unknown, path: Path): void => {
+    if (!isObject(field) || field["type"] !== "number") return;
+    const from = field["unitFrom"];
+    const name = isObject(from) ? from["field"] : undefined;
+    if (typeof name !== "string" || name === "" || sources.includes(name)) return;
+    const known = fields.some((f) => isObject(f) && f["id"] === name);
+    errors.add(
+      [...path, "unitFrom", "field"],
+      known ? "invalid-value" : "unknown-reference",
+      known ? `"${name}" cannot hold a unit: a unit comes from a text or select field.` : `There is no field "${name}" on this entity.`,
+      sources.length > 0 ? `Use one of: ${sources.join(", ")}.` : "Add a text or select field that holds the unit.",
+      sources,
+    );
+  };
+  fields.forEach((field, i) => check(field, ["fields", i]));
+  const actions = Array.isArray(doc["actions"]) ? doc["actions"] : [];
+  actions.forEach((action, i) => {
+    const input: unknown = isObject(action) ? action["input"] : undefined;
+    if (Array.isArray(input)) input.forEach((field, j) => check(field, ["actions", i, "input", j]));
+  });
 }
 
 /** Checks an entity's `actions` (RFC 0007): the shape of each action, its confirm and its input fields. Names of fields are checked against the entity in the set pass. */
@@ -258,6 +284,7 @@ function validateField(errors: Errors, field: JsonObject, path: Path): void {
       checkNonEmptyString(errors, field, path, "unit");
       checkRange(errors, field, path, (v): v is number => typeof v === "number");
       checkNumberFormat(errors, field, path);
+      checkUnitFrom(errors, field, path);
       return;
     case "select":
       checkStaticOptions(errors, field, [...path, "options"]);
@@ -288,6 +315,26 @@ function validateField(errors: Errors, field: JsonObject, path: Path): void {
       return;
     case "tags": // RFC 0008: card 47k — a free-text list; nothing else to declare
       return;
+  }
+}
+
+/** RFC 0013 item 8: exactly one source, and nothing beside it that could never be used. The source itself is checked against the entity and the viewer document. */
+function checkUnitFrom(errors: Errors, field: JsonObject, path: Path): void {
+  const from = field["unitFrom"];
+  if (from === undefined) return;
+  const shape = 'Use { "field": "<a text or select field>" } or { "fact": "<a select viewer fact>" }.';
+  const key = isObject(from) && Object.keys(from).length === 1 ? Object.keys(from)[0] : undefined;
+  if (!isObject(from) || (key !== "field" && key !== "fact")) {
+    errors.add([...path, "unitFrom"], "invalid-value", '"unitFrom" must be an object with exactly one of "field" and "fact".', shape);
+    return;
+  }
+  checkId(errors, from, [...path, "unitFrom"], key);
+  if (key === "fact" && field["unit"] !== undefined) {
+    errors.add([...path, "unit"], "invalid-value", 'A "unit" beside "unitFrom.fact" is never shown: a unit that is not known is left out.', 'Leave "unit" out.');
+  }
+  const format = field["format"];
+  if (isObject(format) && format["duration"] !== undefined) {
+    errors.add([...path, "unitFrom"], "invalid-value", 'A duration cannot have a unit: its text already says what it is.', 'Leave "unitFrom" out.');
   }
 }
 
@@ -322,7 +369,7 @@ function checkNumberFormat(errors: Errors, field: JsonObject, path: Path): void 
 /** Properties each field type allows beyond id, type, label and required. */
 const FIELD_KEYS: { readonly [K in FieldType]: { readonly required: readonly string[]; readonly optional: readonly string[] } } = {
   text: { required: [], optional: ["multiline", "maxLength"] }, // RFC 0008 item 13 (a+c): card 47g
-  number: { required: [], optional: ["min", "max", "step", "unit", "format"] },
+  number: { required: [], optional: ["min", "max", "step", "unit", "unitFrom", "format"] },
   boolean: { required: [], optional: [] },
   select: { required: ["options"], optional: [] },
   date: { required: [], optional: ["min", "max"] },
@@ -3620,8 +3667,23 @@ function checkViewerReferences(errors: DocumentError[], warnings: DocumentError[
         });
       });
     };
+    const checkUnit = (field: Field, base: Path): void => {
+      const id = field.type === "number" ? field.unitFrom?.fact : undefined;
+      if (id === undefined) return;
+      read.add(id);
+      const selects = [...facts.values()].filter((f) => f.type === "select").map((f) => f.id);
+      const fact = facts.get(id);
+      const path = [...base, "unitFrom", "fact"];
+      if (!fact) {
+        errors.push(refError(doc.id, path, viewer ? `Viewer fact "${id}" is not declared.` : "No viewer document declares viewer facts.", viewer ? `Use a select fact of the viewer document "${viewer.id}", or declare it there.` : "Add a document of kind viewer.", selects));
+      } else if (fact.type !== "select") {
+        errors.push({ path: jsonPointer(path), code: "invalid-value", message: `Fact "${id}" is a ${fact.type}, so it names no unit.`, hint: "Use a select fact whose values are the units.", document: doc.id, allowed: selects });
+      }
+    };
     switch (doc.kind) {
       case "entity":
+        doc.fields.forEach((field, i) => checkUnit(field, ["fields", i]));
+        doc.actions?.forEach((action, i) => action.input?.forEach((field, j) => checkUnit(field, ["actions", i, "input", j])));
         doc.actions?.forEach((action, i) => check(action.visibleWhen, ["actions", i, "visibleWhen"]));
         break;
       case "form":
@@ -3659,7 +3721,7 @@ function checkViewerReferences(errors: DocumentError[], warnings: DocumentError[
 
   viewer?.facts.forEach((fact, i) => {
     if (!read.has(fact.id)) {
-      warnings.push({ path: jsonPointer(["facts", i]), code: "empty", message: `Nothing reads the fact "${fact.id}".`, hint: "Use it in a viewerIn or fieldEqFact condition or remove it.", document: viewer.id });
+      warnings.push({ path: jsonPointer(["facts", i]), code: "empty", message: `Nothing reads the fact "${fact.id}".`, hint: "Use it in a viewerIn or fieldEqFact condition or a unitFrom, or remove it.", document: viewer.id });
     }
   });
 }

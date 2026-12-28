@@ -61,6 +61,18 @@ const expected: Record<string, Picked[]> = {
     { path: "/fields/8/step", code: "invalid-value", document: "thing", allowed: undefined },
     { path: "/fields/9/step", code: "invalid-value", document: "thing", allowed: undefined },
   ],
+  "unit-from.json": [
+    { path: "/fields/2/unitFrom", code: "invalid-value", document: "thing", allowed: undefined },
+    { path: "/fields/3/unitFrom", code: "invalid-value", document: "thing", allowed: undefined },
+    { path: "/fields/4/unitFrom", code: "invalid-value", document: "thing", allowed: undefined },
+    { path: "/fields/7/unit", code: "invalid-value", document: "thing", allowed: undefined },
+    { path: "/fields/8/unitFrom", code: "invalid-value", document: "thing", allowed: undefined },
+    { path: "/fields/5/unitFrom/field", code: "invalid-value", document: "thing", allowed: ["t"] },
+    { path: "/fields/6/unitFrom/field", code: "unknown-reference", document: "thing", allowed: ["t"] },
+    { path: "/actions/0/input/0/unitFrom/field", code: "unknown-reference", document: "thing", allowed: ["t"] },
+    { path: "/fields/0/unitFrom/fact", code: "unknown-reference", document: "other", allowed: [] },
+    { path: "/fields/1/unitFrom/fact", code: "invalid-value", document: "other", allowed: [] },
+  ],
   "sortable-true.json": [
     { path: "/sortable", code: "invalid-value", document: "thing_table", allowed: undefined },
     { path: "/columns/0/sortable", code: "invalid-value", document: "thing_table", allowed: undefined },
@@ -625,6 +637,7 @@ const expectedSetWarnings: Record<string, { path: string; code: string; document
   "row-open.json": [],
   "record-form.json": [],
   "calendar-board-edit-form.json": [],
+  "units.json": [],
   "viewer-minimal.json": [],
   "viewer-unread-fact.json": [{ path: "/facts/1", code: "empty", document: "viewer" }],
 };

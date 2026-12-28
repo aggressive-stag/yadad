@@ -51,11 +51,20 @@ export interface NumberField extends FieldBase {
   readonly max?: number;
   /** Allowed increment, e.g. 0.5. Defaults to any number. */
   readonly step?: number;
-  /** Shown next to the value, e.g. "kg". */
+  /** Shown next to the value, e.g. "kg". With `unitFrom.field` it is what a record whose unit field is empty is in. */
   readonly unit?: string;
+  /** Where the unit of this number comes from (RFC 0013 item 8). It is a label: nothing is converted. */
+  readonly unitFrom?: UnitFrom;
   /** How the number is written, on screen and in entry (RFC 0013 item 7). The stored value does not change. */
   readonly format?: NumberFieldFormat;
 }
+
+/**
+ * The source of a number's unit (RFC 0013 item 8); exactly one key. `field` is a text or select field of the
+ * same entity, read from each record. `fact` is a select viewer fact. The text shown is the choice's label,
+ * or the value. The server sends the number in that unit already.
+ */
+export type UnitFrom = { readonly field: string; readonly fact?: never } | { readonly fact: string; readonly field?: never };
 
 /**
  * How a number is written (RFC 0013 item 7); exactly one key. `decimals` (0 to 6) is the fewest digits after
@@ -944,9 +953,18 @@ export interface ViewerFactValue {
   readonly value: string | boolean;
 }
 
+/** A fact of a resolved viewer. */
+export interface ResolvedViewerFact extends ViewerFactValue {
+  /**
+   * The value is the declared default, because the host gave none that could be used. Conditions use it; a
+   * unit is not read from it (RFC 0013 item 8).
+   */
+  readonly defaulted?: true;
+}
+
 /** A complete, valid viewer: every declared fact exactly once, in declaration order. */
 export interface ResolvedViewer {
-  readonly facts: readonly ViewerFactValue[];
+  readonly facts: readonly ResolvedViewerFact[];
 }
 
 /** Discriminated on `kind`. */

@@ -1,0 +1,64 @@
+{
+  "kind": "entity",
+  "specVersion": 10,
+  "id": "lift",
+  "revision": 1,
+  "fields": [
+    {
+      "id": "name",
+      "type": "text",
+      "label": "Name"
+    },
+    {
+      "id": "unit",
+      "type": "select",
+      "label": "Unit",
+      "options": {
+        "source": "static",
+        "values": [
+          "kg",
+          {
+            "value": "lb",
+            "label": "lbs"
+          }
+        ]
+      }
+    },
+    {
+      "id": "weight",
+      "type": "number",
+      "label": "WEIGHT",
+      "unit": "kg",
+      "unitFrom": {
+        "field": "unit"
+      }
+    },
+    {
+      "id": "distance",
+      "type": "number",
+      "label": "DISTANCE",
+      "format": {
+        "decimals": 1
+      },
+      "unitFrom": {
+        "field": "name"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "adjust",
+      "label": "Adjust",
+      "input": [
+        {
+          "id": "by",
+          "type": "number",
+          "label": "BY",
+          "unitFrom": {
+            "field": "unit"
+          }
+        }
+      ]
+    }
+  ]
+}

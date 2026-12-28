@@ -1,0 +1,39 @@
+[
+  {
+    "kind": "viewer",
+    "specVersion": 10,
+    "id": "viewer",
+    "revision": 1,
+    "facts": [
+      {
+        "id": "weight_unit",
+        "label": "Weight unit",
+        "type": "select",
+        "default": "kg",
+        "options": {
+          "source": "static",
+          "values": [
+            "kg",
+            "lb"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "thing",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "volume",
+        "type": "number",
+        "label": "VOLUME",
+        "unitFrom": {
+          "fact": "weight_unit"
+        }
+      }
+    ]
+  }
+]
