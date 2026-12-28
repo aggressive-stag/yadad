@@ -20,7 +20,7 @@ An **entity** is the data model: its fields, their types and the rules a record 
 The field types are `text`, `number`, `boolean`, `select`, `date`, `datetime`, `reference`, `time` and `tags`.
 
 - `text`: a short or long text. `multiline` shows a textarea; `maxLength` caps the length.
-- `number`: a number, with optional `min`, `max`, `step` and a `unit` shown next to it.
+- `number`: a number, with optional `min`, `max`, `step`, a `unit` shown next to it and a `format` ([how a number is written](#how-a-number-is-written)).
 - `boolean`: yes or no. A required boolean must be true (a "I agree" box).
 - `select`: a fixed list of choices in `options`. An entry is a text, or `{ "value", "label", "color" }`.
 - `date`: a calendar day stored as `"YYYY-MM-DD"`, with optional `min` and `max`.
@@ -74,6 +74,39 @@ A second entity for checklists, used by the form below:
 ```
 
 Actions: an entity has at most 12 `actions`. Each is `{ id, label }` with an optional `confirm` (asks first, in a dialog), optional `input` fields (the dialog collects 1 to 5 values) and an optional `visibleWhen`. An input field may have a `default`, what the dialog opens with: a fixed value the field accepts, `{ "daysFromToday": 0 }`, `{ "hoursFromNow": 0 }` or `{ "startOf": "week" }`, worked out when the dialog opens (not `{ "param" }`: an entity has no params). The person can change or empty it; a default left alone is sent like a typed value, and an emptied one is sent as `null`. A view offers some of them per row with `recordActions` (see [Table](#table)). The server runs them; see the records protocol.
+
+### How a number is written
+
+A `format` says how a number is shown and typed. It has exactly one key. The stored value and the wire do not change: it is the same number, checked by the same `min`, `max` and `step`.
+
+```json
+{ "id": "duration_s", "type": "number", "label": "Time", "min": 0, "step": 1, "format": { "duration": "seconds" } }
+```
+
+```json
+{ "id": "weight", "type": "number", "label": "Weight", "step": 0.5, "format": { "decimals": 1 } }
+```
+
+**`decimals`** (0 to 6) is the fewest digits after the decimal mark: with 1, `150` is written `150.0`. A stored value with more digits (`1.005`) is shown in full. A stored value is never rounded, so what you read is what is stored.
+
+**`duration`** names the stored unit; `"seconds"` is the only one. It is written `mm:ss`, or `h:mm:ss` from an hour up (`00:05`, `22:15`, `1:02:05`). It needs a `min` of 0 or more, a whole-number `step` and no `unit`. A stored value that breaks these rules (`90.5`, a negative) is shown as the plain number.
+
+**What may be typed.** Spaces around the text are ignored. An empty box is no value.
+
+| Field | Accepted | Refused |
+| --- | --- | --- |
+| `duration` | `m:ss` (`90:00` is 5400) and `h:mm:ss`; exactly two digits, 00 to 59, after a colon | a bare `90` (seconds or minutes?), `1:5` (1:05 or 1:50?), `1:60`, `-1:00`, `1.5` |
+| `decimals` | the locale's decimal mark and grouping (`1.234,5` in `de-DE`), spaces as grouping (`1 234`), any minus sign, the digits of any script | a mark or grouping of another locale (`1.5` in `de-DE`, `1,5` in `en-US`), `1e5`, `12 kg`, more digits than a number can hold |
+
+The messages are `Write minutes and seconds, like 1:30.`, `Write a number, like 1.5.` (in the locale) and `That number has more digits than can be kept.`, each after the field's label. Refused text stays in the box, is kept in the draft like any typed text, and blocks the save: it is never saved as empty or as another number. Half-typed text (`1:`, `90`) is not reported until the person leaves the field or saves.
+
+The locale is the `formatting.locale` prop of the renderer, and the environment's without it.
+
+**Where it applies.** Table cells, row edits and quick filters, forms (with their rows in a batch composer), action inputs, calendar entries and board cards with their accessible names, conflict messages, and `stat` and `series` widgets using `min`, `max`, `sum` or `avg` of the field (not counts or products). A `sum` or `avg` is computed, so it is rounded: to `decimals`, or to the whole second. A series gets a `formatValue` function for its axis. Sorting, filtering and conditions compare the stored numbers.
+
+**What the component set does.** A number's `Display` gets `text` to show instead of `value`. Its `Input` gets `text` and `onText`: given `onText` it must be a plain text box (not `type="number"`, which cannot hold a colon or a locale's comma) showing `text`, and report every change of the box through `onText`, including emptying it. It calls `onChange` only from controls that produce a number, such as stepper buttons; `value` is that number, and undefined while the box is empty or refused. A set that ignores both keeps a number input holding the stored number: correct, but unformatted.
+
+In code, `formatNumberValue`, `numberInputText`, `parseNumberText` and `formatMeasureValue` are exported by `@yadad/runtime`.
 
 ## Viewer
 

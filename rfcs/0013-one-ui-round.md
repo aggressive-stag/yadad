@@ -397,9 +397,11 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 - `format` has exactly one key. `decimals` is 0 to 6. `duration` names the **stored** unit, and `"seconds"` is the only value for now.
 - The stored value and the wire do not change: a number, checked by the same `min`, `max` and `step`.
-- It applies wherever the field is drawn: cells, forms, quick filters, action inputs, and stats and series using `min`, `max`, `sum` or `avg` of the field. Not to counts or products.
+- It applies wherever the field is drawn: cells, forms, row edits, quick filters, action inputs, calendar entries and board cards with their names, conflict messages, and stats and series using `min`, `max`, `sum` or `avg` of the field. Not to counts or products.
 
-**`decimals` is display only.** It never rounds what is stored. An input shows the full stored value, so opening and saving a form cannot change a number.
+**`decimals` is display only.** It never rounds what is stored, and a stored value is never shown rounded either: it is the fewest digits after the decimal mark, and a value with more (`1.005` with 1) is shown in full, so that what is read is what is stored and reading it back gives the same number. A `sum` or `avg` is computed, not stored, and is rounded to `decimals`. An input shows the full stored value, so opening and saving a form cannot change a number.
+
+**Locales.** A number is written and read in the viewer's locale: its decimal mark, grouping and digits. The box shows no grouping; typed grouping must be where the locale puts it, so that `1,5` in `en-US` is refused and not read as 15. Spaces count as grouping, and any minus sign and the digits of any script are read. Text that would not be kept exactly (too many digits) is refused.
 
 **`duration`, exactly.** Displayed as `mm:ss`, or `h:mm:ss` from an hour up: `00:05`, `22:15`, `1:02:05`. The parser accepts, after trimming spaces:
 
@@ -415,11 +417,11 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 - Everything the display prints for a valid value is accepted back and gives the same number. To make that hold, `duration` needs `min` of 0 or more and a whole-number `step`.
 - An average is shown to the nearest second. A stored value that breaks the rules, such as 90.5, is shown as the plain number, not rounded.
 
-**Refused text.** A number input today reports only a number or nothing. For a duration the renderer passes the component `text` and `onText`, does the parsing itself, and keeps refused text on screen with the error under the field. Save is blocked until it is fixed. It must never be read as "empty", which would clear the value.
+**Refused text.** A number input today reports only a number or nothing. For a field with a `format`, `decimals` too (a locale's decimal comma needs a text box), the renderer passes the component `text` and `onText`, reads the text itself, and keeps refused text on screen with the error under the field. The form holds that text where the number would be, so it lives in the draft, no save can take it, and it is never read as "empty", which would clear the value. Half-typed text (`1:`, `90`) is reported only when the person leaves the field or saves.
 
 **Checked statically.** `duration` with `unit` or `unitFrom`, without a `min` of 0 or more, or without a whole-number `step` is refused.
 
-**State grid.** The field axis gains a value at or over an hour for durations, and one with more decimals than shown. **Components.** Yes: when given `onText`, the number input is a plain text box, since `type="number"` cannot hold a colon, and the display shows `text`. An older components version shows the stored number, which is correct but unformatted. **Host code.** Workout log: three server text fields, and its parser and formatters for these fields. **Size.** One engine card, one components card.
+**State grid.** The field axis, and the record with long values, gain a value at or over an hour for durations, and one with more decimals than shown. **Components.** Yes: when given `onText`, the number input is a plain text box, since `type="number"` cannot hold a colon; the display shows `text`; a chart writes its value axis with the series' `formatValue`. An older components version shows the stored number, which is correct but unformatted. **Host code.** Workout log: three server text fields, and its parser and formatters for these fields. **Size.** One engine card, one components card.
 
 ### 8. A unit that depends on the viewer or the record
 

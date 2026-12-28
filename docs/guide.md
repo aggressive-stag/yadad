@@ -360,6 +360,16 @@ The form shows no list picker; the list is saved with the task. Name the form in
 
 Where the next record is usually like the last one (a log of sets, of visits, of readings), the form can also copy from it: `"startFrom": { "view": "last_entries", "fields": ["weight", "reps"] }` reads the first record of that table view, so saving the same again is one press. See [start from the last record](reference.md#start-from-the-last-record).
 
+## Interlude: times and weights
+
+A number is stored as a number, and `format` says how people read and type it:
+
+```json
+{ "id": "rest_s", "type": "number", "label": "Rest", "min": 0, "step": 1, "format": { "duration": "seconds" } }
+```
+
+The record holds `90`; cells show `01:30` and the form takes `1:30`. `{ "decimals": 1 }` writes `150` as `150.0`, with a decimal comma for a viewer whose locale has one. See [how a number is written](reference.md#how-a-number-is-written).
+
 ## Interlude: "since Monday", and words for an empty table
 
 A filter can follow the calendar. `{ "startOf": "week" }` is this Monday in the viewer's zone, on a `date` or `datetime` field, and it moves on by itself at midnight. `emptyText` says what an empty result means:
