@@ -314,6 +314,8 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 
 ### 5. Rows under headings
 
+**Implemented** (card 110j): `@yadad/core` 0.30.0, `@yadad/runtime` 0.33.0, `@yadad/renderer` 0.34.0, `@yadad/editor` 0.31.0 and `@yadad/testing` 0.25.0.
+
 **Source.** The workout log: a day's sets under each exercise, and an exercise's history under each day. The task app does not need it.
 
 **Problem.** A table is flat. A board groups, but puts groups side by side, and only by select, boolean or reference fields.
