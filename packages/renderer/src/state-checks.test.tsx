@@ -43,7 +43,7 @@ const renderFor = (entityMap: Map<string, EntityDocument>, documentSet: Document
       case "form":
         return <FormRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={entityMap} documents={documentSet} {...(drafts ? { drafts } : {})} {...v} />;
       case "table":
-        return <TableRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={entityMap} documents={documentSet} {...(state.render.kind === "table" && state.render.savedFilter !== undefined ? { savedFilter: state.render.savedFilter } : {})} {...v} />;
+        return <TableRenderer {...(state.render.kind === "table" && state.render.initialPage !== undefined ? { initialPage: state.render.initialPage } : {})} entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={entityMap} documents={documentSet} {...(state.render.kind === "table" && state.render.savedFilter !== undefined ? { savedFilter: state.render.savedFilter } : {})} {...v} />;
       case "calendar":
         return <CalendarRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={entityMap} documents={documentSet} now={now} {...(state.render.kind === "calendar" ? { initialMode: state.render.mode, initialAnchor: state.render.anchor } : {})} {...v} />;
       case "board":
@@ -181,5 +181,19 @@ describe("row actions that open any view", () => {
   test.each(sources)("%s without onOpen is reported", async (_id, view) => {
     const results = await checkViewStates({ view, documents: openSet, registry: mockRegistry, now: NOW, manyRecords: 3, render: (state, context) => full(state, { ...context, onOpen: undefined as unknown as typeof context.onOpen }) });
     expect(problems(results).map((p) => JSON.stringify(p)).join("\n")).toContain("yadad-warning");
+  }, 60_000);
+});
+
+describe("a grouped table (RFC 0013 item 5)", () => {
+  const topic: EntityDocument = { kind: "entity", specVersion: 10, id: "topic", revision: 1, fields: [{ id: "name", type: "text", label: "Name" }] };
+  const entry: EntityDocument = { kind: "entity", specVersion: 10, id: "entry", revision: 1, fields: [{ id: "title", type: "text", label: "Title" }, { id: "topic", type: "reference", label: "Topic", entity: "topic", display: "name" }, { id: "pos", type: "number", label: "Pos" }] };
+  const view: ViewDocument = { kind: "table", specVersion: 10, id: "entries", entity: "entry", revision: 1, dataSource: "default", columns: [{ field: "title" }], groupBy: { field: "topic", orderBy: "pos" }, pageSize: 5 };
+  const docs: Document[] = [topic, entry, view];
+
+  test("is green in every state, the second page included", async () => {
+    const entitiesById = new Map([[topic.id, topic], [entry.id, entry]]);
+    const results = await checkViewStates({ view, documents: docs, registry: mockRegistry, now: NOW, render: renderFor(entitiesById, { entities: entitiesById, views: new Map([[view.id, view]]) }) });
+    expect(results.some((r) => r.id.includes("groups=continued"))).toBe(true);
+    expect(problems(results)).toEqual([]);
   }, 60_000);
 });

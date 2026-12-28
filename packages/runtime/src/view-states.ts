@@ -29,6 +29,7 @@ import { runQuery } from "./memory-adapter.js";
 import { CALENDAR_MAX_RECORDS, calendarToday, visibleDays, visibleRange } from "./calendar.js";
 import type { DateRange } from "./calendar.js";
 import { combineAxes } from "./combine-axes.js";
+import { groupSort } from "./group.js";
 import type { AxisSelection } from "./combine-axes.js";
 import { dateFromToday, evaluateCondition, resolveComparisonValue } from "./condition.js";
 import type { DateContext } from "./condition.js";
@@ -121,6 +122,11 @@ export interface TableStateRender extends CollectionRenderBase {
    * defaulted control. `matching` is unaffected: it counts the view's `filter` and the saved filter only.
    */
   readonly quickDefaults?: "applied" | "cleared";
+  /**
+   * The page the `groups` axis opens on, from 1 (RFC 0013 item 5): 2 for the state whose page starts in a
+   * continued group. Pass it to the renderer's `initialPage` prop.
+   */
+  readonly initialPage?: number;
 }
 
 export interface CalendarStateRender extends CollectionRenderBase {
@@ -375,6 +381,18 @@ function variedValue(field: Field, index: number, today: string, datetime?: stri
     default:
       return base;
   }
+}
+
+/** A value for the `n`th group of the `groups` axis: different from the other groups' where the field allows it. */
+function groupValue(field: Field, n: number, ctx: Context): FieldValue {
+  const base = typicalValue(field, ctx.today, ctx.datetime);
+  const candidate: FieldValue =
+    field.type === "number" ? (typeof base === "number" ? base + n : n)
+      : field.type === "date" ? dateFromToday(-n, ctx.now)
+        : field.type === "boolean" ? n % 2 === 0
+          : field.type === "text" ? fitText(field, "Group ", `${n + 1}`)
+            : variedValue(field, n, ctx.today, ctx.datetime);
+  return validFor(field, candidate) ? candidate : base;
 }
 
 function longValue(field: Field, today: string, datetime?: string): FieldValue {
@@ -850,6 +868,8 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
     });
     return { target, displayField: display.id };
   })();
+  const tableGroupBy = view.kind === "table" ? view.groupBy : undefined;
+  const headingField = entity.fields.find((f) => f.id === tableGroupBy?.field);
   // RFC 0011 item 3: a table's reference quick filter is a picker over the target entity's records. The target
   // records ride in the state's record set (as a board's columns do), so the picker really loads them through the
   // state's adapter: one per reference value the generated rows carry, plus the filter's default.
@@ -864,8 +884,27 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
       if (target === undefined || display === undefined) continue;
       out.push({ field: field.id, target, displayField: display.id, defaultId: typeof q.default === "string" ? q.default : undefined });
     }
+    // A grouped reference is drawn in headings, so its records are seeded too.
+    if (headingField?.type === "reference" && !out.some((r) => r.field === headingField.id)) {
+      const target = findEntity(ctx, headingField.entity);
+      const display = target?.fields.find((f) => f.id === headingField.display);
+      if (target !== undefined && display !== undefined) out.push({ field: headingField.id, target, displayField: display.id, defaultId: undefined });
+    }
     return out;
   })();
+  // RFC 0013 item 5: a grouped table varies what its rows are grouped into.
+  if (headingField !== undefined) {
+    axes.push({
+      id: GROUPS_AXIS,
+      label: "Groups",
+      kind: "group",
+      values: [
+        { id: "one", label: "one group" },
+        { id: "several", label: "several groups" },
+        { id: "continued", label: "page 2, starting in a continued group" },
+      ],
+    });
+  }
   // RFC 0007: a table also varies how its page is described — counted, a cursor page with more, the last cursor page.
   if (view.kind === "table") {
     axes.push({
@@ -944,6 +983,19 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
         const done = selection[DONE_AXIS] !== "done-false";
         valueList = valueList.map((values) => ({ ...values, [doneField.id]: done }));
       }
+      // The groups of many rows: all in the first row's group, or in up to three (the last with no value).
+      if (tableGroupBy !== undefined && headingField !== undefined && choice === "many") {
+        const keys = [headingField, ...entity.fields.filter((f) => f.id === tableGroupBy.orderBy && f.id !== headingField.id)];
+        const first = valueList[0]!;
+        const several = selection[GROUPS_AXIS] === "several";
+        valueList = valueList.map((values, i) => {
+          const group = several ? i % 3 : 0;
+          const own = Object.fromEntries(
+            keys.map((field) => [field.id, group === 0 ? first[field.id]! : group === 2 && field.required !== true ? null : groupValue(field, group, ctx)]),
+          );
+          return { ...values, ...own };
+        });
+      }
       const records: DataRecord[] = valueList.map((values, i) => ({ id: `rec-${i + 1}`, entityId: entity.id, entityRevision: entity.revision, version: "1", values }));
       // "withheld" sets can.actions[id] = false on the first generated record, as the permission axis does with update.
       const withheld = offered.filter((a) => selection[`${ACTION_AXIS}${a.id}`] === WITHHELD).map((a) => a.id);
@@ -964,7 +1016,7 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
       // with the adapter's own message instead of silently evaluating false.
       const queryBase = {
         ...(filter === undefined ? {} : { filter }),
-        ...(view.sort === undefined ? {} : { sort: view.sort }),
+        ...(tableGroupBy !== undefined ? { sort: groupSort(tableGroupBy, view.sort ?? []) } : view.sort === undefined ? {} : { sort: view.sort }),
       };
       let page: Page<DataRecord>;
       try {
@@ -997,6 +1049,7 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
         const lit = {
           ...(litFilter === undefined ? {} : { savedFilter: litFilter.id }),
           ...(hasQuickDefault ? { quickDefaults: selection[QUICK_AXIS] === "cleared" ? ("cleared" as const) : ("applied" as const) } : {}),
+          ...(headingField !== undefined && selection[GROUPS_AXIS] === "continued" && matching.length > pageSize ? { initialPage: 2 } : {}),
         };
         if (paging === "total") return { ok: true, render: { kind: "table", ...base, ...lit, pageSize, total: matching.length } };
         // `cursor-more` is the first page of pageSize — its `next` is whatever
@@ -1164,7 +1217,8 @@ function planWithParams(view: Exclude<ViewDocument, DashboardView>, ctx: Context
         const lit = render.kind === "table" && read.kind === "table" ? read.filters?.find((f) => f.id === (render as TableStateRender).savedFilter)?.condition : undefined;
         const parts = [read.filter, lit].filter((c): c is Condition => c !== undefined);
         const rows = render.records.filter((r) => r.entityId === view.entity);
-        const matching = runQuery(rows, { ...(parts.length > 0 ? { filter: { op: "and", conditions: parts } } : {}), ...(view.sort ? { sort: view.sort } : {}), page: { offset: 0, limit: Number.MAX_SAFE_INTEGER } }, undefined, ctx.now).items.map((r) => r.id);
+        const sort = view.kind === "table" && view.groupBy ? groupSort(view.groupBy, view.sort ?? []) : view.sort;
+        const matching = runQuery(rows, { ...(parts.length > 0 ? { filter: { op: "and", conditions: parts } } : {}), ...(sort ? { sort } : {}), page: { offset: 0, limit: Number.MAX_SAFE_INTEGER } }, undefined, ctx.now).items.map((r) => r.id);
         render = { ...render, matching, ...(render.kind === "table" && render.total !== undefined ? { total: matching.length } : {}) };
       } else if (choice === PARAMS_MISSING) {
         render = { ...render, matching: [], ...(render.kind === "table" && render.total !== undefined ? { total: 0 } : {}) };
@@ -1184,6 +1238,7 @@ const WITHHELD = "withheld";
 const DONE_AXIS = "done"; // RFC 0008 item 12 (card 47h): the doneField toggle axis.
 const COLUMNS_AXIS = "columns"; // RFC 0008 item 10 (card 47h): the columnsFrom "options" empty-column axis.
 const PAGING_AXIS = "paging";
+const GROUPS_AXIS = "groups";
 const QUICK_AXIS = "quick"; // RFC 0010 item 4: whether the quick filters' defaults are still applied.
 const SAVED_FILTER_AXIS = "filter"; // RFC 0009 item 5: which named saved filter is lit.
 const PARAMS_AXIS = "params"; // RFC 0013 item 1: one axis, however many params a view declares.

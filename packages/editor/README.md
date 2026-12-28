@@ -112,7 +112,7 @@ function renderPreviewState(state: ViewState, documents: readonly Document[], re
       return entity ? <FormRenderer {...params} {...(state.render.kind === "form" ? { now: state.render.now } : {})} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
     }
     case "table":
-      return entity ? <TableRenderer {...params} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...viewer} /> : null;
+      return entity ? <TableRenderer {...params} initialPage={state.render.kind === "table" ? state.render.initialPage : undefined} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...viewer} /> : null;
     case "calendar":
       // The state names the mode and the day it opens on; key remounts it per state so the seed applies.
       return entity && state.render.kind === "calendar" ? <CalendarRenderer {...params} key={state.id} initialMode={state.render.mode} initialAnchor={state.render.anchor} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} now={now} {...viewer} /> : null;

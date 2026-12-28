@@ -43,8 +43,10 @@ const lifts: TableView = {
   revision: 1,
   dataSource: "day",
   params,
-  columns: [{ field: "exercise" }, { field: "weight", editable: true }, { field: "reps", editable: true }, { field: "rest", editable: true }],
+  columns: [{ field: "exercise", editable: true }, { field: "weight", editable: true }, { field: "reps", editable: true }, { field: "rest", editable: true }],
   quickFilters: [{ field: "rest" }],
+  // RFC 0013 item 5: each exercise's lifts under its name; a page that starts inside one says it continues.
+  groupBy: { field: "exercise" },
   filter: { op: "and", conditions: [{ op: "eq", field: "day", value: { param: "day" } }, { op: "eq", field: "exercise", value: { param: "exercise" } }] },
   sort: [{ field: "weight", dir: "asc" }],
   pageSize: 3,

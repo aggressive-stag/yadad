@@ -116,7 +116,7 @@ const render: CheckViewStatesOptions["render"] = (state, { view, entity, registr
   switch (view.kind) {
     // A form state's values arrive through the draft store — pass `drafts` or the form renders empty.
     case "form": return <FormRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} {...(drafts ? { drafts } : {})} {...(state.render.kind === "form" ? { now: state.render.now } : {})} {...who} />;
-    case "table": return state.render.kind === "table" ? <TableRenderer entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} savedFilter={state.render.savedFilter} {...who} /> : null;
+    case "table": return state.render.kind === "table" ? <TableRenderer initialPage={state.render.initialPage} entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} savedFilter={state.render.savedFilter} {...who} /> : null;
     // The state names the mode and the day the calendar opens on; key remounts it per state so the seed applies.
     case "calendar": return state.render.kind === "calendar" ? <CalendarRenderer key={state.id} entity={entity!} view={view} registry={registry} dataSources={dataSources} entities={set.entities} documents={set} now={now} initialMode={state.render.mode} initialAnchor={state.render.anchor} {...who} /> : null;
     // The state names the grouping; the viewer can still switch after the state seeds it.
@@ -146,6 +146,8 @@ test.each(["task_form", "task_table", "task_board", "task_dashboard"])("%s, in e
 **Generated values stay inside the field's limits.** Text is cut to `maxLength` (numbered samples keep their number), and the "long text" record of a table, calendar or board holds exactly `maxLength` characters (at most 10,000), the last of them, up to half and at most 80, one unbroken word. Numbers and times respect `min`, `max` and `step`, a calendar's records stay inside its date field's `min` and `max`, and a select takes one of its options. The options of a reference picker and the columns of a board are cut to the target field's `maxLength`. A form's "filled" values are the short samples, not the longest ones.
 
 **Forms with `initial`** (RFC 0013 item 3) get a third `fill` value, `started`: nothing typed, the fields as the form opens. A state's values are what was typed, so render with the `drafts` of the context, and pass `now={state.render.now}` to `FormRenderer` so relative starting values are the sample's.
+
+**Grouped tables** (`groupBy`, RFC 0013 item 5) get a `groups` axis. Pass `state.render.initialPage` to `TableRenderer`'s `initialPage`, as in the `render` above, or the state of a page that starts in a continued group shows the first page.
 
 **Forms with `startFrom`** need `documents` passed to `FormRenderer`, as in the `render` above. The grid serves a form no records, so nothing is copied in its states.
 

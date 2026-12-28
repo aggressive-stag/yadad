@@ -318,3 +318,12 @@ describe("what a row does, under headings", () => {
     expect(document.activeElement).toBe(document.body);
   });
 });
+
+describe("initialPage", () => {
+  test("opens on that page, where the heading says it continues", async () => {
+    show(await seeded(kinds("a", "a", "a")), table({ pageSize: 2 }), { initialPage: 2 });
+    await waitFor(() => expect(groups()).toEqual([["a (continued)", "t3"]]));
+    press("Previous");
+    await waitFor(() => expect(groups()).toEqual([["a", "t1", "t2"]]));
+  });
+});

@@ -35,7 +35,7 @@ export function renderState(state: SourceViewState, context: StateRenderContext,
     case "form":
       return entity ? <FormRenderer {...params} {...(state.render.kind === "form" ? { now: state.render.now } : {})} {...(state.render.kind === "form" && state.render.rows !== undefined ? { initialRows: state.render.rows } : {})} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...(drafts ? { drafts } : {})} {...viewer} /> : null;
     case "table":
-      return entity ? <TableRenderer {...params} onOpen={onOpen} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...viewer} /> : null;
+      return entity ? <TableRenderer {...params} {...(state.render.kind === "table" && state.render.initialPage !== undefined ? { initialPage: state.render.initialPage } : {})} onOpen={onOpen} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} {...viewer} /> : null;
     case "calendar":
       // The state names the mode and the day the calendar opens on; the viewer may still navigate from there.
       return entity && state.render.kind === "calendar" ? <CalendarRenderer {...params} onOpen={onOpen} key={state.id} initialMode={state.render.mode} initialAnchor={state.render.anchor} entity={entity} view={view} registry={registry} dataSources={dataSources} entities={entities} documents={set} now={now} {...viewer} /> : null;

@@ -26,6 +26,11 @@ import { sameContent } from "./use-stable.js";
 import { applyWrite, rebaseHeld, useRecordWrites } from "./record-writes.js";
 
 export interface TableRendererProps {
+  /**
+   * The page the table opens on, from 1. Read once, when the table appears; offset paging only. It is how the
+   * state grid shows a page that starts in a continued group (RFC 0013 item 5).
+   */
+  readonly initialPage?: number | undefined;
   readonly entity: EntityDocument;
   readonly view: TableView;
   readonly registry: Registry<ReactNode>;
@@ -204,7 +209,7 @@ export function TableRenderer({ params, ...props }: TableRendererProps): ReactNo
 }
 
 /** The table and the drill levels opened from it; `ready` is the top table's params. */
-function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange, onOpen }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange, onOpen, initialPage }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -449,6 +454,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
             {...(refEntities ? { entities: refEntities } : {})}
             reloadKey={reloadKey}
             {...(i === 0 && addParts ? { ...addParts, reloadSignal: addSaves } : {})}
+            {...(i === 0 && initialPage !== undefined ? { initialPage } : {})}
             baseFilter={level.baseFilter}
             lockedFields={level.lockedFields}
             {...(formatting ? { formatting } : {})}
@@ -483,11 +489,11 @@ function mergeResolved(a: Pick<TableBodyProps, "rowAction" | "extraErrors">, b: 
   return { ...a, ...b, ...(errors.length > 0 ? { extraErrors: errors } : {}) };
 }
 
-function TableBody({ ready, params, entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange, actionDocuments, onOpen }: TableBodyProps): ReactNode {
+function TableBody({ ready, params, entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange, actionDocuments, onOpen, initialPage = 1 }: TableBodyProps): ReactNode {
   const tableId = useId();
   const hostRow = useHostRowAction(view.id, entity, view.rowAction, actionDocuments, viewer, onOpen);
   const [sort, setSort] = useState<readonly SortSpec[]>(view.sort ?? []);
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(() => Math.max(0, Math.floor(initialPage) - 1));
   // RFC 0007 cursor paging: the cursors visited so Previous works without backward cursors.
   // Keyed by the query signature; a sort, quick filter or page-size change is a new signature and clears the stack.
   const [paging, setPaging] = useState<Paging>(NEW_QUESTION);

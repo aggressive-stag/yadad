@@ -536,7 +536,9 @@ function sortChecks(entity: EntityDocument | undefined, view: ViewDocument, seen
     const field = entity.fields.find((f) => f.id === column.field);
     const header = table.columns.find((c) => c.id === column.field);
     if (!field || !header) continue; // a column this viewer cannot see has no header: the visibility check owns that
-    const expected = view.sortable !== false && column.sortable !== false && field.type !== "reference";
+    // The group keys of a grouped table are fixed inside a group, so their headers offer no sort (RFC 0013 item 5).
+    const grouping = view.groupBy !== undefined && (column.field === view.groupBy.field || column.field === view.groupBy.orderBy);
+    const expected = view.sortable !== false && column.sortable !== false && field.type !== "reference" && !grouping;
     if (header.sortable && !expected) out.push({ check: "sort-offered", message: `column "${column.field}" is declared unsortable but its header is offered for sorting` });
     if (!header.sortable && expected) out.push({ check: "sort-missing", message: `column "${column.field}" is sortable but its header is not offered for sorting` });
   }
