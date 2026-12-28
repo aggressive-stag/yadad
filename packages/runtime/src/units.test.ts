@@ -1,4 +1,4 @@
-import type { EntityDocument, NumberField, ViewerDocument } from "@yadad/core";
+import type { EntityDocument, Measure, NumberField, ViewerDocument } from "@yadad/core";
 import { describe, expect, it } from "vitest";
 import { createMemoryAdapter } from "./memory-adapter.js";
 import { aggregate, aggregateSeries } from "./aggregate.js";
@@ -80,7 +80,7 @@ describe("aggregate over units", () => {
 
   for (const op of ["sum", "avg", "min", "max"] as const) {
     it(`${op}: names the unit every record agrees on, and no number for mixed units`, async () => {
-      const measure = { op, field: "weight" } as const;
+      const measure = { op, field: "weight" } as Measure;
       expect((await aggregate(await adapterOf(same), "lift", measure, { entity })).unit).toBe("kg");
       const two = await aggregate(await adapterOf(mixed), "lift", measure, { entity });
       expect(two).toMatchObject({ value: undefined, mixedUnits: ["kg", "lbs"] });
