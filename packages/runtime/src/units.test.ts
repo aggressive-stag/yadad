@@ -1,4 +1,4 @@
-import type { EntityDocument, Measure, NumberField, ViewerDocument } from "@yadad/core";
+import type { EntityDocument, Measure, NumberField, TableView, ViewerDocument } from "@yadad/core";
 import { describe, expect, it } from "vitest";
 import { createMemoryAdapter } from "./memory-adapter.js";
 import { aggregate, aggregateSeries } from "./aggregate.js";
@@ -6,6 +6,7 @@ import { createDraftStore, restoreDraft } from "./drafts.js";
 import { setTypedValue } from "./starting.js";
 import { fieldWithUnit, numberUnit, unitText, viewerUnitKey } from "./units.js";
 import { resolveViewer } from "./viewer.js";
+import { VIEWER_NOT_PROVIDED_STATE, viewStates } from "./view-states.js";
 
 const weight: NumberField = { id: "weight", type: "number", label: "Weight", unitFrom: { field: "unit" } };
 const reps: NumberField = { id: "reps", type: "number", label: "Reps" };
@@ -160,5 +161,16 @@ describe("the unit a number was typed in", () => {
     const store = createDraftStore({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k) }, { scope: "a" });
     store.save("f", undefined, { values: { weight: 2 }, units: { weight: "kg", gone: "lb" }, entityRevision: 1, savedAt: 1 });
     expect(restoreDraft(entity, store.load("f")!)?.units).toEqual({ weight: "kg" });
+  });
+});
+
+describe("the state grid", () => {
+  it("draws a view under each unit of a fact, and with no viewer", () => {
+    const table: TableView = { kind: "table", specVersion: 10, id: "t", entity: "lift", revision: 1, dataSource: "default", columns: [{ field: "volume" }] };
+    const result = viewStates(table, [document, entity, table], { now: new Date("2026-10-19T12:00:00Z") });
+    expect(result.axes.find((a) => a.id === "viewer:u")?.values.map((v) => v.id)).toEqual(["kg", "lb"]);
+    expect(result.states.some((s) => s.id === VIEWER_NOT_PROVIDED_STATE)).toBe(true);
+    const plain = viewStates({ ...table, id: "p" }, [document, { ...entity, fields: [length] }, { ...table, id: "p", columns: [{ field: "len" }] }], { now: new Date("2026-10-19T12:00:00Z") });
+    expect(plain.axes.some((a) => a.id === "viewer:u")).toBe(false);
   });
 });

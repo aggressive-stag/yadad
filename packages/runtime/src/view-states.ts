@@ -1293,16 +1293,26 @@ function hasEditSurface(view: ViewDocument, ctx: Context): boolean {
   }
 }
 
+/** The viewer facts that name a unit (RFC 0013 item 8) of a number in an entity this view, or a view it embeds, shows. */
+function unitFactsRead(view: ViewDocument, ctx: Context): Set<string> {
+  const views = view.kind === "dashboard" ? view.tabs.flatMap((t) => t.items.flatMap((i) => findView(ctx, i.view) ?? [])) : [view];
+  return new Set(
+    views.flatMap((v) => (v.kind === "dashboard" ? [] : (findEntity(ctx, v.entity)?.fields ?? []))).flatMap((f) => (f.type === "number" && f.unitFrom?.fact !== undefined ? [f.unitFrom.fact] : [])),
+  );
+}
+
 function buildViewerPlan(view: ViewDocument, ctx: Context): ViewerPlan {
   const document = findViewerDocument(ctx.documents);
   const leaves = viewerLeavesRead(view, ctx.documents);
+  const unitFacts = unitFactsRead(view, ctx);
   const axes: StateAxis[] = [];
   const valueIds = new Map<string, Map<string, string | boolean>>();
   const defaults: Record<string, string> = {};
   for (const fact of document?.facts ?? []) {
     const factLeaves = leaves.filter((l) => l.fact === fact.id);
     const named = factLeaves.flatMap((l) => l.values);
-    if (named.length === 0 && !factLeaves.some((l) => l.field !== undefined)) continue; // card 47h: a fieldEqFact leaf names no value but still reads the fact
+    const unit = fact.type === "select" && unitFacts.has(fact.id);
+    if (!unit && named.length === 0 && !factLeaves.some((l) => l.field !== undefined)) continue; // card 47h: a fieldEqFact leaf names no value but still reads the fact
     const choices: (string | boolean)[] = [];
     if (fact.type === "boolean") {
       choices.push(true, false);
@@ -1314,6 +1324,8 @@ function buildViewerPlan(view: ViewDocument, ctx: Context): ViewerPlan {
       const everyoneElse = named.includes(fact.default) ? factValues.find((v) => !named.includes(v)) : fact.default;
       choices.push(...factValues.filter((v) => named.includes(v) || v === everyoneElse));
     }
+    // A unit fact: the default and one other, so both labels are drawn. "Viewer not provided" covers no unit.
+    if (unit) for (const value of [fact.default, fact.options.values.map(optionValue).find((v) => v !== fact.default)]) if (value !== undefined && !choices.includes(value)) choices.push(value);
     if (choices.length < 2) continue;
     const id = `${VIEWER_AXIS}${fact.id}`;
     valueIds.set(id, new Map(choices.map((c) => [String(c), c])));
