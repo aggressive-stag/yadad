@@ -277,6 +277,8 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 
 ### 4. A form for one known record
 
+**Implemented** (card 110i): `@yadad/core` 0.29.0, `@yadad/runtime` 0.32.0, `@yadad/renderer` 0.33.0, `@yadad/editor` 0.30.0 and `@yadad/testing` 0.24.0.
+
 **Source.** The workout log: a settings form (one record per person), and one exercise's details on a tab. Any detail page has the same need.
 
 **Problem.** `FormRenderer` edits only a record the host has already loaded, and a dashboard cannot pass one at all. The workout log writes about 25 lines to load a record, handle failure and reload it.
@@ -299,6 +301,16 @@ For rule 2 the draft key gains the hidden starting values. A form without hidden
 **State grid.** The `params` axis covers given and missing. `checkViewStates` gains a "record not found" source state.
 
 **Components.** None. **Host code.** Workout log: about 25 lines. **Size.** One small card, after item 1.
+
+**Decided while building (card 110i).** Where the text above is silent, this is what shipped:
+
+- *What else a form may say.* `initial` and `startFrom` are allowed only with an optional record param, the only case in which the form creates; an `initial` value that reads the record param is refused. `visibleWhen`, `requiredWhen` and `subRecords` combine with `record`. A form has no record actions.
+- *Opened from a table.* `editForm` may name a form with `record`: the row is the record and the table need not declare the param. `addForm` may only when the param is optional, and the renderer leaves it unset, so Add creates whatever the page has chosen.
+- *Typed input.* One form is kept per record. A form with unsaved input, checklist text included, is hidden when the param names another record and shown again with its own.
+- *Read again* (`reloadKey`, Retry, a form shown again, another widget's write on a dashboard): a change to a field the person has typed in is never adopted unseen. The form keeps the version it held, so a save is a conflict, and offers the latest.
+- *Gone while typed in.* The form stays so the text can be copied, offers no save, and can be discarded.
+- *`can`.* A withheld field is shown as not editable and never sent, and `can.update: false` offers no Save. This holds for every form that edits a record, `editForm` included, which did not read `can` before.
+- *State grid.* Besides "record not found", a form with `record` has the loading, failed and conflict source states, and the record-locked permission state.
 
 ### 5. Rows under headings
 
