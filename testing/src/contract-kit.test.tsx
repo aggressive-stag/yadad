@@ -96,6 +96,7 @@ describe("the kit catches broken components", () => {
     };
     expect(await failing(registry)).toEqual([
       "layout: Table is named by its caption, with sortable headers and rows",
+      "layout: Table heads each group of rows with a row-group header",
       // makeRows seeds row actions; this fake table renders none of them.
       "actions: buttons are named by their labels, disabled while pending, and fire onPress otherwise",
     ]);

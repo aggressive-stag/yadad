@@ -24,6 +24,7 @@ import type {
   TagsField,
   TimeField,
   TableProps,
+  TableRow,
   TabsProps,
 } from "@yadad/core";
 import { optionColor, optionLabel, optionValue } from "@yadad/core"; // RFC 0008: card 47a
@@ -337,8 +338,21 @@ function MockActionButtons({ actions }: { actions: readonly RecordActionItem[] }
   );
 }
 
-function MockTable({ caption, columns, rows, onSort, empty, actionsLabel }: TableProps<ReactNode>): ReactNode {
+function MockTable({ caption, columns, rows, groups, onSort, empty, actionsLabel }: TableProps<ReactNode>): ReactNode {
   const withActions = actionsLabel !== undefined && rows.some((row) => row.actions !== undefined && row.actions.length > 0);
+  const width = columns.length + (withActions ? 1 : 0);
+  const renderRow = (row: TableRow<ReactNode>): ReactNode => (
+    <tr key={row.id} data-testid={`row-${row.id}`}>
+      {row.cells.map((cell, i) => (
+        <td key={columns[i]?.id ?? i}>{cell}</td>
+      ))}
+      {withActions && (
+        <td data-testid={`row-actions-${row.id}`}>
+          {row.actions !== undefined && row.actions.length > 0 && <MockActionButtons actions={row.actions} />}
+        </td>
+      )}
+    </tr>
+  );
   return (
     <table>
       <caption>{caption}</caption>
@@ -358,26 +372,28 @@ function MockTable({ caption, columns, rows, onSort, empty, actionsLabel }: Tabl
           {withActions && <th scope="col">{actionsLabel}</th>}
         </tr>
       </thead>
-      <tbody>
-        {rows.length === 0 ? (
+      {rows.length === 0 ? (
+        <tbody>
           <tr>
-            <td colSpan={columns.length + (withActions ? 1 : 0)}>{empty}</td>
+            <td colSpan={width}>{empty}</td>
           </tr>
-        ) : (
-          rows.map((row) => (
-            <tr key={row.id} data-testid={`row-${row.id}`}>
-              {row.cells.map((cell, i) => (
-                <td key={columns[i]?.id ?? i}>{cell}</td>
-              ))}
-              {withActions && (
-                <td data-testid={`row-actions-${row.id}`}>
-                  {row.actions !== undefined && row.actions.length > 0 && <MockActionButtons actions={row.actions} />}
-                </td>
-              )}
+        </tbody>
+      ) : groups === undefined ? (
+        <tbody>{rows.map(renderRow)}</tbody>
+      ) : (
+        // RFC 0013 item 5: one tbody per group, headed by a row-group header.
+        groups.map((group, index) => (
+          <tbody key={group.id}>
+            <tr>
+              <th scope="rowgroup" colSpan={width}>
+                {group.heading}
+                {group.continued && " (continued)"}
+              </th>
             </tr>
-          ))
-        )}
-      </tbody>
+            {rows.slice(group.firstRow, groups[index + 1]?.firstRow).map(renderRow)}
+          </tbody>
+        ))
+      )}
     </table>
   );
 }

@@ -1021,6 +1021,30 @@ function layoutChecks(registry: Registry<ReactNode>): ContractCheck[] {
       render(<Table caption="Sets" columns={columns} rows={[]} onSort={() => {}} empty="No sets" />);
       if (!screen.queryByText("No sets")) problems.push("An empty Table must show its empty content.");
     }),
+
+    layoutCheck("Table heads each group of rows with a row-group header", async (problems) => {
+      const grouped = ["Alpha", "Beta", "Gamma"].map((name) => ({ id: `kit-row-${name}`, cells: columns.map((c, i) => (i === 0 ? name : `${c.id} of ${name}`)) }));
+      const groups = [
+        { id: "g1", heading: <em>First heading</em>, firstRow: 0, continued: true },
+        { id: "g2", heading: <em>Second heading</em>, firstRow: 2, continued: false },
+      ];
+      const { container } = render(<Table caption="Grouped" columns={columns} rows={grouped} groups={groups} onSort={() => {}} empty="none" />);
+      const bodies = Array.from(container.querySelectorAll("tbody"));
+      if (bodies.length !== groups.length) problems.push(`Table must draw one tbody per group, got ${bodies.length} for ${groups.length}.`);
+      const expected = [["First heading", "Alpha", "Beta"], ["Second heading", "Gamma"]];
+      bodies.forEach((body, i) => {
+        const [heading, ...names] = expected[i] ?? [""];
+        const header = body.querySelector('th[scope="rowgroup"]');
+        if (!header) return void problems.push('Each group\'s tbody must be headed by a th with scope="rowgroup".');
+        if (header.closest("tr") !== body.querySelector("tr")) problems.push("The group header must be the first row of its tbody.");
+        if (!header.textContent.includes(heading!)) problems.push(`The group header must show its heading "${heading}".`);
+        const continued = header.textContent.includes("(continued)");
+        if (continued !== (i === 0)) problems.push('A group header shows "(continued)" exactly when the group is continued.');
+        const text = body.textContent;
+        if (!names.every((name) => text.includes(name))) problems.push(`The group headed "${heading}" must hold the rows from its firstRow on: ${names.join(", ")}.`);
+      });
+      problems.push(...(await axeProblems(container, "grouped table")));
+    }),
   ];
 }
 
