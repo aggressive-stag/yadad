@@ -1099,7 +1099,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       const grouped = colIndex === 0 && groupBy !== undefined;
       return marked || grouped ? (
         <>
-          {grouped && <span hidden data-yadad-row={record.id} />}
+          {grouped && <span hidden data-yadad-group-row={record.id} />}
           {marked && <span hidden data-yadad-record={record.id} data-yadad-record-view={recordActions.viewKey} />}
           {cell}
         </>
@@ -1365,7 +1365,7 @@ function useRowFocus(root: RefObject<HTMLDivElement | null>): { readonly onFocus
     const last = held.current;
     if (last === undefined || last.element.isConnected) return;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
-    const row = root.current?.querySelector(`[data-yadad-row="${CSS.escape(last.record)}"]`)?.closest("tr, [role=row]");
+    const row = root.current?.querySelector(`[data-yadad-group-row="${CSS.escape(last.record)}"]`)?.closest("tr, [role=row]");
     if (!row) return; // the row is not there (yet): a later commit may bring it
     const controls = controlsOf(row);
     (controls.find((c) => controlName(c) === last.name) ?? controls[last.index])?.focus();
@@ -1373,7 +1373,7 @@ function useRowFocus(root: RefObject<HTMLDivElement | null>): { readonly onFocus
   return {
     onFocus: ({ target }) => {
       const row = target.closest("tr, [role=row]");
-      const record = row?.querySelector("[data-yadad-row]")?.getAttribute("data-yadad-row");
+      const record = row?.querySelector("[data-yadad-group-row]")?.getAttribute("data-yadad-group-row");
       held.current = row && record ? { element: target, record, name: controlName(target), index: controlsOf(row).indexOf(target as HTMLElement) } : undefined;
     },
     // The person left for nothing in particular (a press on the page): nothing to put back. A removal by a

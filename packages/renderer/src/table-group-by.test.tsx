@@ -298,7 +298,7 @@ describe("what a row does, under headings", () => {
     await waitFor(() => expect(groups().map(([h]) => h)).toEqual(["b", "c"]));
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     const row = document.activeElement!.closest("tr")!;
-    expect(row.querySelector("[data-yadad-row]")?.getAttribute("data-yadad-row")).toBe(record.id);
+    expect(row.querySelector("[data-yadad-group-row]")?.getAttribute("data-yadad-group-row")).toBe(record.id);
     expect(document.activeElement!.tagName).toBe(where === "Edit" ? "BUTTON" : "INPUT");
   });
 
