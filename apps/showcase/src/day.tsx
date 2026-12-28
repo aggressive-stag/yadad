@@ -10,6 +10,8 @@ import type { ReactNode } from "react";
 import { withLatency } from "./latency";
 
 const DAYS = ["2026-03-01", "2026-03-02"];
+/** What each exercise adds in one press; an exercise without one moves by the field's step. */
+const WEIGHT_STEPS: Readonly<Record<string, number>> = { Squat: 5, Bench: 2.5 };
 const EXERCISES = ["Squat", "Bench", "Row"];
 
 const lift: EntityDocument = {
@@ -21,7 +23,8 @@ const lift: EntityDocument = {
     { id: "exercise", type: "select", label: "Exercise", options: { source: "static", values: EXERCISES } },
     { id: "day", type: "date", label: "Day" },
     // RFC 0013 item 7: written `42.5` and `1:30`, stored as numbers.
-    { id: "weight", type: "number", label: "Weight", format: { decimals: 1 } },
+    // RFC 0013 item 17: saved in steps of 0.5; the form's buttons move further (see `logLift`).
+    { id: "weight", type: "number", label: "Weight", min: 0, step: 0.5, format: { decimals: 1 } },
     { id: "reps", type: "number", label: "Reps" },
     { id: "rest", type: "number", label: "Rest", min: 0, step: 1, format: { duration: "seconds" } },
   ],
@@ -75,11 +78,12 @@ const logLift: FormView = {
   revision: 1,
   dataSource: "day",
   // RFC 0013 item 3: a lift logged here belongs to the chosen day, without a day picker.
-  params,
+  params: [...params, { id: "weight_step", label: "Weight increment", type: "number", optional: true }],
   initial: [{ field: "day", value: { param: "day" } }, { field: "exercise", value: { param: "exercise" } }],
   // And it starts from the last lift, so that logging the same again is one press.
   startFrom: { view: "last_lift", fields: ["weight", "reps", "rest"] },
-  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "weight" }, { field: "reps" }, { field: "rest" }] }],
+  // RFC 0013 item 17: the host passes the exercise's own weight increment; rest moves by a quarter minute.
+  sections: [{ id: "lift", items: [{ field: "exercise" }, { field: "weight", increment: { param: "weight_step" } }, { field: "reps" }, { field: "rest", increment: 15 }] }],
 };
 
 const dayHome: DashboardView = {
@@ -182,7 +186,7 @@ export function DayPage({ registry }: { readonly registry: Registry<ReactNode> }
           </select>
         </label>
       </div>
-      <DashboardRenderer dashboard={dayHome} drafts={drafts} documents={set} registry={registry} dataSources={dataSources} params={{ day: day || undefined, exercise: exercise || undefined }} />
+      <DashboardRenderer dashboard={dayHome} drafts={drafts} documents={set} registry={registry} dataSources={dataSources} params={{ day: day || undefined, exercise: exercise || undefined, weight_step: WEIGHT_STEPS[exercise] }} />
       <div data-showcase-toolbar="">
         <label>
           Show details of{" "}
