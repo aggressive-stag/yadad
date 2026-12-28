@@ -1,6 +1,6 @@
 import { AdapterError, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, RecordValidationError, conditionFields, optionLabel, optionValue } from "@yadad/core";
 import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { formatNumberValue, applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
+import { formatNumberValue, numberUnit, applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
 import type { CalendarLoad, DateRange, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -20,6 +20,7 @@ import { applyWrite, useRecordWrites } from "./record-writes.js";
 import { TableRenderer } from "./table-renderer.js";
 import { EDIT_ACTION_ID, EditFormPanel, resolveEditForm } from "./edit-form-panel.js";
 import { useViewerSetup } from "./viewer.js";
+import { useUnits, withUnitText } from "./units.js";
 import { useContentStable } from "./use-stable.js";
 import { ParamsGate, useParamScope } from "./params.js";
 
@@ -154,7 +155,7 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
     const text = (field: string): string => {
       const value = bindingValues(record, entity)[field];
       const source = entity.fields.find((f) => f.id === field);
-      if (source?.type === "number" && source.format !== undefined && typeof value === "number") return formatNumberValue(value, source.format, formatting?.locale); // RFC 0013 item 7
+      if (source?.type === "number" && typeof value === "number") return withUnitText(source.format === undefined ? String(value) : formatNumberValue(value, source.format, formatting?.locale), source, numberUnit(entity, source, record.values, viewer)); // RFC 0013 items 7 and 8
       return value === undefined || value === null || value === "" ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
     };
     const locked = bind.map((b) => b.to);
@@ -274,6 +275,8 @@ function moveErrors(error: unknown): DocumentError[] {
 }
 
 function CalendarBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, opens, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarBodyProps): ReactNode {
+  // RFC 0013 item 8: which unit each number is in.
+  const units = useUnits(entity, viewer);
   const clock = (): Date => now ?? new Date();
   const modes = view.modes ?? DEFAULT_MODES;
   const weekStartsOn = view.weekStartsOn ?? 1;
@@ -342,7 +345,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
       current = false;
     };
     // `clock` reads `now`, which is a stable input in practice; the range key stands for `range`.
-  }, [adapter, entity, queried, ready, key, zone, epoch, reloadKey, reloads]);
+  }, [adapter, entity, queried, ready, key, zone, epoch, reloadKey, reloads, units.key]);
 
   // Only a load for the range on screen counts; anything else is "still loading" and shows no entries.
   const here = state && state.key === key && state.for === ready ? state : undefined;
@@ -424,7 +427,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
       ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: writes.busy(entity.id, record.id), onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
       : [];
 
-  const plain = (field: Field, record: DataRecord): string => plainText(field, record.values[field.id], references, formatting?.locale);
+  const plain = (field: Field, record: DataRecord): string => withUnitText(plainText(field, record.values[field.id], references, formatting?.locale), field, units.stored(field, record));
 
   const byDay = groupByDay(records, view.dateField);
   const today = calendarToday(clock());
@@ -507,7 +510,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
             // RFC 0008 item 7: detail lines are labelled by default ("Assignee: Dana").
             <small key={field.id} data-yadad-calendar-detail={field.id}>
               <span data-yadad-calendar-detail-label="">{`${field.label}: `}</span>
-              {renderDisplay(registry, field, record.values[field.id], references, formatting)}
+              {renderDisplay(registry, units.field(field, record), record.values[field.id], references, formatting)}
             </small>
           ))}
         </>

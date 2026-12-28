@@ -176,6 +176,7 @@ function Gone({ message, entity, viewId, id, drafts, registry }: { readonly mess
             {kept.map((k) => (
               <li key={k.field.id}>
                 {k.field.label}: {plain(k.field, k.value)}
+                {stored?.units?.[k.field.id] === undefined ? "" : ` ${stored.units[k.field.id]}`}
               </li>
             ))}
           </ul>

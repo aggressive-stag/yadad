@@ -17,7 +17,7 @@ import type {
   TableView,
 } from "@yadad/core";
 import { conditionFields, jsonPointer } from "@yadad/core";
-import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, formatMeasureValue, formatNumberValue, resolveRelativeDates, visibleItems, visibleTabs } from "@yadad/runtime";
+import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, formatMeasureValue, formatNumberValue, resolveRelativeDates, viewerUnitKey, visibleItems, visibleTabs } from "@yadad/runtime";
 import type { AggregateResult, ReadyParams, SeriesResult, SeriesSpec } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadFailure, failureOf } from "./load-failure.js";
@@ -209,14 +209,14 @@ function DashboardBody({ ready, params, dashboard: dashboardProp, documents: doc
     if (item.widget === "count" || item.widget === "stat") {
       return view.kind === "table" ? (
         <WidgetParams view={view} params={params} now={now}>
-          {(tableReady) => <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} formatting={formatting} now={now} ready={ready} tableReady={tableReady} />}
+          {(tableReady) => <CountLoader widget={item} view={view} entity={entity} registry={registry} dataSources={dataSources} reloadKey={reloadKey} formatting={formatting} now={now} ready={ready} tableReady={tableReady} viewer={viewer} />}
         </WidgetParams>
       ) : null;
     }
     if (item.widget === "series") {
       return view.kind === "table" ? (
         <WidgetParams view={view} params={params} now={now}>
-          {(tableReady) => <SeriesLoader widget={item} itemId={item.id} view={view} entity={entity} registry={registry} dataSources={dataSources} entities={documents.entities} reloadKey={reloadKey} ready={ready} tableReady={tableReady} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} />}
+          {(tableReady) => <SeriesLoader widget={item} itemId={item.id} view={view} entity={entity} registry={registry} dataSources={dataSources} entities={documents.entities} reloadKey={reloadKey} ready={ready} tableReady={tableReady} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} />}
         </WidgetParams>
       ) : null;
     }
@@ -304,6 +304,10 @@ function useFigureClock(view: TableView, widget: object, entity: EntityDocument,
 const numberText = (n: number, formatting: FieldFormatting | undefined): string => new Intl.NumberFormat(formatting?.locale, { maximumFractionDigits: 2 }).format(n);
 const NO_VALUE = "\u2014";
 
+const withUnit = (text: string, unit: string | undefined): string => (unit === undefined || text === NO_VALUE ? text : `${text} ${unit}`);
+/** The first few units by name; a column of free text could hold many. */
+const namedUnits = (units: readonly string[]): string => (units.length > 3 ? `${units.slice(0, 3).join(", ")} and ${units.length - 3} more` : units.join(", "));
+
 /** A stat's value as text: written as its field is (RFC 0013 item 7), else grouped digits and at most two decimals; a dash for nothing. */
 function formatStat(value: AggregateResult["value"], formatting: FieldFormatting | undefined, write?: (n: number) => string): string {
   if (value === undefined) return NO_VALUE;
@@ -329,9 +333,11 @@ function CountLoader({
   now,
   ready,
   tableReady,
+  viewer,
 }: {
   ready: ReadyParams;
   tableReady: ReadyParams;
+  viewer: ResolvedViewer;
   widget: CountWidget | StatWidget;
   view: TableView;
   entity: EntityDocument;
@@ -350,23 +356,27 @@ function CountLoader({
   const nowMs = now?.getTime();
   const { epoch, context } = useFigureClock(view, widget, entity, filter, formatting, now);
   const [attempt, setAttempt] = useState(0);
+  // RFC 0013 item 8: another unit of the viewer is another question, so a figure is not shown under it.
+  const unitKey = viewerUnitKey(entity, viewer);
+  const viewerNow = useRef(viewer);
+  viewerNow.current = viewer;
 
   useEffect(() => {
     if (!adapter) return;
     let current = true;
     // aggregate() turns relative dates into fixed ones, so the adapter (and any server) never sees them.
-    aggregate(adapter, entity.id, JSON.parse(measureKey) as Measure, { ...context, ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
+    aggregate(adapter, entity.id, JSON.parse(measureKey) as Measure, { ...context, viewer: viewerNow.current, ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
-        if (current) setAnswer({ for: filter, result: next });
+        if (current) setAnswer({ for: filter, under: unitKey, result: next });
       })
       .catch((error: unknown) => {
-        if (current) setAnswer({ for: filter, failure: failureOf(error) });
+        if (current) setAnswer({ for: filter, under: unitKey, failure: failureOf(error) });
       });
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, filter, measureKey, nowMs, epoch, context.timeZone, reloadKey, attempt]);
-  const { result, failure } = answer.for === filter ? answer : NO_ANSWER;
+  }, [adapter, entity.id, filter, measureKey, nowMs, epoch, context.timeZone, reloadKey, attempt, unitKey]);
+  const { result, failure } = answer.for === filter && answer.under === unitKey ? answer : NO_ANSWER;
 
   const Count = registry.widgets.count;
   if (failure !== undefined) {
@@ -380,9 +390,15 @@ function CountLoader({
   const value = typeof result?.value === "number" ? result.value : undefined;
   const format = measureFormat(measure, entity);
   const write = format === undefined ? undefined : (n: number): string => formatMeasureValue(n, format, measure.op, formatting?.locale);
+  const text = result === undefined ? undefined : formatStat(result.value, formatting, write);
   return (
     <>
-      <Count label={widget.label} value={value} {...(result ? { text: formatStat(result.value, formatting, write) } : {})} />
+      <Count label={widget.label} value={value} {...(text !== undefined ? { text: withUnit(text, result?.unit) } : {})} />
+      {result?.mixedUnits ? (
+        <small data-yadad-stat-mixed="" role="note">
+          Mixed units ({namedUnits(result.mixedUnits)}): no figure.
+        </small>
+      ) : null}
       {result?.partial ? (
         <small data-yadad-stat-partial="" role="note">
           Partial: the first {numberText(result.read, formatting)}{result.total > result.read ? ` of ${numberText(result.total, formatting)}` : ""} records.
@@ -397,6 +413,8 @@ const COUNT: Measure = { op: "count" };
 /** A figure with the filter it answers: after a param change the old number is not shown as the new one's. */
 interface Answer<T> {
   readonly for?: Condition | undefined;
+  /** The viewer's units it was asked under. */
+  readonly under?: string | undefined;
   readonly result?: T | undefined;
   readonly failure?: Failure | undefined;
 }
@@ -454,9 +472,11 @@ function SeriesLoader({
   now,
   ready,
   tableReady,
+  viewer,
 }: {
   ready: ReadyParams;
   tableReady: ReadyParams;
+  viewer: ResolvedViewer;
   widget: SeriesWidget;
   /** The grid item's id, for error paths. */
   itemId: string;
@@ -487,22 +507,25 @@ function SeriesLoader({
 
   const { epoch, context } = useFigureClock(view, widget, entity, filter, formatting, now);
   const [attempt, setAttempt] = useState(0);
+  const unitKey = viewerUnitKey(entity, viewer);
+  const viewerNow = useRef(viewer);
+  viewerNow.current = viewer;
 
   useEffect(() => {
     if (!adapter) return;
     let current = true;
-    aggregateSeries(adapter, entity.id, spec, { ...context, ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
+    aggregateSeries(adapter, entity.id, spec, { ...context, viewer: viewerNow.current, ...(filter ? { filter } : {}), ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) })
       .then((next) => {
-        if (current) setAnswer({ for: filter, result: next });
+        if (current) setAnswer({ for: filter, under: unitKey, result: next });
       })
       .catch((error: unknown) => {
-        if (current) setAnswer({ for: filter, failure: failureOf(error) });
+        if (current) setAnswer({ for: filter, under: unitKey, failure: failureOf(error) });
       });
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, spec, filter, nowMs, epoch, context.timeZone, reloadKey, attempt]);
-  const { result, failure } = answer.for === filter ? answer : NO_ANSWER;
+  }, [adapter, entity.id, spec, filter, nowMs, epoch, context.timeZone, reloadKey, attempt, unitKey]);
+  const { result, failure } = answer.for === filter && answer.under === unitKey ? answer : NO_ANSWER;
 
   // Reference groups label through the same hook the tables use, so the 39b
   // unwired-target warning fires the same way when the host forgot an entity.
@@ -543,10 +566,25 @@ function SeriesLoader({
               ? formatNumberValue(Number(g.key), groupField.format, formatting?.locale)
               : g.key,
     value: g.value,
-    text: g.value === undefined ? NO_VALUE : format !== undefined ? formatMeasureValue(g.value, format, widget.measure.op, formatting?.locale) : numberText(g.value, formatting),
+    text: g.mixedUnits !== undefined ? "Mixed units" : g.value === undefined ? NO_VALUE : withUnit(format !== undefined ? formatMeasureValue(g.value, format, widget.measure.op, formatting?.locale) : numberText(g.value, formatting), g.unit),
   }));
+  const unit = result?.unit;
+  const axis =
+    unit === undefined && format === undefined ? undefined : (n: number): string => withUnit(format !== undefined ? formatMeasureValue(n, format, undefined, formatting?.locale) : numberText(n, formatting), unit);
+  // One axis can not carry two units: groups that differ are listed, each with its own.
+  const differing = result?.mixedUnits;
 
-  return <Series label={widget.label} display={widget.display} groups={groups} skipped={result?.skipped ?? 0} {...(result?.partial ? { partial: result.partial } : {})} loading={result === undefined} measureLabel={measureLabel(widget.measure, entity)} aggregation={widget.measure.op} {...(format !== undefined ? { formatValue: (n: number) => formatMeasureValue(n, format, undefined, formatting?.locale) } : {})} />;
+  const drawn = <Series label={widget.label} display={differing ? "table" : widget.display} groups={groups} skipped={result?.skipped ?? 0} {...(result?.partial ? { partial: result.partial } : {})} loading={result === undefined} measureLabel={unit === undefined ? measureLabel(widget.measure, entity) : `${measureLabel(widget.measure, entity)} (${unit})`} aggregation={widget.measure.op} {...(axis !== undefined ? { formatValue: axis } : {})} />;
+  return (
+    <>
+      {drawn}
+      {differing ? (
+        <small data-yadad-series-mixed="" role="note">
+          Mixed units ({namedUnits(differing)}).{widget.display === "table" ? "" : " Shown as a table."}
+        </small>
+      ) : null}
+    </>
+  );
 }
 
 /** Every widget must point at a view that exists and fits it, with its entity and data source. */

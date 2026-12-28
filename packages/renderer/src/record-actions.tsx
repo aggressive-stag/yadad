@@ -5,6 +5,7 @@ import type { ActionsView } from "@yadad/runtime";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { renderDisplay, renderInput } from "./fields.js";
+import { heldUnits, stampTyped, useUnits, withTypedUnit, withUnits } from "./units.js";
 import { isFormattedNumber, numberTextErrors } from "./number-entry.js";
 import type { FieldFormatting } from "./fields.js";
 import { rebaseHeld, useRecordWrites } from "./record-writes.js";
@@ -125,6 +126,8 @@ interface OpenDialog {
   readonly record: DataRecord;
   readonly action: RecordAction;
   readonly values: RecordValues;
+  /** The unit each typed number was typed in (RFC 0013 item 8). */
+  readonly units?: Readonly<Record<string, string>>;
   readonly errors: readonly DocumentError[];
   readonly working: boolean;
   readonly conflict?: { readonly latest: DataRecord | null } | undefined;
@@ -180,6 +183,8 @@ export function useRecordActions(options: {
   const [announcement, setAnnouncement] = useState<{ readonly seq: number; readonly text: string } | undefined>(undefined);
   const [dialog, setDialog] = useState<OpenDialog | undefined>(undefined);
   const viewKey = useId();
+  // RFC 0013 item 8: which unit each number is in.
+  const units = useUnits(entity, options.viewer);
   // An answered write (this view's or a neighbour's) moves the open dialog on to the new version (card 110o),
   // never past a field the action is about to write that the dialog has not shown.
   const writes = useRecordWrites(adapter, (write) => {
@@ -468,6 +473,10 @@ export function useRecordActions(options: {
     setDialog({ ...dialog, record: latest, errors: [], conflict: undefined, changed });
   };
 
+  /** The unit of an input, by the record with what the dialog holds over it. */
+  const inputUnit = (record: DataRecord) => (field: Field, values: RecordValues): string | undefined => units.of(field, { ...record.values, ...values });
+  const heldIn = (d: OpenDialog) => heldUnits(d.action.input ?? [], d.values, d.units, (f) => inputUnit(d.record)(f, d.values), formatting?.locale);
+
   const openDialog = (record: DataRecord, action: RecordAction): void => {
     setFailures(undefined);
     // Each input starts from its `default` (RFC 0013 item 3); from then on it is what the person leaves there.
@@ -476,7 +485,7 @@ export function useRecordActions(options: {
 
   /** Confirm: validate first (the server never sees input the document rules already reject), then act. */
   const confirmDialog = (): void => {
-    if (dialog === undefined || dialog.working) return;
+    if (dialog === undefined || dialog.working || heldIn(dialog).length > 0) return;
     const issues = numberTextErrors(dialog.action.input ?? [], dialog.values, validateActionInput(dialog.action, dialog.values), formatting?.locale, ["input"]);
     if (issues.length > 0) {
       setDialog({ ...dialog, errors: issues });
@@ -528,10 +537,11 @@ export function useRecordActions(options: {
       <Dialog label={open.action.confirm?.title ?? open.action.label} onClose={closeDialog}>
         {open.action.confirm !== undefined && <p>{open.action.confirm.message}</p>}
         {subjectField !== undefined && (
-          <p data-yadad-confirm-subject="">{renderDisplay(registry, subjectField, open.record.values[subjectField.id], subjectReferences, formatting)}</p>
+          <p data-yadad-confirm-subject="">{renderDisplay(registry, units.field(subjectField, open.record), open.record.values[subjectField.id], subjectReferences, formatting)}</p>
         )}
         {(open.action.input ?? []).map((field) => {
-          const errors = fieldErrors(field);
+          const held = heldIn(open).find((h) => h.field.id === field.id);
+          const errors = held === undefined ? fieldErrors(field) : [...fieldErrors(field), { ...held.error, path: jsonPointer(["input", field.id]) }];
           const inputId = `yadad-action-${open.action.id}-${open.record.id}-${field.id}`;
           const errorId = `${inputId}-errors`;
           const frame = (input: ReactNode, problem?: DocumentError): ReactNode => (
@@ -541,16 +551,22 @@ export function useRecordActions(options: {
           );
           const input = renderInput(
             registry,
-            field,
+            units.typedField(field, { ...open.record.values, ...open.values }),
             open.values[field.id],
             { inputId, invalid: errors.length > 0, ...(errors.length > 0 ? { describedBy: errorId } : {}) },
-            (v) => setDialog((d) => (d === undefined ? d : { ...d, values: { ...d.values, [field.id]: v ?? null } })),
+            (v) => setDialog((d) => (d === undefined ? d : stampTyped(d.action.input ?? [], { ...d, values: { ...d.values, [field.id]: v ?? null } }, field.id, v, { ...d.record.values, ...d.values }, inputUnit(d.record)))),
             noReferences,
             formatting,
             undefined,
             { errorId, frame },
           );
-          return isFormattedNumber(field) ? <Fragment key={field.id}>{input}</Fragment> : frame(input);
+          const framed = isFormattedNumber(field) ? input : frame(input);
+          return (
+            <Fragment key={field.id}>
+              {framed}
+              {held === undefined ? null : <Button label={held.keep} type="button" variant="secondary" disabled={open.working} onPress={() => setDialog((d) => (d === undefined ? d : withUnits(d, withTypedUnit(d.units, field.id, held.now))))} />}
+            </Fragment>
+          );
         })}
         {open.conflict === undefined && summaryErrors.length > 0 && <ErrorSummary errors={summaryErrors} />}
         {open.conflict !== undefined && (
@@ -565,7 +581,7 @@ export function useRecordActions(options: {
             {changedFields.map((field) => (
               <p key={field.id} data-yadad-dialog-changed={field.id}>
                 {`${field.label} is now: `}
-                {renderDisplay(registry, field, open.record.values[field.id], subjectReferences, formatting)}
+                {renderDisplay(registry, units.field(field, open.record), open.record.values[field.id], subjectReferences, formatting)}
               </p>
             ))}
             {gone && <p>This action is no longer available for this record.</p>}

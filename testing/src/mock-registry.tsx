@@ -76,11 +76,12 @@ function MockNumberInput(props: FieldInputProps<"number">): ReactNode {
   // RFC 0013 item 17: the mock has no stepper buttons; a test reads how far they would move.
   const moves = increment === undefined ? {} : { "data-increment": increment };
   // RFC 0013 item 7: a formatted number is typed into a plain text box.
-  if (onText !== undefined) return <input {...controlProps(props)} {...moves} type="text" value={text ?? ""} onChange={(e) => onText(e.target.value)} />;
+  if (onText !== undefined) return <input {...controlProps(props)} {...moves} data-unit={field.unit} type="text" value={text ?? ""} onChange={(e) => onText(e.target.value)} />;
   return (
     <input
       {...controlProps(props)}
       {...moves}
+      data-unit={field.unit}
       type="number"
       min={field.min}
       max={field.max}
@@ -172,7 +173,7 @@ function MockDisplay({ field, value }: DisplayProps<Field, string | number | boo
 
 /** A formatted number shows the renderer's text (RFC 0013 item 7). */
 function MockNumberDisplay({ field, value, text }: FieldDisplayProps<"number">): ReactNode {
-  return <span data-testid={`display-${field.id}`}>{text ?? (value === undefined ? "" : String(value))}</span>;
+  return <span data-testid={`display-${field.id}`} data-unit={field.unit}>{text ?? (value === undefined ? "" : String(value))}</span>;
 }
 
 /** RFC 0007: the `<time>` element carries the stored instant in dateTime and the renderer's formatted text as its content (fallback: the raw instant). */

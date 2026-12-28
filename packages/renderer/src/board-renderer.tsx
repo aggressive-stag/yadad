@@ -1,6 +1,6 @@
 import { AdapterError, RecordValidationError, conditionFields } from "@yadad/core";
 import type { FormView, RecordActionItem, BoardCard, BoardColumn, BoardView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, FieldValue, ReferenceField, ReferenceOption, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { formatNumberValue, BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, resolveFilter, rowActionVisible, viewEditable } from "@yadad/runtime";
+import { formatNumberValue, numberUnit, BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, resolveFilter, rowActionVisible, viewEditable } from "@yadad/runtime";
 import type { BoardColumnDef, BoardLoad, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -20,6 +20,7 @@ import { applyWrite, useRecordWrites } from "./record-writes.js";
 import { TableRenderer } from "./table-renderer.js";
 import { EDIT_ACTION_ID, EditFormPanel, resolveEditForm } from "./edit-form-panel.js";
 import { useViewerSetup } from "./viewer.js";
+import { useUnits, withUnitText } from "./units.js";
 import { useContentStable } from "./use-stable.js";
 import { ParamsGate, useParamScope } from "./params.js";
 
@@ -167,7 +168,7 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
     const text = (field: string): string => {
       const value = bindingValues(record, entity)[field];
       const source = entity.fields.find((f) => f.id === field);
-      if (source?.type === "number" && source.format !== undefined && typeof value === "number") return formatNumberValue(value, source.format, formatting?.locale); // RFC 0013 item 7
+      if (source?.type === "number" && typeof value === "number") return withUnitText(source.format === undefined ? String(value) : formatNumberValue(value, source.format, formatting?.locale), source, numberUnit(entity, source, record.values, viewer)); // RFC 0013 items 7 and 8
       return value === undefined || value === null || value === "" ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
     };
     const locked = bind.map((b) => b.to);
@@ -286,6 +287,8 @@ function moveErrors(error: unknown): DocumentError[] {
 }
 
 function BoardBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, groupBy, initialGroupBy, onGroupByChange, onOpen, opens, formatting, drafts, onChanged }: BoardBodyProps): ReactNode {
+  // RFC 0013 item 8: which unit each number is in.
+  const units = useUnits(entity, viewer);
   const clock = (): Date => now ?? new Date();
 
   // The grouping choice: uncontrolled state by default, host-controlled when `groupBy` is set.
@@ -342,7 +345,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
       current = false;
     };
     // `clock` reads `now`, which is a stable input in practice.
-  }, [adapter, entity, view, ready, zone, epoch, reloadKey, reloads]);
+  }, [adapter, entity, view, ready, zone, epoch, reloadKey, reloads, units.key]);
 
   const isReference = groupField.type === "reference";
   const targetEntity = isReference ? entities?.get(groupField.entity) : undefined;
@@ -482,7 +485,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
       ? [{ id: EDIT_ACTION_ID, label: `Edit ${recordTitle(record)}`, tone: "neutral", pending: writes.busy(entity.id, record.id), onPress: () => setEditing({ record, endHold: recordActions.holdFocus(record) }) }]
       : [];
 
-  const plain = (field: Field, record: DataRecord): string => plainText(field, record.values[field.id], references, formatting?.locale);
+  const plain = (field: Field, record: DataRecord): string => withUnitText(plainText(field, record.values[field.id], references, formatting?.locale), field, units.stored(field, record));
 
   const doneDef = view.doneField === undefined ? undefined : entity.fields.find((f) => f.id === view.doneField && f.type === "boolean");
   const toggleDone = (record: DataRecord): void => {
@@ -545,7 +548,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
             <span data-yadad-board-title="" data-yadad-record={record.id} data-yadad-record-view={recordActions.viewKey}>{title}</span>
             {details.map((field) => (
               <small key={field.id} data-yadad-board-detail={field.id}>
-                {renderDisplay(registry, field, record.values[field.id], references, formatting)}
+                {renderDisplay(registry, units.field(field, record), record.values[field.id], references, formatting)}
               </small>
             ))}
           </>

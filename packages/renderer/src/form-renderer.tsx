@@ -1,6 +1,6 @@
 import { conditionFields, isParamRef, jsonPointer, sectionItems } from "@yadad/core";
 import type { DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormItem, FormSection, FormView, ParamValue, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer } from "@yadad/core";
-import { applyFormRules, canEditField, canUpdate, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, setFieldValue, setTypedValue, startingDraftId, startingValues, submitBatchCreate, submitEdit, submitForm, withoutUnchanged } from "@yadad/runtime";
+import { applyFormRules, canEditField, canUpdate, emptyFormState, evaluateFormRules, formEditPatch, restoreDraft, setFieldValue, setTypedValue, startingDraftId, startingValues, submitBatchCreate, submitEdit, submitForm, withoutUnchanged, fieldWithUnit, viewerUnitKey } from "@yadad/runtime";
 import type { DraftStore, FormState, ReadyParams, RestoredDraft, SubmitResult } from "@yadad/runtime";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -13,6 +13,8 @@ import type { CommonInputProps, FieldFormatting } from "./fields.js";
 import { useReferences } from "./references.js";
 import { SubRecordChecklist } from "./sub-records.js";
 import { useViewerSetup } from "./viewer.js";
+import { heldUnits, relabelledNumbers, stampTyped, useUnits, withTypedUnit, withUnits } from "./units.js";
+import type { HeldUnit } from "./units.js";
 import { sameContent, useContentStable } from "./use-stable.js";
 import { useIncrements, withoutIncrementParams } from "./increment.js";
 import { ParamsGate, useParamScope } from "./params.js";
@@ -147,6 +149,9 @@ function NamedRecordForm({ named, ...props }: BodyProps & { readonly named: stri
   const { view, entity, ready, pass } = props;
   const param = view.params?.find((p) => p.id === named);
   const adapter = props.dataSources.get(view.dataSource);
+  // RFC 0013 item 8: another unit of the viewer means other numbers, so the record is read again.
+  const { viewer } = useViewerSetup(props.viewer, view, props.documents);
+  const unitKey = viewerUnitKey(entity, viewer);
   // Without these there is nothing to read, and an empty form here would create a record.
   if (param === undefined) {
     const { ErrorSummary } = props.registry.layout;
@@ -166,7 +171,7 @@ function NamedRecordForm({ named, ...props }: BodyProps & { readonly named: stri
       recordId={value === undefined ? undefined : String(value)}
       label={param.label}
       drafts={props.drafts?.store}
-      reloadKey={props.reloadKey}
+      reloadKey={unitKey === "" ? props.reloadKey : `${unitKey}${String(props.reloadKey)}`}
       renderForm={(record, loaded) =>
         record === undefined ? (
           <FormBody {...props} ready={creating} pass={pass === undefined ? undefined : Object.fromEntries(without(Object.entries(pass)))} loaded={loaded} />
@@ -219,6 +224,10 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   const record = useContentStable(recordProp);
   const formId = useId();
   const { viewer, error: viewerError } = useViewerSetup(viewerProp, view, documents);
+  // RFC 0013 item 8: which unit each number is in.
+  const units = useUnits(entity, viewer);
+  // A save that was refused because a typed number's unit is no longer the one it was typed under.
+  const [unitRefused, setUnitRefused] = useState(false);
   // RFC 0013 item 9: a rule that follows the day is looked at again at midnight and when the page is shown.
   useClock(followsClock(view), formatting?.timeZone, undefined);
   const store = drafts?.store;
@@ -285,7 +294,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     own(id, store?.load(view.id, id)?.values ?? {});
     return { ...next, values, invalidFields: next.invalidFields.filter((e) => e.path.slice(1) in values) };
   };
-  const fromDraft = (draft: RestoredDraft | null): FormState => (draft ? { values: draft.values, errors: numberTextErrors(entity.fields, draft.values, draft.invalidFields, formatting?.locale) } : emptyFormState);
+  const fromDraft = (draft: RestoredDraft | null): FormState => (draft ? { values: draft.values, errors: numberTextErrors(entity.fields, draft.values, draft.invalidFields, formatting?.locale), ...(draft.units === undefined ? {} : { units: draft.units }) } : emptyFormState);
 
   const [initial] = useState(() => restore(recordProp === undefined ? draftId : record?.id, record));
   // The record being edited, as of the last load or save: its version is the next save's baseVersion.
@@ -328,7 +337,9 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
   if (record !== seenRecord && shares && record !== undefined && base !== undefined && record.id === base.id) {
     // The record was read again (RFC 0013 item 4). What was typed stays.
     setSeenRecord(record);
-    const unseen = Object.keys(state.values).some((id) => !sameContent(base.values[id], record.values[id]) && !sameContent(state.values[id], record.values[id]));
+    // Read again because the viewer's unit changed: the same version with other numbers is nobody's change.
+    const converted = (id: string): boolean => record.version === base.version && !units.current(base) && entity.fields.some((f) => f.id === id && f.type === "number" && f.unitFrom?.fact !== undefined);
+    const unseen = Object.keys(state.values).some((id) => !converted(id) && !sameContent(base.values[id], record.values[id]) && !sameContent(state.values[id], record.values[id]));
     if (unseen) {
       // Not shown to the person yet, so a save must not replace it: keep the version, take what may be written.
       const { can: _can, ...rest } = base;
@@ -378,17 +389,51 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     now,
     reloadKey,
     creating: recordProp === undefined,
+    units,
     rows: rows.length,
     inputId: inputIdOf,
     typed: (row, field) => field in ((isBatch ? rows[row]?.values : state.values) ?? {}),
   });
-  const startingFor = (row: number): RecordValues => (view.startFrom === undefined ? fromInitial : { ...copy.values(row), ...fromInitial });
+  const onForm = new Set(view.sections.flatMap(sectionItems).map((i) => i.field));
+  /** True when this form's new record has no unit field the person can see or set, and nothing fills it. */
+  const unitUnknown = (field: Field, values: RecordValues): boolean => {
+    const source = field.type === "number" ? field.unitFrom?.field : undefined;
+    if (source === undefined) return false;
+    const value = values[source];
+    if (value !== undefined && value !== null && value !== "") return false;
+    return !onForm.has(source) || evaluateFormRules(view, values, viewer, formatting?.timeZone).hidden.has(source);
+  };
+  const startingFor = (row: number): RecordValues => {
+    if (view.startFrom === undefined) return fromInitial;
+    const copied = copy.values(row);
+    const all = { ...copied, ...fromInitial, ...(isBatch ? rows[row]?.values : state.values) };
+    // A number is copied only into the unit it was in (RFC 0013 item 8).
+    const foreign = entity.fields.filter((f) => f.type === "number" && f.unitFrom !== undefined && f.id in copied && (unitUnknown(f, all) || units.of(f, all) !== copy.unit(row, f.id))).map((f) => f.id);
+    return { ...(foreign.length === 0 ? copied : Object.fromEntries(Object.entries(copied).filter(([f]) => !foreign.includes(f)))), ...fromInitial };
+  };
   const starting = useContentStable(startingFor(0));
   // What the server withholds (`can`) is shown and not editable, and nothing typed for it is sent.
   const locked = (field: string): boolean => base !== undefined && !canEditField(base, field);
   const sendable: RecordValues = Object.fromEntries(Object.entries(state.values).filter(([f]) => !locked(f)));
   // What the form shows: the record's or the starting values under what the person changed.
   const current = base ? { ...base.values, ...sendable } : { ...starting, ...state.values };
+
+  /** The unit a number is shown in among `values`, of which the person typed `typedValues`. */
+  const unitNow = (field: Field, values: RecordValues, typedValues: RecordValues): string | undefined => {
+    if (field.type !== "number") return undefined;
+    if (base === undefined) return unitUnknown(field, values) ? undefined : units.of(field, values);
+    const loadedValue = !(field.id in typedValues) && base.values[field.id] !== undefined && base.values[field.id] !== null;
+    // A stored number that arrived under another unit of the viewer keeps no label until it arrives again.
+    return loadedValue && field.unitFrom?.fact !== undefined && !units.current(base) ? undefined : units.of(field, values);
+  };
+  /** The typed numbers of a row that may not be saved as they are. */
+  const heldIn = (row: number): HeldUnit[] => {
+    const typedState = isBatch ? rows[row] : state;
+    if (typedState === undefined) return [];
+    const values = isBatch ? { ...startingFor(row), ...typedState.values } : current;
+    const hidden = evaluateFormRules(view, values, viewer, formatting?.timeZone).hidden;
+    return heldUnits(entity.fields, typedState.values, typedState.units, (f) => unitNow(f, values, typedState.values), formatting?.locale).filter((h) => !hidden.has(h.field.id) && !locked(h.field.id));
+  };
   // The key this form's draft is kept under, and, after an await, what the form is on by then.
   const subject = base ? base.id : aboutId;
   const latest = useRef({ subject, state });
@@ -418,14 +463,16 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       if (Object.keys(values).length === 0) clearDraft(recordId);
       else {
         const kept = shares ? others(recordId, store.load(view.id, recordId)?.values ?? {}) : {};
-        store.save(view.id, recordId, { values: { ...kept, ...values }, entityRevision: entity.revision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}) });
+        const stored = shares ? store.load(view.id, recordId)?.units : undefined;
+        const typedIn = Object.fromEntries(Object.entries({ ...stored, ...state.units }).filter(([f]) => f in values || f in kept));
+        store.save(view.id, recordId, { values: { ...kept, ...values }, entityRevision: entity.revision, savedAt, ...(recordVersion !== undefined ? { recordVersion } : {}), ...(Object.keys(typedIn).length > 0 ? { units: typedIn } : {}) });
         own(recordId, values);
       }
     };
     pendingWrite.current = write;
     const timer = setTimeout(flushPending, debounceMs);
     return () => clearTimeout(timer);
-  }, [store, debounceMs, entity, view, state.values, starting, viewer, isBatch, base, subject, flushPending]);
+  }, [store, debounceMs, entity, view, state.values, state.units, starting, viewer, isBatch, base, subject, flushPending]);
   // Input typed in the last `debounceMs` must not be lost when the form is handed another record
   // (the cleanup runs when `seenRecord` changes), unmounts, or the page is hidden or closed.
   useEffect(() => {
@@ -591,7 +638,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       }
       setStale(false);
       setRestored(null);
-      setState({ values: left, errors: [] });
+      setState((s) => ({ values: left, errors: [], ...(s.units === undefined ? {} : { units: s.units }) }));
       if (base) setBase(result.record);
       else {
         startOver();
@@ -637,7 +684,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
         return field ? [{ field, label: field.label, theirs: latest.values[id] }] : [];
       });
     setBase(latest);
-    setState((s) => ({ values: s.values, errors: [] }));
+    setState((s) => ({ ...s, errors: [] }));
     setStale(false);
     setLoadedLatest({ clashes });
   }
@@ -698,6 +745,9 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     const at = Date.now();
     if (view.startFrom !== undefined && !base && pressedAt.current !== null && at - pressedAt.current < DOUBLE_PRESS_MS) return;
     pressedAt.current = at;
+    const held = rows.some((_, i) => heldIn(i).length > 0);
+    setUnitRefused(held);
+    if (held) return;
     const active = document.activeElement;
     if (view.startFrom !== undefined && active instanceof HTMLElement && event.currentTarget.contains(active)) pressedOn.current = active;
     if (isBatch) void saveBatch();
@@ -717,7 +767,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     if (base !== undefined && locked(field.id)) {
       return (
         <FieldFrame key={field.id} inputId={inputId} errorId={`${inputId}-errors`} label={item.label ?? field.label} required={field.required === true || rowRules.required.has(field.id)} errors={[]}>
-          <output id={inputId}>{renderDisplay(registry, field, base.values[field.id], references, formatting)}</output>
+          <output id={inputId}>{renderDisplay(registry, units.field(field, base), base.values[field.id], references, formatting)}</output>
         </FieldFrame>
       );
     }
@@ -727,6 +777,9 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       .filter((e) => e.path.startsWith(rowErrorPrefix))
       .map((e) => ({ ...e, path: e.path.slice(rowErrorPrefix.length) }))
       .filter((e) => e.path === jsonPointer([field.id]));
+    const held = heldIn(rowIndex).find((h) => h.field.id === field.id);
+    if (held !== undefined) errors.push(held.error);
+    const typedValues = (isBatch ? rows[rowIndex]?.values : sendable) ?? {};
     const common: CommonInputProps = {
       inputId,
       invalid: errors.length > 0,
@@ -738,8 +791,9 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       pressedAt.current = null;
       copy.touch(rowIndex, field.id);
       // Over a loaded or a starting value, putting it back is typing nothing.
-      const put = (s: FormState): FormState =>
+      const set = (s: FormState): FormState =>
         base ? setTypedValue(s, field, value, base.values[field.id], zone) : field.id in rowStarting ? setTypedValue(s, field, value, rowStarting[field.id], zone) : setFieldValue(s, field.id, value);
+      const put = (s: FormState): FormState => stampTyped(entity.fields, set(s), field.id, value, rowValues, unitNow);
       if (isBatch) {
         setRows((rs) => rs.map((r, i) => (i === rowIndex ? put(r) : r)));
         setBatchErrors((es) => es.filter((e) => !e.path.startsWith(`${rowErrorPrefix}${jsonPointer([field.id])}`)));
@@ -752,9 +806,24 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
         {input}
       </FieldFrame>
     );
-    const input = renderInput(registry, field, rowValues[field.id], common, onChange, references, formatting, undefined, { errorId, frame }, increments.get(field.id));
+    const shownField = field.type === "number" && field.unitFrom !== undefined ? fieldWithUnit(field, unitNow(field, rowValues, typedValues)) : field;
+    const input = renderInput(registry, shownField, rowValues[field.id], common, onChange, references, formatting, undefined, { errorId, frame }, increments.get(field.id));
+    const keep = () => {
+      typed.current = true;
+      typedAt.current = Date.now();
+      setUnitRefused(false);
+      const stamp = (s: FormState): FormState => withUnits(s, withTypedUnit(s.units, field.id, held?.now));
+      if (isBatch) setRows((rs) => rs.map((r, i) => (i === rowIndex ? stamp(r) : r)));
+      else setState(stamp);
+    };
     // A formatted number frames itself, to say what it could not read.
-    return isFormattedNumber(field) ? <Fragment key={field.id}>{input}</Fragment> : frame(input);
+    const framed = isFormattedNumber(field) ? input : frame(input);
+    return (
+      <Fragment key={field.id}>
+        {framed}
+        {held === undefined ? null : <Button label={held.keep} type="button" variant="secondary" disabled={saving} onPress={keep} />}
+      </Fragment>
+    );
   };
 
   const renderSection = (section: FormSection, rowIndex: number, rowKey: string): ReactNode =>
@@ -785,7 +854,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     const empty = c.theirs === undefined || c.theirs === null || c.theirs === "" || (Array.isArray(c.theirs) && c.theirs.length === 0);
     if (empty) return `${c.label} (now empty)`;
     if (c.field.type === "reference" && typeof c.theirs === "string" && references.display(c.field, c.theirs).status !== "found") return c.label;
-    return <>{c.label} (now {renderDisplay(registry, c.field, c.theirs, references, formatting)})</>;
+    return <>{c.label} (now {renderDisplay(registry, base === undefined ? c.field : units.field(c.field, base), c.theirs, references, formatting)})</>;
   };
 
   // A row's error on a field that row does not show has nowhere else to go.
@@ -807,6 +876,10 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     return field !== undefined && locked(id) && id in state.values ? [{ field, label: field.label, value: state.values[id] }] : [];
   });
 
+  // A unit picked here also relabels the stored numbers beside it, which nobody retyped: said, never silent.
+  const relabelled = base === undefined ? [] : relabelledNumbers(entity, units, base, sendable, formatting?.locale);
+  const holding = unitRefused && rows.some((_, i) => heldIn(i).length > 0);
+
   return (
     <form onSubmit={onSubmit} noValidate data-yadad-form={view.id} data-yadad-repeat={isBatch ? "batch" : undefined}>
       {gone !== undefined && (
@@ -822,7 +895,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
             {unsendable.map((u, i) => (
               <span key={u.field.id}>
                 {i > 0 && ", "}
-                {u.label} ({renderDisplay(registry, u.field, u.value, references, formatting)})
+                {u.label} ({renderDisplay(registry, units.typedField(u.field, { ...base?.values, ...state.values }), u.value, references, formatting)})
               </span>
             ))}
           </p>
@@ -877,6 +950,14 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
           )}
         </div>
       )}
+      {relabelled.length > 0 && (
+        <div role="status" data-yadad-form-units={view.id}>
+          {relabelled.map((r) => (
+            <p key={r.id}>{r.text}</p>
+          ))}
+        </div>
+      )}
+      {holding && <p role="alert">Nothing was saved. Check the numbers whose unit changed.</p>}
       {gone === undefined && formErrors.length > 0 && <ErrorSummary errors={formErrors} />}
       {base && gone === undefined && (stale || state.errors.some((e) => e.code === "conflict")) && (
         <Button label="Load the latest version" type="button" variant="secondary" disabled={saving} onPress={() => void loadLatest()} />

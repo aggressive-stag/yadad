@@ -1,6 +1,6 @@
 import { MAX_ROW_ACTION_DEPTH, conditionFields, jsonPointer } from "@yadad/core";
 import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableRowGroup, TableView } from "@yadad/core";
-import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, formatNumberValue, groupSort, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, rowGroups, setTypedValue, submitEdit, visibleColumns, withoutUnchanged } from "@yadad/runtime";
+import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, editFormOffered, compareCells, emptyFormState, formatNumberValue, groupSort, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, rowGroups, setTypedValue, submitEdit, visibleColumns, withoutUnchanged, fieldWithUnit, numberUnit } from "@yadad/runtime";
 import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FocusEvent, ReactNode, RefObject } from "react";
@@ -19,6 +19,7 @@ import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js
 import type { OpenTarget } from "./row-open.js";
 import type { ReferenceFilterChoicesState } from "./references.js";
 import { useViewerSetup } from "./viewer.js";
+import { heldUnits, relabelledNumbers, stampTyped, useUnits, withTypedUnit, withUnits, withUnitText } from "./units.js";
 import { useContentStable } from "./use-stable.js";
 import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
 import { ParamsGate, useParamScope } from "./params.js";
@@ -297,7 +298,8 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
           const named = (id: string): string => {
             const field = level.entity.fields.find((f) => f.id === id);
             const value = record.values[id];
-            return field !== undefined && isFormattedNumber(field) && typeof value === "number" ? formatNumberValue(value, field.format, formatting?.locale) : text(record, id);
+            const written = field !== undefined && isFormattedNumber(field) && typeof value === "number" ? formatNumberValue(value, field.format, formatting?.locale) : text(record, id);
+            return field?.type === "number" ? withUnitText(written, field, numberUnit(level.entity, field, record.values, viewer)) : written;
           };
           const bound = first ? named(first.field) : "";
           const here = named(level.view.columns[0]?.field ?? "");
@@ -503,6 +505,8 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const [loaded, setRows] = useState<Rows>(LOADING);
   // One extra row beyond the page edge per `to` compare column (RFC 0007), loaded beside the page and never displayed.
   const [edges, setEdges] = useState<Readonly<Record<string, CompareEdge | undefined>>>({});
+  // RFC 0013 item 8: which unit each number is in.
+  const units = useUnits(entity, viewer);
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
   const store = drafts?.store;
   const debounceMs = drafts?.debounceMs ?? 400;
@@ -719,7 +723,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, querySort, groupKeys, page, pageSize, filter, at, nowMs, zone, reloadKey, reloadSignal, reloads, shownColumns]);
+  }, [adapter, entity.id, querySort, groupKeys, page, pageSize, filter, at, nowMs, zone, reloadKey, reloadSignal, reloads, shownColumns, units.key]);
 
   // Labels for the references on the loaded page; picker options only while a row is being edited.
   const referenceColumns = shownColumns.flatMap((c) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === c.field));
@@ -767,7 +771,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     const { record, state } = editing;
     const timer = setTimeout(() => {
       if (Object.keys(state.values).length === 0) store.clear(view.id, record.id);
-      else store.save(view.id, record.id, { values: state.values, entityRevision: entity.revision, savedAt: Date.now(), recordVersion: record.version });
+      else store.save(view.id, record.id, { values: state.values, ...(state.units ? { units: state.units } : {}), entityRevision: entity.revision, savedAt: Date.now(), recordVersion: record.version });
     }, debounceMs);
     return () => clearTimeout(timer);
   }, [store, debounceMs, view.id, entity.revision, editing]);
@@ -850,7 +854,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   };
 
   async function saveEdit(): Promise<void> {
-    if (!adapter || !editing || saving || writes.busy(entity.id, editing.record.id)) return;
+    if (!adapter || !editing || saving || held.length > 0 || writes.busy(entity.id, editing.record.id)) return;
     setSaving(true);
     const flight = writes.start(entity.id, editing.record);
     const result = await submitEdit(entity, editing.record, editing.state.values, adapter);
@@ -917,7 +921,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       }
     }
     setRestored(restoredDraft ?? undefined);
-    setEditing({ record, at, state: restoredDraft ? { values: restoredDraft.values, errors: numberTextErrors(entity.fields, restoredDraft.values, restoredDraft.invalidFields, formatting?.locale) } : emptyFormState });
+    setEditing({ record, at, state: restoredDraft ? { values: restoredDraft.values, ...(restoredDraft.units ? { units: restoredDraft.units } : {}), errors: numberTextErrors(entity.fields, restoredDraft.values, restoredDraft.invalidFields, formatting?.locale) } : emptyFormState });
   };
 
   const forget = (recordId: string): void =>
@@ -945,7 +949,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       }
       if (Object.keys(editing.state.values).length > 0) {
         // Written now: the debounced write below is dropped when the edit closes.
-        store?.save(view.id, editing.record.id, { values: editing.state.values, entityRevision: entity.revision, savedAt: Date.now(), recordVersion: editing.record.version });
+        store?.save(view.id, editing.record.id, { values: editing.state.values, ...(editing.state.units ? { units: editing.state.units } : {}), entityRevision: entity.revision, savedAt: Date.now(), recordVersion: editing.record.version });
         setSetAside((m) => new Map(m).set(editing.record.id, editing));
       }
       typed.current = false;
@@ -973,25 +977,33 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     setEditing((e) => (e ? { ...e, state: emptyFormState } : e));
   };
 
+  /** The unit a number of the open edit is in: what was typed goes by the viewer as they are, the rest by the record. */
+  const unitNow = (record: DataRecord, field: Field, values: RecordValues, typedValues: RecordValues): string | undefined =>
+    field.type === "number" && field.unitFrom?.fact !== undefined && !(field.id in typedValues) && record.values[field.id] !== undefined && record.values[field.id] !== null && !units.current(record) ? undefined : units.of(field, values);
+  /** The typed numbers of the open edit that may not be saved as they are. */
+  const held = editing === undefined ? [] : heldUnits(entity.fields, editing.state.values, editing.state.units, (f) => unitNow(editing.record, f, { ...editing.record.values, ...editing.state.values }, editing.state.values), formatting?.locale);
+
   const isEditing = (record: DataRecord): boolean => editing?.record.id === record.id && canUpdate(record);
 
   const renderCell = (record: DataRecord, field: Field, editable: boolean, diff?: CompareCell): ReactNode => {
     // RFC 0008 item 9: can.fields narrows inline edit per field — a locked field
     // stays read-only inside an open edit; the server remains the authority.
-    if (!editable || !editing || !isEditing(record) || !canEditField(record, field.id)) return renderDisplay(registry, field, record.values[field.id], references, formatting, diff);
+    if (!editable || !editing || !isEditing(record) || !canEditField(record, field.id)) return renderDisplay(registry, units.field(field, record), record.values[field.id], references, formatting, diff);
     const state = editing.state;
-    const errors = state.errors.filter((e) => e.path === jsonPointer([field.id]));
+    const errors = [...state.errors, ...held.map((h) => h.error)].filter((e) => e.path === jsonPointer([field.id]));
     // What the edit holds, not the row as read since: the save goes against it, and putting a value back means this one.
-    const held = editing.record.values[field.id];
-    const value = field.id in state.values ? state.values[field.id] : held;
+    const stored = editing.record.values[field.id];
+    const value = field.id in state.values ? state.values[field.id] : stored;
     const onChange = (v: FieldValue | undefined) =>
       setEditing((e) => {
         if (e) typed.current = true;
-        return e ? { ...e, state: setTypedValue(e.state, field, v, e.record.values[field.id], formatting?.timeZone) } : e;
+        if (!e) return e;
+        const next = setTypedValue(e.state, field, v, e.record.values[field.id], formatting?.timeZone);
+        return { ...e, state: stampTyped(entity.fields, next, field.id, v, { ...e.record.values, ...e.state.values }, (f, values, typedValues) => unitNow(e.record, f, values, typedValues)) };
       });
     return renderInput(
       registry,
-      field,
+      field.type === "number" && field.unitFrom !== undefined ? fieldWithUnit(field, unitNow(editing.record, field, { ...editing.record.values, ...state.values }, state.values)) : field,
       value,
       {
         inputId: `${tableId}-${record.id}-${field.id}`,
@@ -1029,7 +1041,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     const fixed = view.rowAction?.label;
     if (fixed === undefined) return { label: generated(record) };
     const first = columns[0]?.field;
-    const name = first ? plainText(first, record.values[first.id], references, formatting?.locale) : "";
+    const name = first ? withUnitText(plainText(first, record.values[first.id], references, formatting?.locale), first, units.stored(first, record)) : "";
     return { label: `${fixed} — ${name || recordName(record) || entity.id}`, text: fixed };
   };
   const hostOpenName = (record: DataRecord): string => {
@@ -1058,6 +1070,19 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     isEditing(record) ? (
       <>
         <Button label="Save" type="button" variant="primary" disabled={saving || writes.busy(entity.id, record.id)} onPress={() => void saveEdit()} />
+        {held.map((h) => (
+          <Button
+            key={h.field.id}
+            label={h.keep}
+            type="button"
+            variant="secondary"
+            disabled={saving}
+            onPress={() => {
+              typed.current = true;
+              setEditing((e) => (e === undefined ? e : { ...e, state: withUnits(e.state, withTypedUnit(e.state.units, h.field.id, h.now)) }));
+            }}
+          />
+        ))}
         {editing?.conflict === true && (
           <span data-yadad-row-latest={record.id}>
             <Button label="Load the latest version" type="button" variant="secondary" disabled={saving} onPress={() => void loadLatest()} />
@@ -1256,7 +1281,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
                 const name = filter.label ?? field.label;
                 const control = field.type === "datetime" && formatting?.timeZone !== undefined
                   ? { ...filterControl(field), label: `${name} ${word} (${formatting.timeZone})` }
-                  : { ...filterControl(field), label: `${name} ${word}` };
+                  : units.typedField({ ...filterControl(field), label: `${name} ${word}` }, undefined);
                 const key = quickRangeKey(end, field.id);
                 const inputId = `${tableId}-filter-${field.id}-${end}`;
                 const frame = (input: ReactNode, problem?: DocumentError): ReactNode => (
@@ -1311,13 +1336,14 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       {recordActions.announcement !== undefined && <div role="status">{recordActions.announcement.text}</div>}
       {recordActions.dialog}
       {editErrors.length > 0 && <ErrorSummary id={editErrorsId} errors={editErrors} />}
+      {editing !== undefined && relabelledNumbers(entity, units, editing.record, editing.state.values, formatting?.locale).map((r) => <p key={r.id} role="status" data-yadad-table-units="">{r.text}</p>)}
       {editing?.changed !== undefined && (
         <div role="status" data-yadad-table-loaded-latest="">
           <p>Loaded the latest version. What you typed is kept.</p>
           {columns.filter((c) => editing.changed?.includes(c.field.id)).map(({ field }) => (
             <p key={field.id} data-yadad-table-changed={field.id}>
               {`${field.label} is now: `}
-              {renderDisplay(registry, field, editing.record.values[field.id], references, formatting)}
+              {renderDisplay(registry, units.field(field, editing.record), editing.record.values[field.id], references, formatting)}
               {field.id in editing.state.values ? ". Saving replaces it with what you typed." : ""}
             </p>
           ))}
