@@ -441,6 +441,8 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 ### 8. A unit that depends on the viewer or the record
 
+**Implemented** (card 110l): `@yadad/core` 0.32.0, `@yadad/runtime` 0.34.0, `@yadad/renderer` 0.36.0, `@yadad/editor` 0.33.0 and `@yadad/testing` 0.26.0.
+
 **Source.** The workout log: kilograms or pounds, kilometres or miles, by person, with an override per exercise. It has been on the feedback list since before this round.
 
 **Options.** (a) `unitFrom` on the number field. (b) Two columns, each hidden for half the viewers: works today, doubles every document, and cannot label a stat. (c) yadad converts units: declined, that is the server's job.
