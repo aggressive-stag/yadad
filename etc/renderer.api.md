@@ -183,11 +183,13 @@ export function SubRecordChecklist(input: SubRecordSectionProps): ReactNode;
 export interface SubRecordSectionProps {
     // (undocumented)
     readonly adapter: DataAdapter;
+    readonly closed?: boolean;
     // (undocumented)
     readonly documents?: DocumentSet;
     readonly entities?: ReadonlyMap<string, EntityDocument>;
     // (undocumented)
     readonly entity: EntityDocument;
+    readonly onHeld?: (held: boolean) => void;
     readonly parent?: DataRecord;
     // (undocumented)
     readonly registry: Registry<ReactNode>;

@@ -221,7 +221,7 @@ function DashboardBody({ ready, params, dashboard: dashboardProp, documents: doc
       ) : null;
     }
     if (view.kind === "form") {
-      return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} {...(now ? { now } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} {...(view.startFrom !== undefined ? { documents, reloadKey: reloadKey - (ownSaves.current.get(item.id) ?? 0) } : {})} onSaved={(record) => { ownSaves.current.set(item.id, (ownSaves.current.get(item.id) ?? 0) + 1); onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
+      return <FormRenderer entity={entity} view={view} {...(params ? { params } : {})} {...(now ? { now } : {})} registry={registry} dataSources={dataSources} viewer={viewer} entities={documents.entities} {...(view.startFrom !== undefined || view.record !== undefined ? { documents, reloadKey: reloadKey - (ownSaves.current.get(item.id) ?? 0) } : {})} onSaved={(record) => { ownSaves.current.set(item.id, (ownSaves.current.get(item.id) ?? 0) + 1); onSaved?.(item.id, record); changed(item.id); }} {...(drafts ? { drafts } : {})} {...(formatting ? { formatting } : {})} />;
     }
     if (view.kind === "table") {
       return <TableRenderer {...(onOpen ? { onOpen } : {})} entity={entity} view={view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} onChanged={() => changed(item.id)} {...(drafts !== undefined ? { drafts } : {})} {...drillProps(item.id)} />;

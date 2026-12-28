@@ -386,6 +386,9 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
     if (!formView || formView.kind !== "form") return fail(`Add form opens "${view.addForm}", which is not a form view in the document set.`, "Point addForm at a form view, or drop it.");
     if (formView.entity !== entity.id) return fail(`Add form "${formView.id}" is for entity "${formView.entity}", not "${entity.id}".`, "The add form must be over the table's own entity.");
     if (!dataSources.has(formView.dataSource)) return fail(`Add form "${formView.id}" uses data source "${formView.dataSource}", which was not provided.`, "Provide that data source in dataSources.");
+    // Add creates (RFC 0013 item 4): a form that can also edit is never told which record.
+    const named = formView.record?.param;
+    const addParams = named === undefined || params === undefined ? params : Object.fromEntries(Object.entries(params).filter(([id]) => id !== named));
     return {
       add: (
         // The card's `view.addForm.button` premise rotted (addForm is the form view's id, a string);
@@ -399,7 +402,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
                 <FormRenderer
                   entity={entity}
                   view={formView}
-                  {...(params ? { params } : {})}
+                  {...(addParams ? { params: addParams } : {})}
                   {...(now ? { now } : {})}
                   registry={registry}
                   dataSources={dataSources}

@@ -39,6 +39,10 @@ export interface SubRecordSectionProps {
   readonly reloadKey?: unknown;
   /** The record the rows hang off; a new, unsaved parent has none, and the section waits. */
   readonly parent?: DataRecord;
+  /** The parent is gone (RFC 0013 item 4): nothing is written, and what was typed stays to be copied. */
+  readonly closed?: boolean;
+  /** Told whether the section holds typed input or a write that is still out. */
+  readonly onHeld?: (held: boolean) => void;
 }
 
 /** The most rows a checklist loads, the records protocol's own per-request cap. */
@@ -72,7 +76,7 @@ interface EditingRow {
   readonly conflict?: boolean | undefined;
 }
 
-export function SubRecordChecklist({ entity, sub, registry, adapter, entities, documents, reloadKey, parent }: SubRecordSectionProps): ReactNode {
+export function SubRecordChecklist({ entity, sub, registry, adapter, entities, documents, reloadKey, parent, closed = false, onHeld }: SubRecordSectionProps): ReactNode {
   const uid = useId();
   const refEntities = entities ?? documents?.entities;
   const { Table, Button, ErrorSummary } = registry.layout;
@@ -98,6 +102,9 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   const move = useRef<Moving | undefined>(undefined);
   /** The move that just ended: focus goes back to its button. */
   const movedFocus = useRef<Moving | undefined>(undefined);
+
+  const holds = busy || Object.keys(draft).length > 0 || (editing !== null && Object.keys(editing.values).length > 0);
+  useEffect(() => onHeld?.(holds), [holds]);
 
   const child = refEntities?.get(sub.entity);
   const viaField = child?.fields.find((f): f is ReferenceField => f.type === "reference" && f.id === sub.via);
@@ -263,7 +270,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   }
 
   async function addRow(): Promise<void> {
-    if (!child || !viaField || !parent || busy) return;
+    if (!child || !viaField || !parent || busy || closed) return;
     setBusy(true);
     const values: RecordValues = { ...draft, [viaField.id]: parent.id, ...nextPosition() };
     const result = await submitForm(child, values, adapter);
@@ -284,7 +291,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   }
 
   async function saveRow(row: DataRecord): Promise<void> {
-    if (!child || busy || editing === null || editing.record.id !== row.id || writes.busy(child.id, row.id)) return;
+    if (!child || busy || closed || editing === null || editing.record.id !== row.id || writes.busy(child.id, row.id)) return;
     setBusy(true);
     // Against the record the edit holds, not the row as read since: a newer title has not been shown.
     const flight = writes.start(child.id, editing.record);
@@ -331,7 +338,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
   }
 
   async function toggleDone(row: DataRecord): Promise<void> {
-    if (!child || !doneField || busy || writes.busy(child.id, row.id)) return;
+    if (!child || !doneField || busy || closed || writes.busy(child.id, row.id)) return;
     setBusy(true);
     const flight = writes.start(child.id, row);
     const result = await submitEdit(child, row, { [doneField.id]: row.values[doneField.id] !== true }, adapter);
@@ -370,7 +377,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
 
   const cells = (row: DataRecord): readonly ReactNode[] => {
     const inEdit = editing !== null && editing.record.id === row.id;
-    const editable = canEditField(row, sub.titleField);
+    const editable = !closed && canEditField(row, sub.titleField);
     const inputId = `${uid}-${row.id}-${sub.titleField}`;
     const errorId = `${inputId}-errors`;
     const titleErrors = inEdit && titleField ? editing.errors.filter((e) => e.path === `/${sub.titleField}`) : [];
@@ -401,7 +408,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
       // The group names the row, so twenty "Move up" buttons are not twenty alike.
       <span role="group" aria-label={`Move ${titleOf(row)}`} data-yadad-move={row.id} style={{ display: "flex", flexWrap: "wrap", gap: "var(--yadad-toolbar-gap, 0.5rem)" }}>
         {(["up", "down"] as const).map((direction) => (
-          <Button key={direction} label={direction === "up" ? "Move up" : "Move down"} type="button" variant="secondary" disabled={busy || moving || moveOf(row, direction) === undefined} onPress={() => void moveRow(row, direction)} />
+          <Button key={direction} label={direction === "up" ? "Move up" : "Move down"} type="button" variant="secondary" disabled={busy || closed || moving || moveOf(row, direction) === undefined} onPress={() => void moveRow(row, direction)} />
         ))}
       </span>
     );
@@ -409,6 +416,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
 
   const actionsFor = (row: DataRecord): readonly RecordActionItem[] | undefined => {
     const inEdit = editing !== null && editing.record.id === row.id;
+    if (closed) return undefined;
     if (inEdit) {
       return [
         { id: "save", label: "Save", tone: "neutral", pending: busy, onPress: () => void saveRow(row) },
@@ -454,6 +462,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
             type="text"
             value={typeof draftValue === "string" ? draftValue : ""}
             disabled={busy}
+            readOnly={closed}
             placeholder={titleField.label}
             aria-label={titleField.label}
             onChange={(e) => setDraft(e.target.value === "" ? Object.fromEntries(Object.entries(draft).filter(([k]) => k !== sub.titleField)) : { ...draft, [sub.titleField]: e.target.value })}
@@ -465,7 +474,7 @@ export function SubRecordChecklist({ entity, sub, registry, adapter, entities, d
             }}
           />
         )}
-        <Button label={sub.addLabel ?? `Add ${child.id}`} type="button" variant="secondary" disabled={busy} onPress={() => void addRow()} />
+        <Button label={sub.addLabel ?? `Add ${child.id}`} type="button" variant="secondary" disabled={busy || closed} onPress={() => void addRow()} />
       </div>
     </div>
   );
