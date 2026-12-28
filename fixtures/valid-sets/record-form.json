@@ -1,0 +1,218 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      },
+      {
+        "id": "notes",
+        "type": "text",
+        "label": "Notes"
+      },
+      {
+        "id": "rest",
+        "type": "number",
+        "label": "Rest",
+        "min": 0
+      }
+    ]
+  },
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "settings",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "unit",
+        "type": "text",
+        "label": "Unit"
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "details",
+    "entity": "exercise",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      }
+    ],
+    "record": {
+      "param": "exercise"
+    },
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "notes"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "new_or_edit",
+    "entity": "exercise",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise",
+        "optional": true
+      }
+    ],
+    "record": {
+      "param": "exercise"
+    },
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "notes"
+          }
+        ]
+      }
+    ],
+    "initial": [
+      {
+        "field": "rest",
+        "value": 90
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "settings_form",
+    "entity": "settings",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "settings",
+        "label": "Settings",
+        "type": "reference",
+        "entity": "settings",
+        "default": "mine"
+      }
+    ],
+    "record": {
+      "param": "settings"
+    },
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "unit"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "exercises",
+    "entity": "exercise",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "name"
+      }
+    ],
+    "addForm": "new_or_edit",
+    "editForm": "details"
+  },
+  {
+    "kind": "table",
+    "specVersion": 10,
+    "id": "open_one",
+    "entity": "exercise",
+    "revision": 1,
+    "dataSource": "default",
+    "columns": [
+      {
+        "field": "name"
+      }
+    ],
+    "rowAction": {
+      "open": "details",
+      "bind": [
+        {
+          "field": "id",
+          "param": "exercise"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "dashboard",
+    "specVersion": 10,
+    "id": "page",
+    "revision": 1,
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      }
+    ],
+    "tabs": [
+      {
+        "id": "main",
+        "title": "Main",
+        "items": [
+          {
+            "id": "details",
+            "widget": "view",
+            "view": "details",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "id": "settings",
+            "widget": "view",
+            "view": "settings_form",
+            "x": 0,
+            "y": 4,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    ]
+  }
+]

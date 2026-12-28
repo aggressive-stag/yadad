@@ -333,10 +333,11 @@ const FIELD_KEYS: { readonly [K in FieldType]: { readonly required: readonly str
 };
 
 function validateForm(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat", "params", "initial", "startFrom"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "sections"], ["repeat", "params", "initial", "startFrom", "record"]);
   checkParams(errors, doc);
   checkInitial(errors, doc);
   checkStartFrom(errors, doc);
+  checkRecordKey(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
   checkId(errors, doc, [], "entity");
@@ -462,6 +463,52 @@ function checkStartFrom(errors: Errors, doc: JsonObject): void {
     else ids.push({ id, path: ["startFrom", "fields", i] });
   });
   reportDuplicates(errors, ids, "field to copy", "startFrom (each field once)");
+}
+
+const RECORD_SHAPE = 'Use { "param": "<id>" }, naming a reference param for the form\'s entity.';
+
+/**
+ * A form's `record` (RFC 0013 item 4): a reference param of the form's own entity. A batch composer only
+ * creates, so it has none; and unless the param is optional the form never creates, so what only a new
+ * record reads (`initial`, `startFrom`) is refused.
+ */
+function checkRecordKey(errors: Errors, doc: JsonObject): void {
+  const value = doc["record"];
+  if (value === undefined) return;
+  if (!isObject(value) || !("param" in value)) {
+    errors.add(["record"], "type", '"record" names the param that holds the id of the record to edit.', RECORD_SHAPE);
+    return;
+  }
+  checkParamRef(errors, value, ["record"]);
+  if (doc["repeat"] === "batch") {
+    errors.add(["record"], "invalid-value", 'A batch composer ("repeat": "batch") only creates records, so it cannot edit one.', 'Remove "record" or "repeat".');
+  }
+  const id = value["param"];
+  if (typeof id !== "string" || !ID_PATTERN.test(id)) return; // reported by checkParamRef
+  const list: unknown[] = Array.isArray(doc["params"]) ? doc["params"] : [];
+  const param = list.find((p): p is JsonObject => isObject(p) && p["id"] === id);
+  if (!param) {
+    const declared = list.flatMap((p) => (isObject(p) && typeof p["id"] === "string" ? [p["id"]] : []));
+    errors.add(["record", "param"], "unknown-reference", `Param "${id}" is not declared on this view.`, `Declare it in "params", or use one of: ${declared.join(", ") || "(none declared)"}.`, declared);
+    return;
+  }
+  if (param["type"] !== "reference" || (typeof param["entity"] === "string" && param["entity"] !== doc["entity"])) {
+    errors.add(["record", "param"], "invalid-value", `Param "${id}" does not hold the id of a ${JSON.stringify(doc["entity"])} record.`, RECORD_SHAPE);
+    return;
+  }
+  if (param["optional"] !== true) {
+    for (const key of ["initial", "startFrom"]) {
+      if (doc[key] !== undefined) {
+        errors.add([key], "invalid-value", `"${key}" is what a new record starts with, and this form never creates one: its "record" param "${id}" is not optional.`, `Remove "${key}", or make "${id}" "optional": true so that the form creates while it is unset.`);
+      }
+    }
+  } else if (Array.isArray(doc["initial"])) {
+    doc["initial"].forEach((entry: unknown, i) => {
+      if (isObject(entry) && isParamRef(entry["value"]) && entry["value"].param === id) {
+        errors.add(["initial", i, "value"], "invalid-value", `Param "${id}" names the record to edit, so it is unset whenever this form creates: it can never start a field.`, "Start the field from another param, or remove the entry.");
+      }
+    });
+  }
 }
 
 /** The keys that open a record in a form (cards 99, 106, 107), the same on a table, a calendar and a board. */
@@ -2078,6 +2125,17 @@ function checkFormTarget(errors: DocumentError[], view: { readonly id: string; r
     });
     return;
   }
+  const record = target.record;
+  if (key === "addForm" && record !== undefined && target.params?.find((p) => p.id === record.param)?.optional !== true) {
+    errors.push({
+      path: jsonPointer([key]),
+      code: "invalid-value",
+      message: `addForm "${id}" edits the record its param "${record.param}" names and never creates one.`,
+      hint: `Make "${record.param}" "optional": true on "${id}" (the Add button leaves it unset, so the form creates), or point addForm at a form without "record".`,
+      document: view.id,
+    });
+    return;
+  }
   if (key === "editForm" && target.repeat === "batch") {
     errors.push({
       path: jsonPointer([key]),
@@ -3312,6 +3370,7 @@ function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs
     // A form reads params in its starting values; one a row action fills is what the form is opened for.
     if (view.kind === "form") {
       const entity = idx.entities.get(view.entity);
+      if (view.record) used.add(view.record.param);
       view.initial?.forEach((entry, i) => {
         if (!isParamRef(entry.value)) return;
         const param = declared.get(entry.value.param);
@@ -3333,7 +3392,9 @@ function checkSetParams(errors: DocumentError[], warnings: DocumentError[], docs
         const outer = declared.get(inner.id);
         // Starting values are for new records, so an edit form needs nothing only they read.
         const startingOnly = path[0] === "editForm" && target.kind === "form" && ((target.initial ?? []).some((e) => isParamRef(e.value) && e.value.param === inner.id) || startFromReads(target, idx, inner.id));
-        const required = !startingOnly && inner.optional !== true && inner.default === undefined;
+        // A record param names what a form opened from a row or the Add button is not about (RFC 0013 item 4).
+        const namesRecord = (path[0] === "editForm" || path[0] === "addForm") && target.kind === "form" && target.record?.param === inner.id;
+        const required = !startingOnly && !namesRecord && inner.optional !== true && inner.default === undefined;
         const orBind = bound ? `bind a field to it ({ "field": "<field>", "param": "${inner.id}" }), ` : "";
         if (!outer) {
           if (required) {

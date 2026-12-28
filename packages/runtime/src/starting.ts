@@ -131,13 +131,16 @@ export function startingDraftId(view: FormView, starting: RecordValues, followsC
 }
 
 /**
- * The draft id a create form opens with under these params, for a host that fills a `DraftStore` itself (a
+ * The draft id a form opens with under these params, for a host that fills a `DraftStore` itself (a
  * state preview): `store.save(view.id, formDraftId(entity, view, params, context), draft)`. Undefined for
- * the usual "new" one, also while a required param is missing.
+ * the usual "new" one, also while a required param is missing. For a form whose `record` param is set it is the record's id.
  */
 export function formDraftId(entity: EntityDocument, view: FormView, params: ParamValues | undefined, context: StartingContext = {}): string | undefined {
   const resolved = resolveParams(view, params, context.now);
-  return resolved.status === "ready" ? startingDraftId(view, startingValues(entity, view, resolved, context)) : undefined;
+  if (resolved.status !== "ready") return undefined;
+  const record = view.record === undefined ? undefined : resolved.values.get(view.record.param);
+  // A form that edits the record its param names keeps the draft under that record (RFC 0013 item 4).
+  return record === undefined ? startingDraftId(view, startingValues(entity, view, resolved, context)) : String(record);
 }
 
 /**

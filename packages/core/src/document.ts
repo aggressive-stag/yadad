@@ -413,6 +413,13 @@ export interface FormView {
    */
   readonly startFrom?: FormStartFrom;
   /**
+   * The record this form edits (RFC 0013 item 4): a reference param over the form's own entity. The form
+   * reads it with `findOne`. A required param with no value reads nothing; while an optional one is unset
+   * the form creates, and only then are `initial` and `startFrom` allowed. A record the host gives the
+   * renderer wins. Not on a batch composer.
+   */
+  readonly record?: ParamRef;
+  /**
    * The host renders the field set N times and the write path creates N
    * records atomically via `batch create` (RFC 0009 item 4). The one legal value.
    */

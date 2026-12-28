@@ -1,0 +1,59 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "exercise",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "required": true
+      },
+      {
+        "id": "notes",
+        "type": "text",
+        "label": "Notes"
+      },
+      {
+        "id": "rest",
+        "type": "number",
+        "label": "Rest",
+        "min": 0
+      }
+    ]
+  },
+  {
+    "kind": "form",
+    "specVersion": 10,
+    "id": "details",
+    "entity": "exercise",
+    "revision": 1,
+    "dataSource": "default",
+    "params": [
+      {
+        "id": "exercise",
+        "label": "Exercise",
+        "type": "reference",
+        "entity": "exercise"
+      }
+    ],
+    "record": {
+      "param": "other"
+    },
+    "sections": [
+      {
+        "id": "main",
+        "items": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "notes"
+          }
+        ]
+      }
+    ]
+  }
+]
