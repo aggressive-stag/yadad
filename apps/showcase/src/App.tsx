@@ -652,7 +652,7 @@ function renderRoot(id: string, documents: DocumentSet, registry: Registry<React
   return view.kind === "form" ? (
     <FormRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} viewer={viewer} {...drafts} />
   ) : (
-    <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} documents={documents} viewer={viewer} />
+    <TableRenderer entity={entity} view={view} registry={registry} dataSources={dataSources} documents={documents} viewer={viewer} {...drafts} />
   );
 }
 
