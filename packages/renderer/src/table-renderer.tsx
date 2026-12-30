@@ -112,6 +112,12 @@ export interface TableRendererProps {
    * with `target.params`. Without it such rows are plain (one console warning). `to` bindings never call it.
    */
   readonly onOpen?: (target: OpenTarget) => void;
+  /**
+   * Called with the record the `addForm` made, after a successful save (card 114): the host can then open
+   * the new record's view, e.g. "Track for the new record". It is beside the panel closing and the rows
+   * reloading, not instead of them. Never called for an edit form's save.
+   */
+  readonly onAdded?: (record: DataRecord) => void;
 }
 
 /** One hop of a drill: the opened view and the clicked row's bound values, by target field id, as text. */
@@ -215,7 +221,7 @@ export function TableRenderer({ params, ...props }: TableRendererProps): ReactNo
 }
 
 /** The table and the drill levels opened from it; `ready` is the top table's params. */
-function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange, onOpen, initialPage }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange, onOpen, onAdded, initialPage }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -423,10 +429,13 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
                   viewer={viewer}
                   {...(drafts !== undefined ? { drafts } : {})}
                   {...(formatting ? { formatting } : {})}
-                  onSaved={() => {
+                  onSaved={(record) => {
                     setAdding(false);
                     setAddSaves((n) => n + 1);
                     onChanged?.();
+                    // Card 114: hand the record the add form made to the host, so it can go on to it
+                    // ("Track for the new record"). Beside the close and the reload, never instead.
+                    onAdded?.(record);
                   }}
                 />
               </div>

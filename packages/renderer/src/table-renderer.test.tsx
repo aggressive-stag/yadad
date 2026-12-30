@@ -435,6 +435,44 @@ describe("RFC 0008 surfaces (card 47e)", () => {
     expect(screen.queryByText("New set")).toBeNull(); // the panel closes on save
   });
 
+  test("the add form hands the record it made to the host's onAdded (card 114)", async () => {
+    const db = await seedSets();
+    const onAdded = vi.fn();
+    const docs: DocumentSet = { entities: new Map([[entity.id, entity]]), views: new Map([[formView.id, formView]]) };
+    render(
+      <TableRenderer entity={entity} view={{ ...view, addForm: formView.id }} registry={mockRegistry} dataSources={new Map([["default", db]])} documents={docs} onAdded={onAdded} />,
+    );
+    await waitForRows(document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Add workout_set" }));
+    const panel = (await screen.findByText("New set")).closest("form")!;
+    fireEvent.input(within(panel).getByTestId("input-day"), { target: { value: "2026-10-05" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    const record = onAdded.mock.calls[0]![0] as { id: string; entityId: string; values: Record<string, unknown> };
+    expect(record.entityId).toBe("workout_set");
+    expect(record.values.day).toBe("2026-10-05");
+    expect(typeof record.id).toBe("string");
+    expect(record.id.length).toBeGreaterThan(0);
+    // The panel still closes and the rows still reload: onAdded is beside those, not instead of them.
+    await screen.findByText("2026-10-05");
+    expect(screen.queryByText("New set")).toBeNull();
+  });
+
+  test("a table without onAdded behaves as before when its add form saves (card 114)", async () => {
+    const db = await seedSets();
+    const docs: DocumentSet = { entities: new Map([[entity.id, entity]]), views: new Map([[formView.id, formView]]) };
+    render(
+      <TableRenderer entity={entity} view={{ ...view, addForm: formView.id }} registry={mockRegistry} dataSources={new Map([["default", db]])} documents={docs} />,
+    );
+    await waitForRows(document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Add workout_set" }));
+    const panel = (await screen.findByText("New set")).closest("form")!;
+    fireEvent.input(within(panel).getByTestId("input-day"), { target: { value: "2026-10-06" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    await screen.findByText("2026-10-06");
+    expect(screen.queryByText("New set")).toBeNull();
+  });
+
   test("a missing add form names the broken reference instead of dropping the control silently (item 10)", async () => {
     const db = await seedSets();
     const docs: DocumentSet = { entities: new Map([[entity.id, entity]]), views: new Map() };

@@ -215,6 +215,7 @@ export interface TableRendererProps {
     readonly formatting?: FieldFormatting;
     readonly initialPage?: number | undefined;
     readonly now?: Date;
+    readonly onAdded?: (record: DataRecord) => void;
     readonly onChanged?: () => void;
     readonly onDrillChange?: (drill: readonly DrillStep[]) => void;
     readonly onOpen?: (target: OpenTarget) => void;
