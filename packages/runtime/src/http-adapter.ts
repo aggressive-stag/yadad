@@ -140,7 +140,19 @@ export function createHttpAdapter(options: HttpAdapterOptions): DataAdapter {
       case 404:
         throw new RecordNotFoundError(message);
       case 409: {
-        const current = isObject(body) ? (body as ErrorBody).current : undefined;
+        const bodyObj = isObject(body) ? (body as ErrorBody) : undefined;
+        // A 409 for a value that must be unique has no `current` and answers at /values/<field>
+        // (docs/records-protocol.md, "Values that must be unique"). Show the server's message on
+        // the field, as a 400 is shown. A version conflict carries `current` — the record, or null
+        // if it was deleted — and stays a conflict, even when a taken name is also reported.
+        const hasCurrent = bodyObj !== undefined && "current" in bodyObj;
+        if (!hasCurrent && errors.some((e) => e.path.startsWith("/values/"))) {
+          throw new RecordValidationError(
+            message,
+            errors.map((e) => ({ path: e.path, code: e.code as DocumentError["code"], message: e.message, hint: e.hint })),
+          );
+        }
+        const current = bodyObj?.current;
         throw new RecordConflictError(message, isObject(current) ? readRecord(current as unknown as DataRecord) : null);
       }
       default:
