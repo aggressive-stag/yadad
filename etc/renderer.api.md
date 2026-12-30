@@ -222,6 +222,8 @@ export interface TableRendererProps {
     readonly onOpen?: (target: OpenTarget) => void;
     readonly onSavedFilterChange?: (id: string | undefined) => void;
     readonly params?: ParamValues;
+    readonly refetchInterval?: number;
+    readonly refetchOnFocus?: boolean;
     // (undocumented)
     readonly registry: Registry<ReactNode>;
     readonly reloadKey?: unknown;

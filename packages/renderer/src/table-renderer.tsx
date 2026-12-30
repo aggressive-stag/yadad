@@ -25,6 +25,7 @@ import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
 import { ParamsGate, useParamScope } from "./params.js";
 import { sameContent } from "./use-stable.js";
 import { applyWrite, rebaseHeld, useRecordWrites } from "./record-writes.js";
+import { useRefetchTick } from "./refetch.js";
 import { UnseenNote } from "./unseen-note.js";
 
 export interface TableRendererProps {
@@ -51,6 +52,22 @@ export interface TableRendererProps {
   readonly params?: ParamValues;
   /** Change this to reload rows, e.g. after a form saves a record. */
   readonly reloadKey?: unknown;
+  /**
+   * Card 120: re-read the records every this many milliseconds, so the table
+   * notices what changed elsewhere — a record another session removed, a value
+   * edited in another tab — without the host polling and bumping `reloadKey` by
+   * hand. Unset, the table reads on mount and when its query, `reloadKey` or a
+   * write changes, never on a timer. A refetch keeps the rows on screen until
+   * the new ones land and never discards an open edit's draft.
+   */
+  readonly refetchInterval?: number;
+  /**
+   * Card 120: re-read the records when the window gains focus, the way a host
+   * notices a record another tab changed after the user comes back. Unset,
+   * focus does nothing. Like `refetchInterval`, a refetch never discards an
+   * open edit's draft.
+   */
+  readonly refetchOnFocus?: boolean;
   /**
    * The other documents in the set. Needed when the view has a `rowAction`: the
    * target table and its entity are looked up here.
@@ -145,6 +162,8 @@ interface TableBodyProps extends Omit<TableRendererProps, "documents" | "viewer"
   readonly addPanel?: ReactNode;
   /** Bumped when the add form saves: reloads rows beside the host's reloadKey. */
   readonly reloadSignal?: number;
+  /** Card 120: the refetch tick from `useRefetchTick`, folded into the load so a timer or focus re-reads the records. */
+  readonly refetchTick?: number;
   readonly viewer: ResolvedViewer;
   /** Replaces the view's own fixed filter: the target's filter with the row bindings applied. */
   readonly baseFilter?: Condition | undefined;
@@ -221,7 +240,9 @@ export function TableRenderer({ params, ...props }: TableRendererProps): ReactNo
 }
 
 /** The table and the drill levels opened from it; `ready` is the top table's params. */
-function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange, onOpen, onAdded, initialPage }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function TableLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, refetchInterval, refetchOnFocus, documents: documentsProp, viewer: viewerProp, formatting, now, onChanged, drafts, savedFilter, onSavedFilterChange, drill: drillProp, onDrillChange, onOpen, onAdded, initialPage }: TableRendererProps & { readonly ready: ReadyParams }): ReactNode {
+  // Card 120: one tick for the whole table (every level), grown by the host's timer/focus triggers.
+  const refetchTick = useRefetchTick(refetchInterval, refetchOnFocus);
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -469,6 +490,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
             viewer={viewer}
             {...(refEntities ? { entities: refEntities } : {})}
             reloadKey={reloadKey}
+            refetchTick={refetchTick}
             {...(i === 0 && addParts ? { ...addParts, reloadSignal: addSaves } : {})}
             {...(i === 0 && initialPage !== undefined ? { initialPage } : {})}
             baseFilter={level.baseFilter}
@@ -505,7 +527,7 @@ function mergeResolved(a: Pick<TableBodyProps, "rowAction" | "extraErrors">, b: 
   return { ...a, ...b, ...(errors.length > 0 ? { extraErrors: errors } : {}) };
 }
 
-function TableBody({ ready, params, entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange, actionDocuments, onOpen, initialPage = 1 }: TableBodyProps): ReactNode {
+function TableBody({ ready, params, entity, view, viewer, registry, dataSources, entities, reloadKey, reloadSignal, refetchTick, baseFilter, lockedFields = [], rowAction, extraErrors = [], editForm, formDocuments, formatting, now, onChanged, drafts, add, addPanel, savedFilter, onSavedFilterChange, actionDocuments, onOpen, initialPage = 1 }: TableBodyProps): ReactNode {
   const tableId = useId();
   const hostRow = useHostRowAction(view.id, entity, view.rowAction, actionDocuments, viewer, onOpen);
   const [sort, setSort] = useState<readonly SortSpec[]>(view.sort ?? []);
@@ -765,7 +787,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     return () => {
       current = false;
     };
-  }, [adapter, entity.id, querySort, groupKeys, page, pageSize, filter, at, nowMs, zone, reloadKey, reloadSignal, reloads, shownColumns, units.key]);
+  }, [adapter, entity.id, querySort, groupKeys, page, pageSize, filter, at, nowMs, zone, reloadKey, reloadSignal, refetchTick, reloads, shownColumns, units.key]);
 
   // Labels for the references on the loaded page; picker options only while a row is being edited.
   const referenceColumns = shownColumns.flatMap((c) => entity.fields.filter((f): f is ReferenceField => f.type === "reference" && f.id === c.field));

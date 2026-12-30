@@ -465,6 +465,7 @@ Table keys:
 - A column's `compare` shows what changed in a text cell, against the previous or next row, or against another text field of the same record.
 - A table has no delete of its own. Removing a record is a record action the server performs.
 - **Conflicts.** A write is sent with the version it was made from. When the record has changed since, nothing is written and the view says so where the write was made: an inline edit and a checklist row keep their input and offer "Load the latest version", as the edit form does; an action dialog stays open with the same offer; a pressed action or a moved entry or card shows the server's message and reads the records again.
+- **Refetching.** A table reads on mount and when its query, the host's `reloadKey` or a write changes. A host can also ask it to re-read on a timer (`refetchInterval`, in milliseconds) and/or when the window gains focus (`refetchOnFocus`), so the table notices a record another session removed or a value edited in another tab without the host polling and bumping `reloadKey` by hand. A refetch keeps the rows on screen until the new ones land, and never discards an open inline edit's or edit form's draft.
 
 ```json
 {
