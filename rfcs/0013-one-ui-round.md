@@ -400,7 +400,7 @@ Headings are drawn from the rows as they arrive. If a server returns groups spli
 
 ### 7. How a number is written
 
-**Implemented** (card 110k): `@yadad/core` 0.28.0, `@yadad/runtime` 0.31.0, `@yadad/renderer` 0.32.0, `@yadad/editor` 0.29.0 and `@yadad/testing` 0.23.0.
+**Implemented** (card 110k): `@yadad/core` 0.28.0, `@yadad/runtime` 0.31.0, `@yadad/renderer` 0.32.0, `@yadad/editor` 0.29.0 and `@yadad/testing` 0.23.0. The components release that draws it (yadad-components card 53) is `@yadad/components` 0.55.0.
 
 **Source.** The workout log: times as `22:15`, weights as `150.0`, distances as `2.40`. Its server sends extra text fields for display, which cannot be edited.
 
@@ -610,7 +610,7 @@ The suite needs answers the protocol document does not give. These are the propo
 
 ### 17. How far a stepper button moves
 
-**Implemented** (card 110n): `@yadad/core` 0.31.0, `@yadad/runtime` 0.33.1, `@yadad/renderer` 0.35.0, `@yadad/editor` 0.32.0 and `@yadad/testing` 0.25.1.
+**Implemented** (card 110n): `@yadad/core` 0.31.0, `@yadad/runtime` 0.33.1, `@yadad/renderer` 0.35.0, `@yadad/editor` 0.32.0 and `@yadad/testing` 0.25.1. The components release that draws it (yadad-components card 53) is `@yadad/components` 0.55.0.
 
 **Source.** The workout log. Its number buttons move a weight by the exercise's own increment, or by 5 lb or 2.5 kg when it has none. Added on 2026-12-27, when the components' new steppers were read against it.
 
