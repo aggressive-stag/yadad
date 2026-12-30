@@ -146,6 +146,7 @@ export interface FormRendererProps {
     readonly formatting?: FieldFormatting;
     readonly initialRows?: number;
     readonly now?: Date;
+    readonly onCancel?: () => void;
     // (undocumented)
     readonly onSaved?: (record: DataRecord) => void;
     readonly params?: ParamValues;

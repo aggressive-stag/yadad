@@ -44,6 +44,16 @@ export interface FormRendererProps {
   readonly entities?: ReadonlyMap<string, EntityDocument>;
   readonly onSaved?: (record: DataRecord) => void;
   /**
+   * Card 121: the host offers a Cancel of its own. When this is passed the form
+   * draws a Cancel button beside Save: pressing it clears the draft this form is
+   * about (only the values this form owns, so a second form of the same view on
+   * the page keeps what was typed there), empties the form, and calls this. A
+   * batch composer's queued rows are emptied too. Cancel never saves, and a form
+   * with no changes still reports. What Cancel does to a *saved* record: nothing
+   * — it discards unsaved input only; the record stays as it is.
+   */
+  readonly onCancel?: () => void;
+  /**
    * The values of the view's `params` (RFC 0013 item 1), by id. The view reads the ids it declares and ignores
    * the rest, so one object can serve a whole page. While a required one is missing the view shows
    * "<label>: nothing chosen yet." and sends no query.
@@ -242,7 +252,7 @@ function aboutLabels(view: FormView): string {
   return (view.params ?? []).filter((p) => ids.has(p.id)).map((p) => p.label).join(", ");
 }
 
-function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, onSaved, drafts, viewer: viewerProp, documents: documentsProp, formatting, parent, reloadKey, initialRows, record: recordProp, now, ready, derived, pass, increments, loaded }: BodyProps): ReactNode {
+function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, onSaved, onCancel, drafts, viewer: viewerProp, documents: documentsProp, formatting, parent, reloadKey, initialRows, record: recordProp, now, ready, derived, pass, increments, loaded }: BodyProps): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -778,6 +788,20 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
     copy.reset();
   };
 
+  // Card 121: Cancel is the host's way out. It discards exactly what Discard
+  // discards — this form's own draft and typed values, the composer's queued
+  // rows — and then tells the host, which decides what "out" means (leave the
+  // page, close the panel). It never saves, changed or not.
+  const cancel = (): void => {
+    discard();
+    if (isBatch) {
+      setRows(emptyRows());
+      setBatchErrors([]);
+      setBatchNotice(undefined);
+    }
+    onCancel?.();
+  };
+
   // With `startFrom` the next form is filled in already, so a double press would save the same record twice.
   const pressedAt = useRef<number | null>(null);
   const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -1022,6 +1046,7 @@ function FormBody({ entity: entityProp, view: viewProp, registry, dataSources: d
       )}
       {formLevelBatchErrors.length > 0 && <ErrorSummary errors={formLevelBatchErrors} />}
       {canSave && <Button label={isBatch ? "Add" : "Save"} type="submit" variant="primary" disabled={saving} />}
+      {onCancel !== undefined && <Button label="Cancel" type="button" variant="secondary" disabled={saving} onPress={cancel} />}
     </form>
   );
 }

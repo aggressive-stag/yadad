@@ -300,6 +300,7 @@ A **form** creates a record of one entity, or edits one: a table's `addForm` ope
 ```
 
 - **Unsaved input** is what the person changed. A field put back to the value it was loaded with is not: it is left out of the save and the draft, so it never overwrites what someone else changed meanwhile. This holds for an open row edit and a checklist row too. Empty text, an empty list and no value are the same (for a checkbox, also unchecked); a datetime is compared to the minute.
+- **Cancel** (card 121): when the host gives `FormRenderer` an `onCancel`, the form draws a Cancel button beside Save. Pressing it clears the draft the form is about — only the values this form owns, so a second form of the same view on the page keeps what was typed there — empties the form (a batch composer's queued rows too), and calls `onCancel`, which is the host's cue to leave the page or close the panel. Cancel never saves, and a form with no changes still reports. A saved record is untouched: Cancel discards unsaved input only.
 - **A restored draft** (the renderers' opt-in `drafts`) never replaces a value the person has not seen. Beside each typed field of an existing record a draft keeps what that field held when it was typed over, and nothing about other fields. When the draft comes back:
 
 | Since the text was typed | What happens |
