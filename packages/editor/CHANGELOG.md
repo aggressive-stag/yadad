@@ -1,5 +1,12 @@
 # @yadad/editor
 
+## 0.33.2
+
+### Patch Changes
+
+- Updated dependencies
+  - @yadad/runtime@0.35.1
+
 ## 0.33.1
 
 ### Patch Changes

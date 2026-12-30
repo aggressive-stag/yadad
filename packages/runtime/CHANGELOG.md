@@ -1,5 +1,11 @@
 # @yadad/runtime
 
+## 0.35.1
+
+### Patch Changes
+
+- A create or update that breaks a value which must be unique can be refused with a `409` that has no `current` and answers at `/values/<field>` (docs/records-protocol.md, "Values that must be unique"). The http adapter now reads that `409` as a validation error, so the form shows the server's message on the field as it does for a `400`. Before, every `409` was a conflict: the form said "This record was changed elsewhere", dropped the server's message, and offered to load a latest version a new record does not have. A `409` that carries `current` — the record, or `null` if it was deleted — is still a conflict, even when a taken name is also reported.
+
 ## 0.35.0
 
 ### Minor Changes
