@@ -1,4 +1,4 @@
-import { MAX_ROW_ACTION_DEPTH, conditionFields, jsonPointer } from "@yadad/core";
+import { MAX_ROW_ACTION_DEPTH, conditionFields, isParamRef, jsonPointer } from "@yadad/core";
 import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableRowGroup, TableView } from "@yadad/core";
 import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, draftBasis, draftWas, editFormOffered, compareCells, emptyFormState, formatNumberValue, groupSort, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, rowGroups, sameFieldValue, setTypedValue, submitEdit, unseenChanges, visibleColumns, withoutUnchanged, fieldWithUnit, numberUnit } from "@yadad/runtime";
 import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
@@ -630,10 +630,38 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
         : { op: "and", conditions: [fixedBase, fixedSaved] },
   [fixedBase, fixedSaved]);
   const filter = useMemo(() => combineFilters(startView, entity, quick, joinedBase, zone), [startView, entity, quick, joinedBase, zone]);
-  // An optional param with a value narrows like a filter the viewer set (a search box outside the view).
-  const narrowedByParam = view.params?.some((p) => p.optional === true && ready.values.has(p.id)) === true;
-  // The view's own fixed filter is not the viewer's doing: only a quick filter with a value, a lit saved filter or a drill makes "match the filters" true.
-  const viewerFiltered = narrowedByParam || savedCondition !== undefined || lockedFields.length > 0 || combineFilters(startView, entity, quick, undefined, zone) !== undefined;
+  // Card 112: a param that is a quick filter's `default` says where the view starts — the view's own
+  // starting point, not a search box the viewer set. Collect those so `narrowedByParam` skips them.
+  const quickStartParams = useMemo(() => {
+    const ids = new Set<string>();
+    for (const { default: def } of view.quickFilters ?? []) {
+      if (def === undefined) continue;
+      if (isParamRef(def)) { ids.add(def.param); continue; }
+      if (typeof def === "object" && !Array.isArray(def)) {
+        const range = def as { readonly from?: unknown; readonly to?: unknown };
+        if (isParamRef(range.from)) ids.add(range.from.param);
+        if (isParamRef(range.to)) ids.add(range.to.param);
+      }
+    }
+    return ids;
+  }, [view.quickFilters]);
+  // An optional param with a value narrows like a filter the viewer set (a search box outside the view) —
+  // unless the view starts a quick filter from it, which is the view's own starting point (card 112).
+  const narrowedByParam = view.params?.some((p) => p.optional === true && ready.values.has(p.id) && !quickStartParams.has(p.id)) === true;
+  // Card 112: a quick filter at its starting value — its `default`, which may read a param — is the view's
+  // own starting point, not the viewer's doing. Only a quick filter the viewer moved away from its start counts.
+  const startQuick = useMemo(() => initialQuickFilters(startView, entity, zone), [startView, entity, zone]);
+  const movedQuick = useMemo(() => {
+    const out: Record<string, FieldValue> = {};
+    for (const k of Object.keys(quick)) {
+      const v = quick[k];
+      if (v !== undefined && !sameContent(v, startQuick[k])) out[k] = v;
+    }
+    return out;
+  }, [quick, startQuick]);
+  // The view's own fixed filter is not the viewer's doing: only a quick filter the viewer moved, a lit saved
+  // filter, a drill, or an active param makes "match the filters" true (card 112).
+  const viewerFiltered = narrowedByParam || savedCondition !== undefined || lockedFields.length > 0 || combineFilters(startView, entity, movedQuick, undefined, zone) !== undefined;
   // RFC 0013 item 9: at the viewer's midnight, or when the page is shown again, the filter is resolved anew. Only a
   // changed value counts, and then the table treats it as a new question, like a changed param.
   const tick = useClock(followsClock(view, entity, baseFilter), zone, now);
