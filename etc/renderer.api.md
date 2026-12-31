@@ -71,6 +71,7 @@ export interface CalendarRendererProps {
     readonly initialMode?: CalendarMode;
     readonly now?: Date;
     readonly onChanged?: () => void;
+    readonly onChosen?: (day: string) => void;
     readonly onOpen?: (target: OpenTarget) => void;
     readonly params?: ParamValues;
     // (undocumented)

@@ -25,6 +25,7 @@ import type { Measure } from '@yadad/core';
 import type { NumberField } from '@yadad/core';
 import type { NumberFieldFormat } from '@yadad/core';
 import type { Page } from '@yadad/core';
+import type { PageNotice } from '@yadad/core';
 import type { ParamDeclaration } from '@yadad/core';
 import type { ParamValue } from '@yadad/core';
 import type { ParamValues } from '@yadad/core';
@@ -255,6 +256,9 @@ export const CALENDAR_PAGE_SIZE = 500;
 export function calendarAnchor(view: Pick<CalendarView, "anchor">, params: ReadyParams): string | undefined;
 
 // @public
+export function calendarChosen(view: Pick<CalendarView, "chosen">, params: ReadyParams): string | undefined;
+
+// @public
 export interface CalendarDay {
     // (undocumented)
     readonly date: string;
@@ -269,6 +273,7 @@ export interface CalendarDay {
 
 // @public (undocumented)
 export interface CalendarLoad {
+    readonly notice?: PageNotice;
     // (undocumented)
     readonly records: readonly DataRecord[];
     readonly total: number;

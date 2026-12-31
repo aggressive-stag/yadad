@@ -629,6 +629,9 @@ export function setBoardTitleField(view: BoardView, entity: EntityDocument, fiel
 export function setCalendarAnchor(view: CalendarView, paramId: string | undefined): Result;
 
 // @public
+export function setCalendarChosen(view: CalendarView, paramId: string | undefined): Result;
+
+// @public
 export function setCalendarColorField(view: CalendarView, fieldId: string | undefined): PatchOperation[];
 
 // @public

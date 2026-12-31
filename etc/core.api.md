@@ -246,6 +246,12 @@ export const CALENDAR_MODES: readonly CalendarMode[];
 // @public
 export const CALENDAR_MODES_DEFAULT: readonly CalendarMode[];
 
+// @public (undocumented)
+export const CALENDAR_PHONE_LAYOUT_DEFAULT: CalendarPhoneLayout;
+
+// @public
+export const CALENDAR_PHONE_LAYOUTS: readonly ["list", "grid"];
+
 // @public
 export const CALENDAR_TITLE_FIELD_TYPES: readonly FieldType[];
 
@@ -259,6 +265,7 @@ export interface CalendarDayProps<N> {
     readonly dayOfMonth: number;
     readonly entries: readonly CalendarEntry<N>[];
     readonly inMonth: boolean;
+    readonly isChosen?: boolean;
     // (undocumented)
     readonly isToday: boolean;
     readonly label: string;
@@ -297,12 +304,16 @@ export type CalendarListStart = (typeof CALENDAR_LIST_STARTS)[number];
 // @public
 export type CalendarMode = "month" | "week" | `${1 | 2 | 3 | 4 | 5 | 6}day`;
 
+// @public (undocumented)
+export type CalendarPhoneLayout = (typeof CALENDAR_PHONE_LAYOUTS)[number];
+
 // @public
 export interface CalendarProps<N> {
     readonly announcement?: {
         readonly seq: number;
         readonly text: string;
     };
+    readonly chosenDay?: string;
     readonly days: readonly CalendarDayProps<N>[];
     readonly label: string;
     readonly legend: readonly {
@@ -319,6 +330,7 @@ export interface CalendarProps<N> {
         readonly label: string;
     }[];
     readonly notice?: N;
+    readonly onDayChosen?: (date: string) => void;
     // (undocumented)
     readonly onModeChange: (mode: CalendarMode) => void;
     readonly onMove?: (recordId: string, date: string) => void;
@@ -329,6 +341,7 @@ export interface CalendarProps<N> {
     readonly onPrevious: () => void;
     // (undocumented)
     readonly onToday: () => void;
+    readonly phoneLayout?: CalendarPhoneLayout;
     readonly title: string;
     readonly weekdays: readonly {
         readonly short: string;
@@ -339,6 +352,7 @@ export interface CalendarProps<N> {
 // @public
 export interface CalendarView {
     readonly anchor?: ParamRef;
+    readonly chosen?: ParamRef;
     readonly colorField?: string;
     readonly dataSource: string;
     readonly dateField: string;
@@ -359,6 +373,7 @@ export interface CalendarView {
     readonly maxEntriesPerDay?: number;
     readonly modes?: readonly CalendarMode[];
     readonly params?: readonly ParamDeclaration[];
+    readonly phoneLayout?: CalendarPhoneLayout;
     // (undocumented)
     readonly recordActions?: readonly string[];
     // (undocumented)
@@ -492,6 +507,10 @@ export interface ContractDescription {
         readonly listStart: {
             readonly default: CalendarListStart;
             readonly values: readonly CalendarListStart[];
+        };
+        readonly phoneLayout: {
+            readonly default: CalendarPhoneLayout;
+            readonly values: readonly CalendarPhoneLayout[];
         };
         readonly detailFieldsMax: number;
         readonly dateFieldTypes: readonly FieldType[];
