@@ -521,7 +521,7 @@ The component draws the headings: `TableProps.groups` is `{ id, heading, firstRo
 
 `rowAction` is `{ "open", "bind", "label"?, "mode"?, "visibleWhen"? }`, on tables, calendars (a press on an entry) and boards (on a card). Its `bind` entries are all of one kind:
 
-- **`{ "field", "to" }`: a table, in place.** `open` is a table view. It takes the view's place, with a Back button, filtered by `eq(to, row[field])`. Chains are at most 3 hops with no revisits. `mode` may only be `"replace"`.
+- **`{ "field", "to" }`: a table, in place.** `open` is a table view. It takes the view's place, with a Back button, filtered by `eq(to, row[field])`. Chains are at most 3 hops with no revisits. `mode` may only be `"replace"`. The heading above the opened table names each binding by the target field's label and the row's value; a binding whose source field is a reference names the referenced record by its label — the same label its cell shows (the target's display field, else its first text field, else the record's id), or "Unknown" when the record is gone — never the raw id.
 - **`{ "field", "param" }`: any view, shown by the host** (RFC 0013 item 2). `open` is any view in the set. The renderer calls `onOpen({ view, params })` and the host shows it. `params` holds the bound values, plus every param the two views share by id (resolved, defaults included), and only params the target declares. A select field fills a `text` param; the reserved field `id` fills a `reference` to the row's own entity. The target must declare each bound param with the field's type, and each other param it requires must be declared here with the same type. `mode` is refused, and these opens count towards no chain.
 
 ```jsonc
