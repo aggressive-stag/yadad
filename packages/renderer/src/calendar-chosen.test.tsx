@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // RFC 0013 item 19 (card 110t): a calendar's chosen day and the phone month grid.
 // The must-fail proof for the card runs these files on the code before the change.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CalendarProps, CalendarView, DataAdapter, EntityDocument, ParamValues, Query, Registry, TableView } from "@yadad/core";
 import { createMemoryAdapter } from "@yadad/runtime";
 import { mockRegistry, waitForRows } from "@yadad/testing";
