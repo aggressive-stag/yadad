@@ -1067,6 +1067,27 @@ describe("samples inside the field limits", () => {
     expect(samples.every((s) => s >= "2031-03-01" && s <= "2031-03-20")).toBe(true);
   });
 
+  it("a date field with no min or no max still samples and is not skipped", () => {
+    const open: EntityDocument = { kind: "entity", specVersion: 4, id: "open", revision: 1, fields: [{ id: "day", label: "Day", type: "date", required: true }] };
+    const openTable: TableView = { ...base, kind: "table", id: "open-table", entity: "open", columns: [{ field: "day" }] };
+    const scoped: TableView = { ...openTable, params: [{ id: "day", type: "date", label: "Day" }], filter: { op: "eq", field: "day", value: { param: "day" } } };
+    const r = viewStates(scoped, [open, openTable], { now: NOW });
+    expect(r.skipped).toEqual([]);
+    const samples = r.states.map((s) => (s.render.kind === "table" ? s.render.params?.["day"] : undefined)).filter((v) => v !== undefined).map(String);
+    expect(samples.length).toBeGreaterThan(0);
+  });
+
+  it("a date field whose whole allowed range is a single day samples that day and is not skipped", () => {
+    const single: EntityDocument = { kind: "entity", specVersion: 4, id: "single", revision: 1, fields: [{ id: "day", label: "Day", type: "date", required: true, min: "2031-03-05", max: "2031-03-05" }] };
+    const singleTable: TableView = { ...base, kind: "table", id: "single-table", entity: "single", columns: [{ field: "day" }] };
+    const scoped: TableView = { ...singleTable, params: [{ id: "day", type: "date", label: "Day" }], filter: { op: "eq", field: "day", value: { param: "day" } } };
+    const r = viewStates(scoped, [single, singleTable], { now: NOW });
+    expect(r.skipped).toEqual([]);
+    const samples = r.states.map((s) => (s.render.kind === "table" ? s.render.params?.["day"] : undefined)).filter((v) => v !== undefined).map(String);
+    expect(samples.length).toBeGreaterThan(0);
+    expect(samples.every((s) => s === "2031-03-05")).toBe(true);
+  });
+
   it("a series groups a limited text field, and a date field bounded away from today", () => {
     const series = (field: string): SeriesStateWidget | undefined => {
       const dashboard: DashboardView = { specVersion: 4, revision: 1, kind: "dashboard", id: "d", tabs: [{ id: "t", title: "T", items: [{ id: "w", widget: "series", view: "list-table", groupBy: { field }, measure: { op: "count" }, at: { column: 1, row: 1, width: 1, height: 1 } } as never] }] };
