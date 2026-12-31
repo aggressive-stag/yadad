@@ -1443,7 +1443,11 @@ function planSeries(widgetId: string, view: TableView, entity: EntityDocument, g
   for (const axis of base.axes) if (axis.kind === "field" || axis.id === "records" || axis.id === PAGING_AXIS) picks[axis.id] = axis.values[0]?.id ?? "";
   const built = base.build({ ...picks, records: "many" });
   if (!built.ok || built.render.kind !== "table") return { reason: `series widget "${widgetId}": ${(built.ok ? "unexpected render" : built.reason)}`, kind: built.ok ? "fault" : built.kind };
-  const baseRecords = built.render.records;
+  // Card 122: a table's reference quick filter seeds the picker's target records into the state's
+  // record set (RFC 0011 item 3). They belong to the target entity, not this one, so count only the
+  // series' own records — otherwise the targets (which fail this entity's validation) make every
+  // group value look unusable and the series is skipped with reason "limit" though it is within it.
+  const baseRecords = built.render.records.filter((r) => r.entityId === entity.id);
   if (baseRecords.length === 0) return { reason: `series widget "${widgetId}": no records could be generated for entity "${entity.id}"`, kind: "fault" };
   // A group value is usable when every seeded record keeps passing the view's filter (the loader re-filters) and stays valid.
   const usable = (value: FieldValue | null): boolean =>

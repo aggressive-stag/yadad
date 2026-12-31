@@ -838,6 +838,33 @@ describe("series widgets (RFC 0001 slice 2, card 43g)", () => {
     const byGroup = new Set(r.states.map((s) => s.values["widget:s1"]));
     expect(byGroup).toEqual(new Set(["none", "one", "many", "partial"]));
   });
+
+  it("a series over a table with a reference quick filter counts only its own records (card 122)", () => {
+    // RFC 0011 item 3: a table's reference quick filter seeds the picker's target records into the
+    // state's record set. They belong to the target entity, not the series' entity, so they must not
+    // be counted with the series' own records — otherwise every group value looks unusable (the
+    // targets fail the series entity's validation) and the series is skipped with reason "limit".
+    const person: EntityDocument = { kind: "entity", specVersion: 4, id: "person", revision: 1, fields: [{ id: "nick", label: "Nick", type: "text" }] };
+    const withOwner: EntityDocument = { ...entity, fields: entity.fields.map((f) => (f.id === "owner" ? { ...f, display: "nick" } : f)) };
+    const filtered: TableView = { ...table(), quickFilters: [{ field: "owner" }] };
+    const d = seriesDash([seriesItem]);
+    const r = viewStates(d, [withOwner, person, filtered, form(), d], { now: NOW, limit: 200 });
+    expect(r.skipped.filter((s) => s.id === "series:s1")).toEqual([]);
+    const values = new Set(r.states.map((s) => s.values["widget:s1"]));
+    expect(values).toEqual(new Set(["none", "one", "many", "partial"]));
+    for (const s of r.states) for (const w of seriesOf(s)) expect((w.records ?? []).every((rec) => rec.entityId === "task")).toBe(true);
+  });
+
+  it("a series whose own records show no group under the view's filter is still skipped (card 122 edge)", () => {
+    // Counting only the series' own records must not make the kit less strict: a series whose own
+    // records genuinely cannot show a group is still skipped, with the reason "limit" named.
+    const excluded: TableView = { ...table(), filter: eq("note", "impossible") };
+    const d = seriesDash([seriesItem]);
+    const r = viewStates(d, [entity, form(), excluded, d], { now: NOW, limit: 200 });
+    const skip = r.skipped.find((s) => s.id === "series:s1");
+    expect(skip?.kind).toBe("limit");
+    expect(skip?.reason).toContain("can show no group");
+  });
 });
 
 describe("saved filter and doneField axes (RFC 0008/0009)", () => {
