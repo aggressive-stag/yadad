@@ -658,6 +658,22 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
   }
   const notice = notices.length > 0 ? <p data-yadad-board-notice="">{notices.join(" ")}</p> : undefined;
 
+  // Card 113: a board with no cards says why, as the table does. The view's own fixed filter is not
+  // the viewer's doing (card 112's rule on tables): a filter that matches nothing on its own gets
+  // `emptyText`, or "No cards yet." without one. A board has no quick filters and no saved filters,
+  // so the one thing that makes "match the filters" true is an optional param with a value the
+  // view's filter reads — a search box outside the view. Loading, a failed load and a missing
+  // param keep their own words.
+  const narrowedByParam = view.params?.some((p) => p.optional === true && ready.values.has(p.id)) === true;
+  const emptyMessage =
+    cards?.status === "loaded" && cards.records.length === 0
+      ? narrowedByParam
+        ? "No cards match the filters."
+        : view.emptyText !== undefined && cards.total === 0
+          ? view.emptyText
+          : "No cards yet."
+      : undefined;
+
   if (cards?.status === "failed") {
     return (
       <div data-yadad-board-view={view.id} tabIndex={-1}>
@@ -697,6 +713,7 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
         </div>
       )}
       {errors.length > 0 && <ErrorSummary errors={[...errors]} />}
+      {emptyMessage !== undefined && <p data-yadad-board-empty="">{emptyMessage}</p>}
       <Board
         label={view.title ?? entity.id}
         groupChoices={view.groupBy.map((g) => {
