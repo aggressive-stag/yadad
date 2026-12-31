@@ -1064,6 +1064,9 @@ export function isRelativeDate(value: unknown): value is RelativeDate;
 export function isRelativeInstant(value: unknown): value is RelativeInstant;
 
 // @public
+export function isReservedIdField(entity: EntityDocument, field: string): boolean;
+
+// @public
 export function isRowParamBinding(binding: RowBinding | RowParamBinding): binding is RowParamBinding;
 
 // @public

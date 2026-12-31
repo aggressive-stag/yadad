@@ -220,6 +220,8 @@ A **condition** is a small JSON tree that decides whether something is shown, re
 
 Date values can be relative: `{ "daysFromToday": -7 }`. The runtime resolves them to a day before any query is sent. A condition that is sent to the server as a filter cannot read the viewer. Conditions that decide what a viewer sees (columns, tabs, widgets, actions) can only read the viewer. Form fields can read both. The examples are in the form, table and dashboard below.
 
+A filter can compare **the record's own id** with the reserved field `"id"`: `{ "op": "eq", "field": "id", "value": "<the record id>" }` selects that one record. It is legal only while the entity declares no field of that name — a declared `"id"` field always wins, the same rule row-action bindings follow. The id is opaque text, so `eq`, `neq` and `in` are the comparisons that mean something; an id that matches no record leaves the view empty, never an error. No other position — a column, a sort key, a quick filter, a visibility condition — may use `"id"`; they still require a declared field.
+
 A value can also be **the start of a calendar period**, on a `date` or a `datetime` field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`:
 
 ```jsonc

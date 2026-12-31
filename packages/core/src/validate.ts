@@ -1997,6 +1997,14 @@ function refError(document: string, path: Path, message: string, hint: string, a
   return { path: jsonPointer(path), code: "unknown-reference", message, hint, document, allowed };
 }
 
+/** True when `field` is the reserved "id" a filter may use to name the record's own id.
+ *  Legal only while the entity declares no field of that name — a declared field wins,
+ *  the same rule row-action bindings follow (RFC 0008 item 1). Exported so the renderer's
+ *  setup check mirrors this rule at the positions a filter may appear. */
+export function isReservedIdField(entity: EntityDocument, field: string): boolean {
+  return field === "id" && !entity.fields.some((f) => f.id === "id");
+}
+
 /** Checks that a form or table view's entity and every field it uses exist. */
 function checkViewFields(errors: DocumentError[], view: FormView | TableView, idx: SetIndex): void {
   const entity = idx.entities.get(view.entity);
@@ -2008,6 +2016,12 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
   const checkField = (fieldId: string, path: Path): void => {
     if (fieldIds.includes(fieldId)) return;
     errors.push(refError(view.id, path, `Field "${fieldId}" is not on entity "${entity.id}".`, `Use a field id on "${entity.id}".`, fieldIds));
+  };
+  // A filter may name the record's own id with the reserved "id"; every other position
+  // (columns, sort, quick filters, visibility) still requires a declared field.
+  const checkFilterField = (fieldId: string, path: Path): void => {
+    if (isReservedIdField(entity, fieldId)) return;
+    checkField(fieldId, path);
   };
   const checkDates = (condition: Condition | undefined, base: Path): void => {
     checkRelativeDateFields(errors, view.id, entity, condition, base);
@@ -2057,11 +2071,11 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
     checkField(filter.field, ["quickFilters", i, "field"]);
     checkQuickFilterExtras(errors, view.id, entity, filter, ["quickFilters", i]);
   });
-  checkConditionFields(view.filter, ["filter"], checkField);
+  checkConditionFields(view.filter, ["filter"], checkFilterField);
   checkDates(view.filter, ["filter"]);
   if (view.kind === "table")
     view.filters?.forEach((entry, i) => {
-      checkConditionFields(entry.condition, ["filters", i, "condition"], checkField);
+      checkConditionFields(entry.condition, ["filters", i, "condition"], checkFilterField);
       checkDates(entry.condition, ["filters", i, "condition"]);
     });
   checkRecordActionRefs(errors, view, entity);
@@ -2610,6 +2624,7 @@ function checkViewFilterSortTail(
   idx: SetIndex,
 ): void {
   checkConditionFields(view.filter, ["filter"], (id, path) => {
+    if (isReservedIdField(entity, id)) return;
     if (!checker.find(id)) checker.unknown(id, path);
   });
   checkRelativeDateFields(errors, view.id, entity, view.filter, ["filter"]);
@@ -3327,6 +3342,7 @@ function checkDashboard(errors: DocumentError[], doc: DashboardView, idx: SetInd
       checkDatetimeConditions(errors, doc.id, entity, item.filter, [...itemPath, "filter"]);
 checkTimeTagsConditions(errors, doc.id, entity, item.filter, [...itemPath, "filter"]);
       checkConditionFields(item.filter, [...itemPath, "filter"], (fieldId, path) => {
+        if (isReservedIdField(entity, fieldId)) return;
         if (!fieldIds.includes(fieldId)) {
           errors.push(refError(doc.id, path, `Field "${fieldId}" is not on entity "${entity.id}".`, `Use a field id on "${entity.id}".`, fieldIds));
         }
