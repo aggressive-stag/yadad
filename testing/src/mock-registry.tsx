@@ -3,6 +3,7 @@ import type {
   BooleanField,
   ButtonProps,
   CalendarProps,
+  CalendarDayProps,
   CountWidgetProps,
   DateField, DatetimeField,
   DialogProps,
@@ -527,6 +528,8 @@ function MockCalendar({
   modes,
   weekdays,
   days,
+  phoneLayout,
+  chosenDay,
   legend,
   loading,
   notice,
@@ -535,6 +538,7 @@ function MockCalendar({
   onPrevious,
   onNext,
   onToday,
+  onDayChosen,
   onOpenEntry,
   onMove,
 }: CalendarProps<ReactNode>): ReactNode {
@@ -546,12 +550,25 @@ function MockCalendar({
   const returnFocus = useRef<HTMLElement | null>(null);
   const noun = mode === "month" ? "month" : "week";
   const rows = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
+  // RFC 0013 item 18: a calendar that chooses a day marks it, makes the days pressable, and
+  // names each day with its state. A calendar without `chosen` draws exactly as before.
+  const pressable = onDayChosen !== undefined;
+  const featureOn = pressable || chosenDay !== undefined;
+  const isChosenDay = (day: CalendarDayProps<ReactNode>): boolean => day.isChosen === true || (chosenDay !== undefined && chosenDay === day.date);
+  const dayName = (day: CalendarDayProps<ReactNode>): string => {
+    if (!featureOn) return day.label;
+    const n = day.entries.length;
+    const parts = [day.label, n === 0 ? "no entries" : n === 1 ? "1 entry" : `${n} entries`];
+    if (day.isToday) parts.push("today");
+    if (isChosenDay(day)) parts.push("chosen");
+    return parts.join(", ");
+  };
   const finish = (): void => {
     setMoving(undefined);
     queueMicrotask(() => returnFocus.current?.focus());
   };
   return (
-    <section aria-label={label} aria-busy={loading} data-testid="calendar" data-mode={mode}>
+    <section aria-label={label} aria-busy={loading} data-testid="calendar" data-mode={mode} {...(phoneLayout !== undefined ? { "data-phone-layout": phoneLayout } : {})}>
       <h3 id={`${base}-title`}>{title}</h3>
       <div role="group" aria-label={`${label} navigation`}>
         <button type="button" aria-label={`Previous ${noun}`} onClick={onPrevious}>
@@ -597,9 +614,33 @@ function MockCalendar({
           {rows.map((row) => (
             <tr key={row[0]?.date}>
               {row.map((day) => (
-                <td key={day.date} role="gridcell" aria-label={day.label} aria-current={day.isToday ? "date" : undefined} data-date={day.date} data-in-month={day.inMonth}>
+                <td
+                  key={day.date}
+                  role="gridcell"
+                  aria-label={dayName(day)}
+                  aria-current={day.isToday ? "date" : undefined}
+                  {...(isChosenDay(day) ? { "data-chosen": "true", "aria-selected": true } : {})}
+                  data-date={day.date}
+                  data-in-month={day.inMonth}
+                  {...(pressable ? { tabIndex: 0 } : {})}
+                  {...(pressable
+                    ? {
+                        onClick: (e) => {
+                          // A press on an entry's control (open, move, "+N more") is not a press on the day.
+                          if (!(e.target as HTMLElement).closest("button")) onDayChosen?.(day.date);
+                        },
+                        onKeyDown: (e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            onDayChosen?.(day.date);
+                          }
+                        },
+                      }
+                    : {})}
+                >
                   <span aria-hidden="true">{day.dayOfMonth}</span>
                   {day.isToday && <small> Today</small>}
+                  {isChosenDay(day) && <small> Chosen</small>}
                   <ul>
                     {(day.overflow === undefined || expanded.has(day.date) ? day.entries : day.entries.slice(0, day.overflow.shown)).map((entry) => (
                       <li key={entry.id} data-testid={`entry-${entry.id}`} data-pending={entry.pending} data-slot={entry.color?.slot} {...(entry.color?.color === undefined ? {} : { "data-color": entry.color.color })}>
