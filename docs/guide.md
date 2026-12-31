@@ -241,6 +241,8 @@ A **board** shows records as cards in columns, one column per value of a field. 
 
 `editForm` gives each card and entry an Edit control that opens the task in the same form the table uses. Neither view needed a new entity or any code. The board groups by status or by assignee; the calendar uses the due date and colours entries by status.
 
+A calendar can also hold a **chosen day**: say `"chosen": { "param": "day" }` and declare a `date` param `day`. The calendar marks the day that param holds, and a press on any day — empty ones too — is reported to the host's `onChosen`, which writes the param. That is how a host shows a month and the chosen day's records without reaching into yadad's elements. On a phone, `"phoneLayout": "grid"` marks the days that have entries (and the chosen day) instead of listing every day, which is a very long list on a phone. The [reference](reference.md#calendar) lists the keys.
+
 ![The board](../examples/starter/docs/screens/board-1280.png)
 
 ## Step 5: a dashboard

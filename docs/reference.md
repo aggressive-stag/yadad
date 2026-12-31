@@ -261,6 +261,7 @@ A **param** is a value chosen while the app runs: a day, a record, a search text
 - The type must fit the field: a `text` param goes with a text or select field (and `contains`), `number`, `boolean`, `date` and `datetime` with a field of the same type, and a `reference` with a reference field that points at the same entity.
 - A quick filter's `default` may be `{ "param": "<id>" }` (select, text, boolean and reference fields), or a number, date or datetime range may read one in `from` or `to`. The param sets where the filter starts; the viewer can still change or clear it.
 - A calendar may say `"anchor": { "param": "<id>" }`, naming a `date` param: it opens on the period holding that day. Previous and Next stay the viewer's.
+- A calendar may say `"chosen": { "param": "<id>" }`, naming a `date` param: the day that param holds is the chosen day, and the calendar marks it. A press on any day reports it to the host's `onChosen`, which writes the param; the mark follows the param. See the [calendar](#calendar).
 - A form item's `increment` may read a `number` param: it sizes that field's stepper buttons ([how far a button moves](#how-far-a-button-moves)).
 
 **An unset optional param drops its comparison**, but only where "dropped" has one meaning: at the top of a filter, or directly inside `and` conditions from the top. Inside `or` or `not` it is an error, because there dropping could mean everything or nothing.
@@ -548,6 +549,8 @@ A **calendar** places records on the days of a month or week by one `date` field
 
 - `modes` lists the periods the viewer can switch between: `month`, `week` and the rolling `1day` to `6day`; the first is the default.
 - `titleField`, `detailFields` (up to 3), `colorField` (a select or reference), `maxEntriesPerDay`, `weekStartsOn` (0 Sunday to 6 Saturday) and `listStart` (`period` or `today`, for the phone list).
+- A calendar may say `"chosen": { "param": "<id>" }`, naming a `date` param it declares: the day that param holds is the **chosen day**. The calendar marks it and, when the host passes `onChosen`, makes every day pressable — a press on any day, empty ones too, reports that day, and the host writes the param; the mark follows the param. The calendar never writes the param and holds no selection of its own. A press on an entry is not a press on the day.
+- `phoneLayout` (`list` or `grid`, `list` by default) says what a phone shows in place of the day list: `grid` marks the days that have entries and the chosen day instead of listing every day, which on a phone is a very long list. The laptop grid ignores it.
 - `doneField` shows a completion checkbox on each entry; `sort`, `filter`, `editable`, `editableWhen`, `rowAction` and `recordActions` work as on a table.
 - `editForm` (and `editVisibleWhen`) work as on a table: each entry gets an Edit control, drawn with its record actions, that opens the record in that form in place of the calendar. A save returns to the calendar with focus on the entry; a stale save shows the conflict message in the form.
 
