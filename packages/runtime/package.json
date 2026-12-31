@@ -1,6 +1,6 @@
 {
   "name": "@yadad/runtime",
-  "version": "0.38.2",
+  "version": "0.39.0",
   "description": "yadad headless runtime: form state, conditions, record validation, JSON Patch and data adapters.",
   "license": "MIT",
   "type": "module",
