@@ -1,5 +1,5 @@
 import { defaultTitleField } from "@yadad/core";
-import type { CalendarMode, CalendarView, Condition, DataAdapter, DataRecord, EntityDocument, FieldValue, Query, SortSpec } from "@yadad/core";
+import type { CalendarMode, CalendarView, Condition, DataAdapter, DataRecord, EntityDocument, FieldValue, PageNotice, Query, SortSpec } from "@yadad/core";
 import { localIsoDate, resolveRelativeDates } from "./condition.js";
 import type { DateContext } from "./condition.js";
 import { walkWithNext } from "./memory-adapter.js";
@@ -240,6 +240,8 @@ export interface CalendarLoad {
   readonly total: number;
   /** True when `total` exceeds the records read (the cap, or data that shifted between pages). */
   readonly truncated: boolean;
+  /** The notice on the first page, when the server sent one (RFC 0013 item 18). Drawn beside the over-cap message. */
+  readonly notice?: PageNotice;
 }
 
 export interface LoadCalendarOptions extends Omit<CalendarQueryOptions, "offset" | "limit"> {
@@ -267,7 +269,7 @@ export async function loadCalendarRange(adapter: DataAdapter, view: CalendarView
     // A server that does not count (RFC 0007): follow `next` up to the cap.
     // `total` is then what was read (a lower bound when truncated).
     const walked = await walkWithNext(adapter, view.entity, base, { first, maxRecords, pageSize });
-    return { records: dedupeById(walked.items, maxRecords), total: walked.items.length, truncated: walked.hasMore };
+    return { records: dedupeById(walked.items, maxRecords), total: walked.items.length, truncated: walked.hasMore, ...(first.notice !== undefined ? { notice: first.notice } : {}) };
   }
   const pages = [first.items];
   const stride = first.items.length; // an adapter may return fewer than asked; step by what it gave
@@ -280,7 +282,7 @@ export async function loadCalendarRange(adapter: DataAdapter, view: CalendarView
     pages.push(...(await Promise.all(requests)));
   }
   const records = dedupeById(pages.flat(), maxRecords);
-  return { records, total: firstTotal, truncated: firstTotal > records.length };
+  return { records, total: firstTotal, truncated: firstTotal > records.length, ...(first.notice !== undefined ? { notice: first.notice } : {}) };
 }
 
 /** De-duplicate by id, keep input order, stop at the cap. Shared by the calendar and board loaders. */

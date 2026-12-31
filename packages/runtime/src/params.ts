@@ -241,3 +241,15 @@ export function calendarAnchor(view: Pick<CalendarView, "anchor">, params: Ready
   const value = params.values.get(view.anchor.param);
   return typeof value === "string" && isIsoDate(value) ? value : undefined;
 }
+
+/**
+ * RFC 0013 item 18: the chosen day, the day the `date` param `chosen` names holds.
+ * Undefined when the view declares no `chosen`, the param is unset, or it holds
+ * something that is not a real "YYYY-MM-DD" day. The renderer marks that day and
+ * passes it to the component; a press reports a day back through `onChosen`.
+ */
+export function calendarChosen(view: Pick<CalendarView, "chosen">, params: ReadyParams): string | undefined {
+  if (view.chosen === undefined) return undefined;
+  const value = params.values.get(view.chosen.param);
+  return typeof value === "string" && isIsoDate(value) ? value : undefined;
+}
