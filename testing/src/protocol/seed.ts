@@ -3,7 +3,7 @@
 // differently as text, dates on both sides of a boundary, and equal sort keys. The expected answer to a
 // filter or a sort is never written here: it comes from the runtime's own evaluateCondition and sortRecords.
 import type { Condition, DataRecord, EntityDocument, Field, FieldValue, SortSpec } from "@yadad/core";
-import { compareFieldValues, evaluateCondition, sortRecords, validateRecord } from "@yadad/runtime";
+import { compareFieldValues, evaluateCondition, sortRecords, validateRecord, type ReferenceSortResolver } from "@yadad/runtime";
 
 export type Role = "text" | "number" | "boolean" | "select" | "date" | "datetime" | "tags";
 export const ROLES: readonly Role[] = ["text", "number", "boolean", "select", "date", "datetime", "tags"];
@@ -209,17 +209,20 @@ const asRecord = (r: Seeded): DataRecord => ({ id: r.id, entityId: "", entityRev
 /**
  * The runtime's order, as groups of records that tie on every sort key. A server may order the members of a
  * group any way it likes (the protocol only asks for a stable order), but it must put the groups in this order.
+ * `resolve` reads a sort key's `via` through the referenced record (card 116); without it a `via` key reads
+ * empty, like a dangling reference.
  */
-export function tieGroups(records: readonly Seeded[], sort: readonly SortSpec[], textOrder: "runtime" | "bytes" = "runtime"): string[][] {
+export function tieGroups(records: readonly Seeded[], sort: readonly SortSpec[], textOrder: "runtime" | "bytes" = "runtime", resolve?: ReferenceSortResolver): string[][] {
   const compare = textOrder === "bytes" ? compareBytes : compareFieldValues;
+  const valueOf = (r: DataRecord, s: SortSpec): FieldValue | undefined => (s.via === undefined ? r.values[s.field] : resolve?.(s, r));
   const sorted =
     textOrder === "bytes"
-      ? records.map(asRecord).sort((a, b) => sort.reduce((r, s) => r || compare(a.values[s.field], b.values[s.field], s.dir), 0))
-      : sortRecords(records.map(asRecord), sort);
+      ? records.map(asRecord).sort((a, b) => sort.reduce((r, s) => r || compare(valueOf(a, s), valueOf(b, s), s.dir), 0))
+      : sortRecords(records.map(asRecord), sort, resolve);
   const groups: string[][] = [];
   let last: DataRecord | undefined;
   for (const r of sorted) {
-    const tie = last !== undefined && sort.every((s) => compare(last!.values[s.field], r.values[s.field], s.dir) === 0);
+    const tie = last !== undefined && sort.every((s) => compare(valueOf(last!, s), valueOf(r, s), s.dir) === 0);
     if (tie) groups[groups.length - 1]!.push(r.id);
     else groups.push([r.id]);
     last = r;

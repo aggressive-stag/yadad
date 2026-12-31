@@ -78,6 +78,15 @@ export interface ConformanceOptions {
   /** A record the entity needs another record for. */
   readonly parent?: ConformanceParent;
   /**
+   * A sort that goes through a reference (card 116): the suite checks the server accepts a sort by a field
+   * of the record the reference points to, and refuses the malformed ones. `via` names the reference field
+   * the suite fills — the one `parent` points at — and `field` a field of the record it points to. Needs
+   * `parent`: the suite seeds one parent record and every row points at it, so every row's sort key reads
+   * the parent's value and the order check is the tie check. The server holds `field` to the target
+   * entity's own document, which the suite does not have.
+   */
+  readonly viaSort?: { readonly via: string; readonly field: string };
+  /**
    * For a backend that accepts only dates near its own today: the zone its today is in (an IANA name, "UTC" for
    * most). The seed then uses the days around that today, and the run waits out a midnight in that zone if one is
    * close (within 90 seconds, either side), so it cannot fail because the day changed halfway. Without it the
@@ -162,6 +171,11 @@ function validateOptions(o: ConformanceOptions): void {
     if (action === undefined) throw new Error(`actions names "${id}", which is not an action of ${o.entity.id}`);
     if (typeof opt.input === "object") knownInputs(id, action.input ?? [], opt.input);
   }
+  if (o.viaSort !== undefined) {
+    if (o.parent === undefined) throw new Error("viaSort needs parent: the suite seeds the record the rows point at, and every row's sort key reads it");
+    if (o.viaSort.via !== o.parent.field) throw new Error(`viaSort.via must be "${o.parent.field}", the reference field the suite fills; it names "${o.viaSort.via}"`);
+    if (fields.get(o.viaSort.via)?.type !== "reference") throw new Error(`viaSort.via names "${o.viaSort.via}", which is not a reference field of ${o.entity.id}`);
+  }
 }
 
 function knownInputs(action: string, declared: readonly { readonly id: string }[], given: Readonly<Record<string, FieldValue>>): void {
@@ -204,6 +218,7 @@ function resolve(o: ConformanceOptions, fresh: boolean, inputs: Readonly<Record<
     hasCredential: o.credential !== undefined,
     refusals: o.refusals as Refusals | undefined,
     parent: o.parent === undefined ? undefined : { entity: o.parent.entity, field: o.parent.field, values: { ...o.parent.values }, ...(o.parent.entityRevision === undefined ? {} : { entityRevision: o.parent.entityRevision }) },
+    viaSort: o.viaSort === undefined ? undefined : { via: o.viaSort.via, field: o.viaSort.field },
   };
 }
 

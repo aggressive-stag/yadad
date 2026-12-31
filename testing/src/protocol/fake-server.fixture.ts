@@ -87,6 +87,21 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
   };
   for (const p of o.preload ?? []) add(p.entity, p.values);
   const fieldType = (e: EntityDocument, id: string | undefined): string => e.fields.find((f) => f.id === id)?.type ?? "text";
+  /** The entity a sort key reads: the row's own, or the one its `via` reference points to (card 116). */
+  const sortEntity = (e: EntityDocument, s: SortSpec): EntityDocument | undefined => {
+    if (s.via === undefined) return e;
+    const viaField = e.fields.find((f) => f.id === s.via);
+    return viaField?.type === "reference" ? entities.get(viaField.entity) : undefined;
+  };
+  /** The value a sort key compares: the row's own field, or `field` on the record its `via` points to (card 116). An empty or missing reference reads empty. */
+  const sortValue = (e: EntityDocument, row: Row, s: SortSpec): FieldValue | undefined => {
+    if (s.via === undefined) return row.values[s.field];
+    const viaField = e.fields.find((f) => f.id === s.via);
+    if (viaField?.type !== "reference") return undefined;
+    const id = row.values[s.via];
+    if (typeof id !== "string" || id === "") return undefined;
+    return list(viaField.entity).find((r) => r.id === id)?.values[s.field];
+  };
   const has = (name: string, arg?: string): boolean => F.has(arg === undefined ? name : `${name}:${arg}`);
 
   let writes = 0;
@@ -217,9 +232,11 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
   // ---- sorting
   const collator = new Intl.Collator(undefined, { numeric: !has("sort-no-numeric"), sensitivity: "base" });
   const cmpKey = (e: EntityDocument, a: Row, b: Row, s: SortSpec): number => {
-    const type = fieldType(e, s.field);
-    const va = a.values[s.field];
-    const vb = b.values[s.field];
+    // A via key (card 116) reads the referenced record, so its type and values come from there.
+    const target = sortEntity(e, s);
+    const type = target === undefined ? "text" : fieldType(target, s.field);
+    const va = sortValue(e, a, s);
+    const vb = sortValue(e, b, s);
     const ea = isEmpty(va);
     const eb = isEmpty(vb);
     if (ea || eb) {
@@ -290,10 +307,20 @@ export async function startFake(o: FakeOptions): Promise<Fake> {
     const sort = (json(q, "sort") ?? []) as SortSpec[];
     if (!Array.isArray(sort)) problem(400, "/sort", "type", "sort must be an array.");
     sort.forEach((s, i) => {
-      if (!e.fields.some((f) => f.id === s.field) && !has("sort-unknown-ignored")) problem(400, `/sort/${i}`, "invalid-value", "No such field.");
+      if (s.via !== undefined) {
+        // A via sort key (card 116): via names a reference field of the listed entity, field a field of the record it points to.
+        const viaField = e.fields.find((f) => f.id === s.via);
+        if (viaField?.type !== "reference") problem(400, `/sort/${i}/via`, "invalid-value", "via must name a reference field.");
+        const target = viaField?.type === "reference" ? entities.get(viaField.entity) : undefined;
+        if (target === undefined) problem(400, `/sort/${i}/via`, "invalid-value", "The reference points at an unknown entity.");
+        if (!target?.fields.some((f) => f.id === s.field)) problem(400, `/sort/${i}/field`, "invalid-value", "No such field on the referenced entity.");
+        if (target?.fields.find((f) => f.id === s.field)?.type === "reference") problem(400, `/sort/${i}/field`, "invalid-value", "A sort goes through one reference only.");
+      } else if (!e.fields.some((f) => f.id === s.field) && !has("sort-unknown-ignored")) {
+        problem(400, `/sort/${i}`, "invalid-value", "No such field.");
+      }
       if (s.dir !== "asc" && s.dir !== "desc" && !has("sort-dir-ignored")) problem(400, `/sort/${i}`, "invalid-value", "dir is asc or desc.");
     });
-    const sorted = order(e, items, sort.filter((s) => e.fields.some((f) => f.id === s.field)).map((s) => ({ field: s.field, dir: s.dir === "desc" ? "desc" : "asc" })), offset);
+    const sorted = order(e, items, sort.filter((s) => s.via !== undefined || e.fields.some((f) => f.id === s.field)).map((s) => ({ field: s.field, ...(s.via === undefined ? {} : { via: s.via }), dir: s.dir === "desc" ? "desc" : "asc" })), offset);
     let start = offset;
     if (has("page-overlap") && offset > 0) start = offset - 1;
     if (has("cursor-skips") && offset > 0) start = offset + 1;

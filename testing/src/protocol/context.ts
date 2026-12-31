@@ -51,6 +51,8 @@ export interface ResolvedConfig {
   /** Per action id: the input given for it (resolved) and how to make a record it applies to. */
   readonly actions: Readonly<Record<string, ResolvedAction>>;
   readonly parent: { readonly entity: string; readonly field: string; readonly values: Values; readonly entityRevision?: number } | undefined;
+  /** A sort that goes through the parent's reference field (card 116); `field` is on the record it points to. */
+  readonly viaSort: { readonly via: string; readonly field: string } | undefined;
 }
 
 export type NoEmptyState = "refused" | { readonly default: FieldValue };

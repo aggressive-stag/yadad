@@ -1,6 +1,7 @@
 // The catalogue of checks. `buildChecks` lists every check by name, with the reason it is skipped when the
 // entity or the options say it cannot run; the run itself only needs the names and the `run` functions.
 import type { Condition, FieldValue, SortSpec } from "@yadad/core";
+import type { ReferenceSortResolver } from "@yadad/runtime";
 import { assert, describe, fail, isEmptyValue, isObject, sameValue, skip, type Rec, type Ctx, type ResolvedConfig } from "./context.js";
 import { PLAIN_TEXT, ROLE_NEEDS, analyze, expectedIds, orderProblem, tieGroups, type Analysis, type Role, type RoleInfo, type Values, type Seeded } from "./seed.js";
 
@@ -209,7 +210,12 @@ export const dirs = ["asc", "desc"] as const;
 export async function ordered(c: Ctx, sort: readonly SortSpec[], filter?: Condition): Promise<void> {
   const got = await c.listAll({ sort, ...(filter === undefined ? {} : { filter }) });
   const records: Seeded[] = filter === undefined ? c.seeded : c.seeded.filter((r) => expectedIds([r], filter).size > 0);
-  const groups = tieGroups(records, sort, c.cfg.textOrder);
+  // A via sort key (card 116) reads the referenced record. The suite seeds one parent and every row points
+  // at it, so the oracle reads the parent's value for every row; a row that points elsewhere reads empty.
+  const resolve: ReferenceSortResolver | undefined = sort.some((s) => s.via !== undefined) && c.cfg.parent !== undefined
+    ? (key, record) => (key.via === undefined ? record.values[key.field] : record.values[key.via] === c.parentId ? c.cfg.parent!.values[key.field] : undefined)
+    : undefined;
+  const groups = tieGroups(records, sort, c.cfg.textOrder, resolve);
   const ids = c.own(got).map((r) => r.id);
   const why = orderProblem(ids, groups);
   assert(why === undefined, `${sort.map((s) => `${s.field} ${s.dir}`).join(", ")}: ${why}`);
@@ -276,6 +282,24 @@ function sortChecks(an: Analysis, cfg: ResolvedConfig): Check[] {
     badSort("sort: an unknown field is a 400", JSON.stringify([{ field: "zz_no", dir: "asc" }])),
     badSort("sort: malformed JSON is a 400", "[bad"),
   );
+  // A sort that goes through a reference (card 116). The suite seeds one parent and every row points at it,
+  // so every row's key reads the parent's value: the order check is the tie check. The 400s pin the wire rules.
+  const via = cfg.viaSort;
+  if (via !== undefined) {
+    out.push({
+      name: `sort: through a reference (${via.via}.${via.field}), both directions`,
+      ...(cfg.readOnly ? { skip: "a read-only run lists records that may point at records the suite does not hold, so the expected order is unknown" } : {}),
+      run: async (c) => {
+        for (const dir of dirs) await ordered(c, [{ field: via.field, via: via.via, dir }]);
+      },
+    });
+    const notAField = cfg.entity.fields.find((f) => f.type !== "reference")?.id ?? "zz_no";
+    out.push(
+      badSort("sort: a via that is not a field is a 400", JSON.stringify([{ field: via.field, via: "zz_no", dir: "asc" }])),
+      badSort(`sort: a via that is not a reference field is a 400`, JSON.stringify([{ field: via.field, via: notAField, dir: "asc" }])),
+      badSort("sort: a field the referenced record does not have is a 400", JSON.stringify([{ field: "zz_no", via: via.via, dir: "asc" }])),
+    );
+  }
   return out;
 }
 

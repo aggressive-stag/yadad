@@ -274,3 +274,71 @@ describe("update in _batch (RFC 0013 item 6)", () => {
     expect(only((await against(["batch-update-after-each"], {}, { listVersion: true })).results)).toMatchObject({ status: "failed" });
   }, 60_000);
 });
+
+describe("a sort through a reference (card 116)", () => {
+  const viaSort = { via: "owner", field: "name" } as const;
+  const viaCheck = `sort: through a reference (owner.name), both directions`;
+
+  it("checks the sort when the options name one, and passes against a correct server", async () => {
+    const { results } = await against([], { viaSort });
+    expect(failedChecks(results)).toEqual([]);
+    expect(by(results, viaCheck)).toMatchObject({ status: "passed" });
+    for (const name of ["sort: a via that is not a field is a 400", "sort: a via that is not a reference field is a 400", "sort: a field the referenced record does not have is a 400"]) {
+      expect(by(results, name), name).toMatchObject({ status: "passed" });
+    }
+  }, 60_000);
+
+  it("lists the check only when the options name one", () => {
+    expect(conformanceChecks({ baseUrl: "http://x", entity: item, parent }).map((c) => c.name)).not.toContain(viaCheck);
+    expect(conformanceChecks({ baseUrl: "http://x", entity: item, parent, viaSort }).map((c) => c.name)).toContain(viaCheck);
+  });
+
+  it("refuses a viaSort without a parent, or one that is not the field the suite fills", () => {
+    expect(() => conformanceChecks({ baseUrl: "http://x", entity: item, viaSort })).toThrow(/viaSort needs parent/);
+    expect(() => conformanceChecks({ baseUrl: "http://x", entity: item, parent, viaSort: { via: "title", field: "name" } })).toThrow(/viaSort.via must be "owner"/);
+    expect(() => conformanceChecks({ baseUrl: "http://x", entity: item, parent, viaSort: { via: "owner", field: "name" } })).not.toThrow();
+  });
+
+  it("orders rows by the referenced record's field, in both directions", async () => {
+    const f = await startFake({ entities: [item, owner], credential });
+    try {
+      const http = new Http(f.baseUrl, credential, 1000);
+      const mk = async (entity: string, values: Record<string, unknown>): Promise<string> => {
+        const r = await http.send("POST", `/${entity}`, { body: { values, entityRevision: 1 } });
+        expect(r.status).toBe(201);
+        return (r.json as { id: string }).id;
+      };
+      const zed = await mk("owner", { name: "Zed" });
+      const alex = await mk("owner", { name: "Alex" });
+      const toZed = await mk("item", { title: "one", kind: "open", owner: zed });
+      const toAlex = await mk("item", { title: "two", kind: "open", owner: alex });
+      const list = async (sort: string): Promise<string[]> => {
+        const r = await http.send("GET", `/item?sort=${encodeURIComponent(sort)}`);
+        expect(r.status).toBe(200);
+        return (r.json as { items: { id: string }[] }).items.map((x) => x.id);
+      };
+      // Alex sorts before Zed, so the item pointing at Alex comes first; desc flips it.
+      expect(await list(JSON.stringify([{ field: "name", via: "owner", dir: "asc" }]))).toEqual([toAlex, toZed]);
+      expect(await list(JSON.stringify([{ field: "name", via: "owner", dir: "desc" }]))).toEqual([toZed, toAlex]);
+      // A plain sort by the row's own field is unaffected by the via key: "one" before "two".
+      expect(await list(JSON.stringify([{ field: "title", dir: "asc" }]))).toEqual([toZed, toAlex]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("refuses a via that is not a reference field, an unknown via, and a field the target does not have", async () => {
+    const f = await startFake({ entities: [item, owner], credential });
+    try {
+      const http = new Http(f.baseUrl, credential, 1000);
+      const status = async (sort: string): Promise<number> => (await http.send("GET", `/item?sort=${encodeURIComponent(sort)}`)).status;
+      expect(await status(JSON.stringify([{ field: "name", via: "title", dir: "asc" }]))).toBe(400);
+      expect(await status(JSON.stringify([{ field: "name", via: "zz_no", dir: "asc" }]))).toBe(400);
+      expect(await status(JSON.stringify([{ field: "zz_no", via: "owner", dir: "asc" }]))).toBe(400);
+      // owner has no "owner" field, so a key naming it on the target is refused too.
+      expect(await status(JSON.stringify([{ field: "owner", via: "owner", dir: "asc" }]))).toBe(400);
+    } finally {
+      await f.close();
+    }
+  });
+});
