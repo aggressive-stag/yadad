@@ -652,6 +652,17 @@ export type CalendarListStart = (typeof CALENDAR_LIST_STARTS)[number];
 export const CALENDAR_LIST_START_DEFAULT: CalendarListStart = "period";
 
 /**
+ * What a phone shows in place of the day list (RFC 0013 item 18, 2026-12-31). A
+ * rendering option, not a period (so not a mode): `"list"` lists every day of the
+ * period, as today; `"grid"` marks the days that have entries (and the chosen day)
+ * with a month grid and shows no day list, so the host shows the chosen day's
+ * records below. The laptop grid ignores it. Defaults to "list".
+ */
+export const CALENDAR_PHONE_LAYOUTS = ["list", "grid"] as const;
+export type CalendarPhoneLayout = (typeof CALENDAR_PHONE_LAYOUTS)[number];
+export const CALENDAR_PHONE_LAYOUT_DEFAULT: CalendarPhoneLayout = "list";
+
+/**
  * Records of one entity placed on the days of a month or week by one `date`
  * field (RFC 0004). With `editable`, moving an entry to another day changes
  * that field. Dates are calendar dates ("YYYY-MM-DD"): no time, no time zone.
@@ -702,6 +713,16 @@ export interface CalendarView {
    * changes. Previous and Next stay the viewer's and do not write the param. Unset, or absent, it opens on today.
    */
   readonly anchor?: ParamRef;
+  /**
+   * RFC 0013 item 18: names a `date` param this calendar declares, the way `anchor` does. The day the param
+   * holds is the chosen day: the calendar marks it and passes it to the component as `chosenDay`. A press on
+   * any day (empty ones too) calls the renderer's `onChosen` with that day; the host writes it into the param
+   * and the mark follows the param. The calendar never writes the param and holds no selection of its own.
+   * Unset, no day is chosen and days are not pressable.
+   */
+  readonly chosen?: ParamRef;
+  /** What a phone shows in place of the day list (RFC 0013 item 18). Defaults to "list"; the laptop grid ignores it. */
+  readonly phoneLayout?: CalendarPhoneLayout;
   /** Moving an entry changes `dateField`. Defaults to false. */
   readonly editable?: boolean;
   /** Moving is offered only while this holds for the viewer. Needs `editable: true`; can only narrow it (RFC 0006). */

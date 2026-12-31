@@ -8,7 +8,7 @@
 import { CONDITION_OPS, MAX_PERIOD_OFFSETS, MAX_RELATIVE_DAYS, MAX_RELATIVE_HOURS, PERIOD_UNITS, RELATIVE_DATE_OPS, isParamRef, isPeriodStart, isRelativeDate, isRelativeInstant } from "./condition.js";
 import type { Condition, ConditionOp, ViewerCondition } from "./condition.js";
 import { BOARD_CARD_FIELDS_MAX, BOARD_GROUP_BY_MAX, BOARD_GROUP_FIELD_TYPES, BOARD_TITLE_FIELD_TYPES, CALENDAR_DETAIL_FIELDS_MAX, CALENDAR_COLOR_FIELD_TYPES, CALENDAR_TITLE_FIELD_TYPES, DOCUMENT_KINDS, GRID_COLUMNS_DEFAULT, GRID_ITEM_KEYS, GRID_ITEM_MAX, ID_HINT, ID_PATTERN, MAX_CONDITION_DEPTH, MAX_GRID_COLUMNS, MAX_ROW_ACTION_DEPTH, MEASURE_FIELD_TYPES, MEASURE_PRODUCT_OPS, PAGE_SIZE_MAX, PROTOCOL_LIMIT_MAX, TABLE_EMPTY_TEXT_MAX, SERIES_GROUP_FIELD_TYPES, TEXT_MAX_LENGTH_CEILING, VIEWER_FACTS_MAX, VIEWER_FACT_VALUES_MAX, VIEWER_FACT_VALUES_MIN } from "./contract.js";
-import { stepIncrement, sectionItems, TABLE_GROUP_FIELD_TYPES, ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
+import { stepIncrement, sectionItems, TABLE_GROUP_FIELD_TYPES, ACTIONS_MAX, ACTION_CONFIRM_TONES, ACTION_INPUT_FIELD_TYPES, ACTION_INPUT_MAX, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, CALENDAR_MAX_ENTRIES_PER_DAY_MAX, CALENDAR_MODES, CALENDAR_LIST_STARTS, CALENDAR_PHONE_LAYOUTS, COMPARE_NEIGHBOURS, FORM_ITEM_LABEL_MAX, PARAMS_MAX, PARAM_LABEL_MAX, PARAM_REFERENCE_MAX, PARAM_TEXT_MAX, PARAM_TYPES, RECORD_ACTIONS_MAX, ROW_ACTION_LABEL_MAX, FIELD_TYPES, MEASURE_OPS, ROW_ACTION_MODES, SERIES_BUCKETS, SERIES_DISPLAYS, SERIES_LIMIT_DEFAULT, SERIES_LIMIT_MAX, SERIES_SORT_BYS, SERIES_SORT_DIRS, SPEC_VERSION, SUPPORTED_SPEC_VERSIONS, VIEWER_FACT_TYPES, WIDGET_TYPES, defaultTitleField, isCalendarMode, optionValue, isRowParamBinding } from "./document.js";
 import type { BoardView, CalendarView, ParamDeclaration, QuickFilter, ViewDocument, Document, DashboardView, EntityDocument, Field, FieldType, FormView, InitialValue, Measure, SeriesWidget, TableView, ViewerDocument, ViewerFact, ParamType, RowAction, NumberField, FormItem } from "./document.js";
 import { COLOR_PALETTE, isPaletteColor } from "./palette.js";
 import { jsonPointer } from "./errors.js";
@@ -698,7 +698,7 @@ function checkSort(errors: Errors, doc: JsonObject, scope: string): void {
 const CALENDAR_ID_KEYS = ["dateField", "titleField", "colorField", "doneField"] as const;
 
 function validateCalendar(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "dateField"], ["title", "titleField", "detailFields", "colorField", "maxEntriesPerDay", "doneField", "filter", "sort", "modes", "weekStartsOn", "listStart", "editable", "editableWhen", "rowAction", "recordActions", "editForm", "editVisibleWhen", "params", "anchor"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "dateField"], ["title", "titleField", "detailFields", "colorField", "maxEntriesPerDay", "doneField", "filter", "sort", "modes", "weekStartsOn", "listStart", "editable", "editableWhen", "rowAction", "recordActions", "editForm", "editVisibleWhen", "params", "anchor", "chosen", "phoneLayout"]);
   checkParams(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
@@ -771,6 +771,13 @@ function validateCalendar(errors: Errors, doc: JsonObject): void {
   const listStart = doc["listStart"];
   if (listStart !== undefined && !CALENDAR_LIST_STARTS.some((s) => s === listStart)) {
     errors.add(["listStart"], "invalid-value", `Unknown listStart ${JSON.stringify(listStart)}.`, `Use one of: ${CALENDAR_LIST_STARTS.join(", ")} — or remove the key to get "period".`, [...CALENDAR_LIST_STARTS]);
+  }
+
+  // RFC 0013 item 18 (2026-12-31): what a phone shows in place of the day list.
+  // Absent means "list", which is byte-identical to the pre-item behaviour.
+  const phoneLayout = doc["phoneLayout"];
+  if (phoneLayout !== undefined && !CALENDAR_PHONE_LAYOUTS.some((s) => s === phoneLayout)) {
+    errors.add(["phoneLayout"], "invalid-value", `Unknown phoneLayout ${JSON.stringify(phoneLayout)}.`, `Use one of: ${CALENDAR_PHONE_LAYOUTS.join(", ")} — or remove the key to get "list".`, [...CALENDAR_PHONE_LAYOUTS]);
   }
 }
 
@@ -1878,6 +1885,19 @@ function checkParams(errors: Errors, doc: JsonObject): void {
       read(doc["anchor"], path, true, "as an anchor");
       const param = typeof doc["anchor"]["param"] === "string" ? declared.get(doc["anchor"]["param"]) : undefined;
       if (param && param.type !== "date") errors.add([...path, "param"], "invalid-value", `A calendar's anchor needs a date param, but "${String(doc["anchor"]["param"])}" is ${typeof param.type === "string" ? `a ${param.type} param` : "not a date param"}.`, 'Declare it with "type": "date".');
+    }
+  }
+
+  // RFC 0013 item 18: the chosen day, checked exactly as the anchor is.
+  if (doc["chosen"] !== undefined) {
+    const path: Path = ["chosen"];
+    if (!isParamRef(doc["chosen"])) {
+      errors.add(path, "type", '"chosen" must be a param reference.', 'Use { "param": "day" }, naming a date param this view declares.');
+    } else {
+      checkParamRef(errors, doc["chosen"], path);
+      read(doc["chosen"], path, true, "as the chosen day");
+      const param = typeof doc["chosen"]["param"] === "string" ? declared.get(doc["chosen"]["param"]) : undefined;
+      if (param && param.type !== "date") errors.add([...path, "param"], "invalid-value", `A calendar's chosen day needs a date param, but "${String(doc["chosen"]["param"])}" is ${typeof param.type === "string" ? `a ${param.type} param` : "not a date param"}.`, 'Declare it with "type": "date".');
     }
   }
 }

@@ -2,7 +2,7 @@
 // (FieldFrame, Section, Button, Table, ErrorSummary, Tabs, Panel) and widgets.
 // CellEditor and optionsSchema come later.
 
-import type { BooleanField, CalendarListStart, CalendarMode, DateField, DatetimeField, Field, FieldType, Measure, NumberField, ReferenceField, SelectField, SeriesDisplay, TagsField, TextField, TimeField } from "./document.js";
+import type { BooleanField, CalendarListStart, CalendarMode, CalendarPhoneLayout, DateField, DatetimeField, Field, FieldType, Measure, NumberField, ReferenceField, SelectField, SeriesDisplay, TagsField, TextField, TimeField } from "./document.js";
 import type { DocumentError } from "./errors.js";
 
 /**
@@ -469,6 +469,8 @@ export interface CalendarDayProps<N> {
   /** Always true in week mode. */
   readonly inMonth: boolean;
   readonly isToday: boolean;
+  /** RFC 0013 item 18: true only for the chosen day — when the view declares `chosen` and its param holds this date. */
+  readonly isChosen?: boolean;
   /** All of the day's entries, in sort order (uncapped — the disclosure below is presentation). */
   readonly entries: readonly CalendarEntry<N>[];
   /**
@@ -502,6 +504,10 @@ export interface CalendarProps<N> {
   readonly days: readonly CalendarDayProps<N>[];
   /** Forwarded from the view (RFC 0004 amendment): where the phone list starts. The laptop grid ignores it; absent means "period". */
   readonly listStart?: CalendarListStart;
+  /** Forwarded from the view (RFC 0013 item 18): what a phone shows in place of the day list. Absent means "list"; the laptop grid ignores it. */
+  readonly phoneLayout?: CalendarPhoneLayout;
+  /** RFC 0013 item 18: the chosen day ("YYYY-MM-DD"), when the view declares `chosen` and its param holds a value. The component marks that day (its `isChosen`). */
+  readonly chosenDay?: string;
   /** Colour slots present in the range, with their texts. */
   readonly legend: readonly { readonly slot: number; readonly label: string; /** The `#RRGGBB` the entries of this slot receive, when they have one. */ readonly color?: string }[];
   /** Entries are being fetched; days are still given. */
@@ -514,6 +520,8 @@ export interface CalendarProps<N> {
   readonly onPrevious: () => void;
   readonly onNext: () => void;
   readonly onToday: () => void;
+  /** RFC 0013 item 18: set when the view declares `chosen` and the host passed `onChosen`. A press on any day (empty ones too) calls it with that day; the component makes the days pressable. A press on an entry is not a press on the day. */
+  readonly onDayChosen?: (date: string) => void;
   /** Set only when the view has a rowAction this viewer may use (for `param` bindings, only when the host passed `onOpen`). */
   readonly onOpenEntry?: (recordId: string) => void;
   /** Set only when the view is editable. Accepts any real "YYYY-MM-DD", not only visible days. */
