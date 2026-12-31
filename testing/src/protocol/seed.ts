@@ -156,7 +156,11 @@ export function analyze(o: SeedOptions): Analysis {
 /** The number of records the suite seeds. */
 export const SEED_COUNT = 12;
 
-/** The values of seed record `i`: role fields cycle through their values, and an optional one is left out now and then. */
+/**
+ * The values of seed record `i`: role fields cycle through their values, and an optional one is left out now and then.
+ * Each role is offset three apart so they do not move in lockstep, but the first role starts at index 0, so the first
+ * value is always seeded even when the entity offers more values than the suite seeds (card 126).
+ */
 export function seedValues(a: Analysis, i: number, parent: { field: string; id: string } | undefined): Values {
   const out: Values = { ...a.base };
   if (parent !== undefined) out[parent.field] = parent.id;
@@ -170,7 +174,7 @@ export function seedValues(a: Analysis, i: number, parent: { field: string; id: 
       delete out[info.field.id];
       continue;
     }
-    if (info.values.length > 0) out[info.field.id] = info.values[(i + k * 3) % info.values.length]!;
+    if (info.values.length > 0) out[info.field.id] = info.values[(i + (k - 1) * 3) % info.values.length]!;
   }
   return out;
 }

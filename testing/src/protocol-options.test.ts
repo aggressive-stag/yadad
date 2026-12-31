@@ -6,7 +6,7 @@ import { conformanceChecks, failedChecks, runConformance, type ConformanceOption
 import { startFake, type Fake, type FakeOptions } from "./protocol/fake-server.fixture.js";
 import { FAULTS } from "./protocol/faults.fixture.js";
 import { chore, folder, item, owner, summary } from "./protocol/fixture-entities.fixture.js";
-import { analyze, seedValues } from "./protocol/seed.js";
+import { analyze, seedValues, SEED_COUNT } from "./protocol/seed.js";
 
 const credential = { header: "x-test-auth", value: "secret-token-8f3a1c" };
 type Options = Omit<ConformanceOptions, "baseUrl" | "credential">;
@@ -354,5 +354,36 @@ describe("an entity without create", () => {
     expect(by(results, NAME).status).toBe("passed");
     expect(methods(fake)).toEqual({ GET: expect.any(Number) as number, POST: 1 });
     await caught(NAME, ["keep-can-true"], run);
+  }, 60_000);
+});
+
+// ---- The seeder must reach the first value even with `unique` and many values (card 126).
+
+const manyNames: EntityDocument = {
+  kind: "entity", specVersion: 10, id: "manyNames", revision: 1,
+  fields: [{ id: "name", type: "text", label: "Name", required: true }],
+};
+const MANY = Array.from({ length: 20 }, (_, i) => `name ${i}`);
+const seededNames = (unique: boolean, values: readonly string[]): Set<string> => {
+  const an = analyze({ entity: manyNames, ...(unique ? { unique: ["name"] } : {}), values: { name: values } });
+  const out = new Set<string>();
+  for (let i = 0; i < SEED_COUNT; i += 1) out.add(String(seedValues(an, i, undefined).name));
+  return out;
+};
+
+describe("the seeder reaches the first value", () => {
+  it("seeds the first value with unique on a text field and more than 14 values", () => {
+    expect(seededNames(true, MANY).has("name 0")).toBe(true);
+  });
+  it("seeds the first value without unique and more than 14 values", () => {
+    expect(seededNames(false, MANY).has("name 0")).toBe(true);
+  });
+  it("still seeds the first value with 14 or fewer values, with and without unique", () => {
+    const few = Array.from({ length: 14 }, (_, i) => `name ${i}`);
+    for (const unique of [true, false]) expect(seededNames(unique, few).has("name 0"), `unique=${unique}`).toBe(true);
+  });
+  it("passes the total counts check on a correct server with unique and more than 14 values", async () => {
+    const { results } = await against([manyNames], { unique: ["name"] }, { entity: manyNames, unique: ["name"], values: { name: MANY } });
+    expect(by(results, "filter: total counts only the matching records").status).toBe("passed");
   }, 60_000);
 });
