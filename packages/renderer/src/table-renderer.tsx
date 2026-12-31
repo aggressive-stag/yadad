@@ -24,6 +24,7 @@ import { useViewerSetup } from "./viewer.js";
 import { heldUnits, relabelledNumbers, stampTyped, useUnits, withTypedUnit, withUnits, withUnitText } from "./units.js";
 import { useContentStable } from "./use-stable.js";
 import { recordActionSetupErrors, useRecordActions } from "./record-actions.js";
+import { rowDeleteSetupErrors, useRowDelete } from "./row-delete.js";
 import { ParamsGate, useParamScope } from "./params.js";
 import { sameContent } from "./use-stable.js";
 import { applyWrite, rebaseHeld, useRecordWrites } from "./record-writes.js";
@@ -704,6 +705,8 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const rows = loaded.status !== "loading" && loaded.for !== at ? LOADING : loaded;
   // Record actions (RFC 0007): buttons the component draws from TableRow.actions.
   const recordActions = useRecordActions({ entity, view, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), now, data: rows.status === "loaded" ? rows.read : undefined, shownFields: shownColumns.map((c) => c.field) });
+  // Card 119: the row delete. The component draws the button and the dialog; the hook runs the DELETE.
+  const rowDelete = useRowDelete({ entity, delete: view.delete, viewer, registry, adapter, reload: () => setReloads((n) => n + 1), ...(entities ? { entities } : {}), ...(formatting ? { formatting } : {}), ...(onChanged ? { onChanged } : {}), nameOf: (r) => recordName(r) });
   // RFC 0013 item 5: on a grouped table the group keys come first in the sort, and the viewer's sort orders
   // the rows inside a group. `sort` stays what the viewer chose.
   const groupBy = view.groupBy;
@@ -877,7 +880,7 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     ...(view.filter ? conditionFields(view.filter).filter((field) => !isReservedIdField(entity, field)).map((field) => ({ field, path: ["filter"] })) : []),
     ...(view.quickFilters ?? []).map((f, i) => ({ field: f.field, path: ["quickFilters", i, "field"] })),
   ];
-  const setupErrors = [...checkViewSetup(entity, view, adapter, refs), ...extraErrors, ...hostRow.errors, ...recordActionSetupErrors(entity, view, adapter, registry)];
+  const setupErrors = [...checkViewSetup(entity, view, adapter, refs), ...extraErrors, ...hostRow.errors, ...recordActionSetupErrors(entity, view, adapter, registry), ...rowDeleteSetupErrors(view, registry)];
   const { Table, Button, ErrorSummary, Section, FieldFrame, Pager } = registry.layout;
   if (setupErrors.length > 0) return <ErrorSummary errors={setupErrors} />;
   // RFC 0008 item 11: the registry's styled pager when it has one, today's nav otherwise.
@@ -909,9 +912,16 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
   const canEditRows = columns.some((c) => c.editable);
   const editsInForm = editForm !== undefined;
   const opensRows = rowAction !== undefined || hostRow.target !== undefined;
-  const hasActions = canEditRows || opensRows || editsInForm;
+  // Card 119: the view's `delete` key offers a Delete button on every row the server has not withheld.
+  const deleteOffered = view.delete !== undefined;
+  const hasActions = canEditRows || opensRows || editsInForm || deleteOffered;
   // Headed after what the column holds, so it never repeats the record-actions column's "Actions".
-  const rowButtonsLabel = (canEditRows || editsInForm) && opensRows ? "Edit and open" : opensRows ? "Open" : "Edit";
+  const rowButtons = [
+    ...((canEditRows || editsInForm) ? ["Edit"] : []),
+    ...(opensRows ? [(canEditRows || editsInForm) ? "open" : "Open"] : []),
+    ...(deleteOffered ? [(canEditRows || editsInForm || opensRows) ? "delete" : "Delete"] : []),
+  ];
+  const rowButtonsLabel = rowButtons.length === 0 ? "Edit" : rowButtons.length === 1 ? rowButtons[0]! : rowButtons.length === 2 ? `${rowButtons[0]} and ${rowButtons[1]}` : `${rowButtons.slice(0, -1).join(", ")} and ${rowButtons[rowButtons.length - 1]}`;
   const headerId = (columnId: string) => `${tableId}-col-${columnId}`;
   const editErrorsId = `${tableId}-edit-errors`;
 
@@ -1207,6 +1217,11 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
             <Button {...openText(record, hostOpenName)} type="button" variant="secondary" disabled={saving} onPress={() => hostRow.open(record, ready)} />
           </span>
         )}
+        {rowDelete.offered(record) && (
+          <span data-yadad-row-delete={record.id}>
+            <Button label={recordName(record) ? `Delete ${recordName(record)}` : `Delete ${entity.id}`} type="button" variant="secondary" tone="danger" disabled={saving || writes.busy(entity.id, record.id)} onPress={() => rowDelete.open(record)} />
+          </span>
+        )}
       </>
     );
 
@@ -1433,6 +1448,9 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
       {recordActions.failures !== undefined && <ErrorSummary errors={recordActions.failures} />}
       {recordActions.announcement !== undefined && <div role="status">{recordActions.announcement.text}</div>}
       {recordActions.dialog}
+      {rowDelete.failures !== undefined && <ErrorSummary errors={rowDelete.failures} />}
+      {rowDelete.announcement !== undefined && <div role="status">{rowDelete.announcement}</div>}
+      {rowDelete.dialog}
       {editErrors.length > 0 && <ErrorSummary id={editErrorsId} errors={editErrors} />}
       {editing !== undefined && relabelledNumbers(entity, units, editing.record, editing.state.values, formatting?.locale).map((r) => <p key={r.id} role="status" data-yadad-table-units="">{r.text}</p>)}
       {editing !== undefined && unseenIn(editing).length > 0 && (

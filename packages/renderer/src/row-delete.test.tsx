@@ -42,9 +42,9 @@ async function seeded(options: Parameters<typeof createMemoryAdapter>[0] = {}): 
 const show = (db: DataAdapter, opts: { readonly view?: TableView; readonly onChanged?: () => void; readonly registry?: Registry<ReactNode> } = {}) =>
   render(<TableRenderer entity={entity} view={opts.view ?? view} registry={opts.registry ?? mockRegistry} dataSources={new Map([["default", db]])} {...(opts.onChanged !== undefined ? { onChanged: opts.onChanged } : {})} />);
 
-const dialog = (): HTMLElement | null => document.querySelector("[data-testid='dialog']") as HTMLElement | null;
-const summary = (): HTMLElement | null => [...document.querySelectorAll("[data-testid='error-summary']")].find((el) => el.closest("[data-testid='dialog']") === null) ?? null;
-const button = (name: string): HTMLButtonElement | undefined => [...document.querySelectorAll("button")].find((b) => b.textContent === name) as HTMLButtonElement | undefined;
+const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-testid='dialog']");
+const summary = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>("[data-testid='error-summary']")].find((el) => el.closest("[data-testid='dialog']") === null) ?? null;
+const button = (name: string): HTMLButtonElement | undefined => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name);
 const press = (name: string): void => {
   const b = button(name);
   if (b === undefined) throw new Error(`no button named ${JSON.stringify(name)}`);
