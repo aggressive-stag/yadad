@@ -555,7 +555,7 @@ function fieldCandidates(field: Field, probes: Probes, ctx: CandidateContext): F
     }
     case "date": {
       const values: string[] = [];
-      for (const v of strings(probes.thresholds).filter(isIsoDate)) values.push(shiftDate(v, -1), v, shiftDate(v, 1));
+      for (const v of strings(probes.thresholds).filter(isIsoDate)) values.push(withinDates(field, shiftDate(v, -1)), v, withinDates(field, shiftDate(v, 1)));
       values.push(...strings(probes.members).filter(isIsoDate));
       if (values.length === 0) {
         const typical = typicalValue(field, ctx.today, ctx.datetime);
@@ -1122,7 +1122,7 @@ function paramSample(param: ParamDeclaration, field: Field | undefined, ctx: Con
   const fixed = typeof param.default === "string" || typeof param.default === "number" || typeof param.default === "boolean" ? param.default : undefined;
   switch (param.type) {
     case "date":
-      return ctx.today;
+      return withinDates(field, ctx.today);
     case "datetime":
       return ctx.datetime;
     case "reference":
