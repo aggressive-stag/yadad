@@ -642,6 +642,18 @@ The suite needs answers the protocol document does not give. These are the propo
 - *Where.* Form items only: not inline cells, checklist rows, quick filters or action inputs.
 - *With no `step`* any number above 0 is taken. The component rules (first press on an empty box, a value off the step, the limits) are in the reference, "How far a button moves".
 
+### 18. What an empty board says
+
+Added on 2026-12-31 for card 113, after this round's verdicts: a to-do app found that a board has no empty text. Item 10 gave the table its words; the board draws empty columns and no sentence.
+
+**Source.** todo-app: a board whose header search matches nothing draws empty columns and no sentence. The table has "No records match the filters." and item 10's `emptyText`; the board has neither.
+
+**Options.** (a) `emptyText` on the board view, with the same two sentences as the table. (b) Nothing: the columns' own "No cards" is enough.
+
+**Recommendation.** (a): `"emptyText": "Nothing to do today."`, fixed text of 1 to 200 characters, replacing "No cards yet." only, as item 10 does for tables. The rule for when the board instead says "No cards match the filters." follows card 112's rule for tables: the view's own fixed `filter` is not the viewer's doing, so a filter that matches nothing on its own gets `emptyText` (or "No cards yet." without one). A board has no quick filters and no saved filters, and a drill opens it with params, so the one thing that makes "match the filters" true is an optional param with a value that the view's `filter` reads — a search box outside the view. Loading, a failed load and a missing param keep their own words.
+
+**State grid.** None new. **Components.** None: the renderer draws the sentence above the columns. **Host code.** None. **Size.** Half a card.
+
 ## Fix without a contract change
 
 Found while checking the claims. Each is a bug or a wrong sentence, and none waits for a decision.
@@ -707,6 +719,7 @@ The owner delegated this round on 2026-12-26. These are the verdicts, reviewed a
 | 15. Protocol wording | Accept as in the table |
 | 16. Layout probe | Accept (a), built in the components repo |
 | 17. Stepper increments | Accept (a): on the form item, for the buttons only |
+| 18. Board empty text | Accept (a), as on tables — added for card 113 on 2026-12-31, after the verdicts above |
 
 ## Build order
 
