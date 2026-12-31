@@ -1,4 +1,4 @@
-import { AdapterError, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, RecordValidationError, conditionFields, optionLabel, optionValue } from "@yadad/core";
+import { AdapterError, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, RecordValidationError, conditionFields, isReservedIdField, optionLabel, optionValue } from "@yadad/core";
 import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
 import { formatNumberValue, numberUnit, applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
 import type { CalendarLoad, DateRange, ReadyParams } from "@yadad/runtime";
@@ -383,7 +383,8 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     ...(view.doneField ? [{ field: view.doneField, path: ["doneField"] }] : []),
     ...(view.detailFields ?? []).map((field, i) => ({ field, path: ["detailFields", i] })),
     ...(view.sort ?? []).map((s, i) => ({ field: s.field, path: ["sort", i, "field"] })),
-    ...(view.filter ? conditionFields(view.filter).map((field) => ({ field, path: ["filter"] })) : []),
+    // the reserved "id" is a legal filter target even when the entity declares no "id" field
+    ...(view.filter ? conditionFields(view.filter).filter((field) => !isReservedIdField(entity, field)).map((field) => ({ field, path: ["filter"] })) : []),
   ];
   const setupErrors: DocumentError[] = [...checkViewSetup(entity, view, adapter, refs), ...extraErrors, ...recordActionSetupErrors(entity, view, adapter, registry)];
   const dateDef = entity.fields.find((f) => f.id === view.dateField);

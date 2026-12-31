@@ -1,4 +1,4 @@
-import { AdapterError, RecordValidationError, conditionFields } from "@yadad/core";
+import { AdapterError, RecordValidationError, conditionFields, isReservedIdField } from "@yadad/core";
 import type { FormView, RecordActionItem, BoardCard, BoardColumn, BoardView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, FieldValue, ReferenceField, ReferenceOption, Registry, ResolvedViewer, TableView } from "@yadad/core";
 import { formatNumberValue, numberUnit, BOARD_OTHER_LABEL, bindFilter, bindingValues, boardColumns, boardGroupField, boardRecordColumns, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, groupByColumn, shownBoardColumns, loadBoardCards, loadBoardTargets, moveCard, editFormOffered, resolveFilter, rowActionVisible, viewEditable } from "@yadad/runtime";
 import type { BoardColumnDef, BoardLoad, ReadyParams } from "@yadad/runtime";
@@ -436,7 +436,8 @@ function BoardBody({ ready, params, entity, view, registry, dataSources, entitie
     ...(view.titleField ? [{ field: view.titleField, path: ["titleField"] as const }] : []),
     ...(view.cardFields ?? []).map((field, i) => ({ field, path: ["cardFields", i] as const })),
     ...(view.sort ?? []).map((s, i) => ({ field: s.field, path: ["sort", i, "field"] as const })),
-    ...(view.filter ? conditionFields(view.filter).map((field) => ({ field, path: ["filter"] as const })) : []),
+    // the reserved "id" is a legal filter target even when the entity declares no "id" field
+    ...(view.filter ? conditionFields(view.filter).filter((field) => !isReservedIdField(entity, field)).map((field) => ({ field, path: ["filter"] as const })) : []),
   ];
   const setupErrors: DocumentError[] = [...checkViewSetup(entity, view, adapter, refs), ...extraErrors, ...recordActionSetupErrors(entity, view, adapter, registry)];
   if (groupField && groupField.type !== "select" && groupField.type !== "boolean" && groupField.type !== "reference") {

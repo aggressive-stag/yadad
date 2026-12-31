@@ -1,4 +1,4 @@
-import { MAX_ROW_ACTION_DEPTH, conditionFields, isParamRef, jsonPointer } from "@yadad/core";
+import { MAX_ROW_ACTION_DEPTH, conditionFields, isParamRef, isReservedIdField, jsonPointer } from "@yadad/core";
 import type { Condition, DataAdapter, DataRecord, DocumentError, EntityDocument, Field, FieldValue, FormView, PageNotice, ParamValues, RecordValues, ReferenceField, Registry, ResolvedViewer, SortSpec, TableColumnHeader, TableRow, TableRowGroup, TableView } from "@yadad/core";
 import { applyParams, applyParamsToQuickFilters, bindFilter, bindingValues, canEditField, canUpdate, columnEditable, draftBasis, draftWas, editFormOffered, compareCells, emptyFormState, formatNumberValue, groupSort, initialQuickFilters, neighbourQuery, quickRangeKey, resolveRelativeDates, restoreDraft, rowActionVisible, rowGroups, sameFieldValue, setTypedValue, submitEdit, unseenChanges, visibleColumns, withoutUnchanged, fieldWithUnit, numberUnit } from "@yadad/runtime";
 import type { CompareCell, CompareEdge, DraftStore, FormState, ReadyParams, RestoredDraft } from "@yadad/runtime";
@@ -869,7 +869,8 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     ...view.columns.map((c, i) => ({ field: c.field, path: ["columns", i, "field"] })),
     ...(view.sort ?? []).map((s, i) => ({ field: s.field, path: ["sort", i, "field"] })),
     ...(groupBy ? [{ field: groupBy.field, path: ["groupBy", "field"] }, { field: groupBy.orderBy ?? groupBy.field, path: ["groupBy", "orderBy"] }] : []),
-    ...(view.filter ? conditionFields(view.filter).map((field) => ({ field, path: ["filter"] })) : []),
+    // the reserved "id" is a legal filter target even when the entity declares no "id" field
+    ...(view.filter ? conditionFields(view.filter).filter((field) => !isReservedIdField(entity, field)).map((field) => ({ field, path: ["filter"] })) : []),
     ...(view.quickFilters ?? []).map((f, i) => ({ field: f.field, path: ["quickFilters", i, "field"] })),
   ];
   const setupErrors = [...checkViewSetup(entity, view, adapter, refs), ...extraErrors, ...hostRow.errors, ...recordActionSetupErrors(entity, view, adapter, registry)];

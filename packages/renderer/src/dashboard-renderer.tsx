@@ -16,7 +16,7 @@ import type {
   StatWidget,
   TableView,
 } from "@yadad/core";
-import { conditionFields, jsonPointer } from "@yadad/core";
+import { conditionFields, isReservedIdField, jsonPointer } from "@yadad/core";
 import { AGGREGATE_MAX_RECORDS, aggregate, aggregateSeries, applyParams, formatMeasureValue, formatNumberValue, resolveRelativeDates, viewerUnitKey, visibleItems, visibleTabs } from "@yadad/runtime";
 import type { AggregateResult, ReadyParams, SeriesResult, SeriesSpec } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -603,6 +603,8 @@ function checkDashboard(dashboard: DashboardView, documents: DocumentSet, dataSo
       if (!dataSources.has(view.dataSource)) add([...path, "view"], `View "${view.id}" uses data source "${view.dataSource}", which was not provided.`, "Add it to the dataSources the host passes in.");
       if ((item.widget === "count" || item.widget === "stat" || item.widget === "series") && item.filter) {
         for (const field of conditionFields(item.filter)) {
+          // the reserved "id" is a legal filter target even when the entity declares no "id" field
+          if (isReservedIdField(entity, field)) continue;
           if (!entity.fields.some((f) => f.id === field)) add([...path, "filter"], `Field "${field}" does not exist on entity "${entity.id}".`, `Use one of: ${entity.fields.map((f) => f.id).join(", ")}.`);
         }
       }
