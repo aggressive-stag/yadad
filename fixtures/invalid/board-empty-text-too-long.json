@@ -1,0 +1,42 @@
+[
+  {
+    "kind": "entity",
+    "specVersion": 10,
+    "id": "thing",
+    "revision": 1,
+    "fields": [
+      {
+        "id": "title",
+        "type": "text",
+        "label": "Title"
+      },
+      {
+        "id": "status",
+        "type": "select",
+        "label": "Status",
+        "options": {
+          "source": "static",
+          "values": [
+            "open",
+            "done"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "kind": "board",
+    "specVersion": 10,
+    "id": "thing_board",
+    "entity": "thing",
+    "revision": 1,
+    "dataSource": "default",
+    "groupBy": [
+      {
+        "field": "status"
+      }
+    ],
+    "titleField": "title",
+    "emptyText": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+]

@@ -9,6 +9,7 @@
   "groupBy": [{ "field": "status" }, { "field": "assignee" }],
   "titleField": "title",
   "cardFields": ["due_date", "priority"],
+  "emptyText": "Nothing to do today.",
   "filter": { "op": "eq", "field": "archived", "value": false },
   "sort": [{ "field": "due_date", "dir": "asc" }],
   "editable": true,

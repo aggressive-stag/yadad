@@ -746,6 +746,8 @@ export interface BoardView {
   readonly titleField?: string;
   /** Up to BOARD_CARD_FIELDS_MAX field ids shown small under the title (not the title field), each once. */
   readonly cardFields?: readonly string[];
+  /** What the board says instead of "No cards yet." when it has no cards for its own filter (RFC 0013 item 18). */
+  readonly emptyText?: string;
   /** Cards must always match this. */
   readonly filter?: Condition;
   /**

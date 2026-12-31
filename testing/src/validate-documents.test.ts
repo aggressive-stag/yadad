@@ -275,6 +275,7 @@ const expected: Record<string, Picked[]> = {
     { path: "/kind", code: "unknown-kind", document: "w", allowed: ["entity", "form", "table", "calendar", "board", "dashboard", "viewer"] },
   ],
   "board-empty-group-by.json": [{ path: "/groupBy", code: "invalid-value", document: "brd" }],
+  "board-empty-text-too-long.json": [{ path: "/emptyText", code: "invalid-value", document: "thing_board" }],
   "board-too-many-group-by.json": [{ path: "/groupBy", code: "invalid-value", document: "brd" }],
   "board-duplicate-group-by.json": [{ path: "/groupBy/1/field", code: "invalid-value", document: "brd" }],
   "board-too-many-card-fields.json": [{ path: "/cardFields", code: "invalid-value", document: "brd" }],

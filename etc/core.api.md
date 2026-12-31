@@ -164,6 +164,7 @@ export interface BoardView {
     readonly editableWhen?: ViewerCondition;
     readonly editForm?: string;
     readonly editVisibleWhen?: Condition;
+    readonly emptyText?: string;
     // (undocumented)
     readonly entity: string;
     readonly filter?: Condition;

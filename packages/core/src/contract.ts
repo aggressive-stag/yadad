@@ -20,7 +20,7 @@ export const PAGE_SIZE_MAX = 1000;
 /** The largest `limit` the records protocol accepts in one read (docs/records-protocol.md). A larger `pageSize` is warned about. */
 export const PROTOCOL_LIMIT_MAX = 500;
 
-/** A table's `emptyText` is at most this many characters. */
+/** A table's or board's `emptyText` is at most this many characters. */
 export const TABLE_EMPTY_TEXT_MAX = 200;
 
 /** A `maxLength` on a text field is a whole number of characters from 1 to this (RFC 0008 item 13c, card 47g). */
@@ -339,6 +339,7 @@ const DOCUMENT_KIND_SPECS: readonly DocumentKindSpec[] = [
       { key: "title", required: false, description: "Accessible name and heading. Defaults to the entity id." },
       { key: "titleField", required: false, description: "The id of a text or select field shown as the card's title. Defaults to the entity's first text field; required when the entity has none." },
       { key: "cardFields", required: false, description: `Up to ${BOARD_CARD_FIELDS_MAX} field ids shown small under the title, each once, not the title field.` },
+      { key: "emptyText", required: false, description: `What the board says when it has no cards for its own filter, in place of "No cards yet.": fixed text of 1 to ${TABLE_EMPTY_TEXT_MAX} characters (RFC 0013 item 18). "No cards match the filters.", loading, a load error and a missing param keep their own words.` },
       { key: "filter", required: false, description: "A condition every card must always match (relative dates allowed)." },
       { key: "sort", required: false, description: "Order of cards within a column: an array of { field, via?, dir }. A key with \"via\" (a reference field on the entity) sorts by \"field\" on the record the reference points to; an empty or missing reference sorts as empty, last. Defaults to the title field, ascending." },
       { key: "editable", required: false, description: "Whether dragging a card to another column changes the field currently grouping the board. Defaults to false." },

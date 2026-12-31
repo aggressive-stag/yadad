@@ -660,11 +660,7 @@ function validateTable(errors: Errors, doc: JsonObject): void {
   checkSortAgainstSortable(errors, doc, columns);
   checkTableGroupBy(errors, doc);
 
-  const emptyText = doc["emptyText"];
-  if (emptyText !== undefined) {
-    if (typeof emptyText !== "string" || emptyText.trim() === "") errors.add(["emptyText"], "type", '"emptyText" must be non-empty text.', 'Say what the empty table means, e.g. "Nothing logged on this day.", or remove it.');
-    else if (emptyText.length > TABLE_EMPTY_TEXT_MAX) errors.add(["emptyText"], "invalid-value", `"emptyText" is limited to ${TABLE_EMPTY_TEXT_MAX} characters.`, "Shorten it.");
-  }
+  checkEmptyText(errors, doc, "table");
   const pageSize = doc["pageSize"];
   if (pageSize !== undefined && (typeof pageSize !== "number" || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > PAGE_SIZE_MAX)) {
     errors.add(["pageSize"], "invalid-value", `"pageSize" must be a whole number from 1 to ${PAGE_SIZE_MAX}.`, "Use e.g. 25.");
@@ -778,8 +774,21 @@ function validateCalendar(errors: Errors, doc: JsonObject): void {
   }
 }
 
+/** RFC 0013 item 10 (tables) and item 18 (boards): the empty-state text, 1 to TABLE_EMPTY_TEXT_MAX characters. */
+function checkEmptyText(errors: Errors, doc: JsonObject, what: "table" | "board"): void {
+  const emptyText = doc["emptyText"];
+  if (emptyText === undefined) return;
+  if (typeof emptyText !== "string" || emptyText.trim() === "") {
+    errors.add(["emptyText"], "type", '"emptyText" must be non-empty text.', what === "table"
+      ? 'Say what the empty table means, e.g. "Nothing logged on this day.", or remove it.'
+      : 'Say what the empty board means, e.g. "Nothing to do today.", or remove it.');
+  } else if (emptyText.length > TABLE_EMPTY_TEXT_MAX) {
+    errors.add(["emptyText"], "invalid-value", `"emptyText" is limited to ${TABLE_EMPTY_TEXT_MAX} characters.`, "Shorten it.");
+  }
+}
+
 function validateBoard(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "groupBy"], ["title", "titleField", "cardFields", "filter", "sort", "editable", "editableWhen", "rowAction", "recordActions", "columnsFrom", "doneField", "editForm", "editVisibleWhen", "params"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "groupBy"], ["title", "titleField", "cardFields", "emptyText", "filter", "sort", "editable", "editableWhen", "rowAction", "recordActions", "columnsFrom", "doneField", "editForm", "editVisibleWhen", "params"]);
   checkParams(errors, doc);
   checkSpecVersion(errors, doc);
   checkId(errors, doc, [], "id");
@@ -794,6 +803,7 @@ function validateBoard(errors: Errors, doc: JsonObject): void {
   checkRecordActions(errors, doc["recordActions"]);
   checkEditFormKeys(errors, doc);
   checkSort(errors, doc, "a board's sort");
+  checkEmptyText(errors, doc, "board");
   checkBoolean(errors, doc, [], "editable");
   checkCondition(errors, doc["editableWhen"], ["editableWhen"], "viewer");
   checkEditableWhen(errors, doc, []);
