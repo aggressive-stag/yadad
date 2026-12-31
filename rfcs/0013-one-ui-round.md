@@ -644,6 +644,8 @@ The suite needs answers the protocol document does not give. These are the propo
 
 ### 18. What an empty board says
 
+**Implemented** (card 113): `@yadad/core` 0.36.0 and `@yadad/renderer` 0.44.0.
+
 Added on 2026-12-31 for card 113, after this round's verdicts: a to-do app found that a board has no empty text. Item 10 gave the table its words; the board draws empty columns and no sentence.
 
 **Source.** todo-app: a board whose header search matches nothing draws empty columns and no sentence. The table has "No records match the filters." and item 10's `emptyText`; the board has neither.
