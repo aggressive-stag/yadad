@@ -1058,6 +1058,15 @@ describe("samples inside the field limits", () => {
     expect(r.states.map((s) => (s.render.kind === "table" ? s.render.params?.["tag"] : undefined)).filter((v) => v !== undefined)).toContain("Sample t");
   });
 
+  it("a date param sample stays inside the field's min and max", () => {
+    const scoped: TableView = { ...listTable, params: [{ id: "day", type: "date", label: "Day" }], filter: { op: "eq", field: "day", value: { param: "day" } } };
+    const r = viewStates(scoped, all, { now: NOW });
+    expect(r.skipped).toEqual([]);
+    const samples = r.states.map((s) => (s.render.kind === "table" ? s.render.params?.["day"] : undefined)).filter((v) => v !== undefined).map(String);
+    expect(samples.length).toBeGreaterThan(0);
+    expect(samples.every((s) => s >= "2031-03-01" && s <= "2031-03-20")).toBe(true);
+  });
+
   it("a series groups a limited text field, and a date field bounded away from today", () => {
     const series = (field: string): SeriesStateWidget | undefined => {
       const dashboard: DashboardView = { specVersion: 4, revision: 1, kind: "dashboard", id: "d", tabs: [{ id: "t", title: "T", items: [{ id: "w", widget: "series", view: "list-table", groupBy: { field }, measure: { op: "count" }, at: { column: 1, row: 1, width: 1, height: 1 } } as never] }] };
