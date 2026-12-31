@@ -1,6 +1,6 @@
 # RFC 0013: The one-UI round
 
-- Status: Accepted (2026-12-27)
+- Status: Implemented (2026-12-31). Accepted 2026-12-27; every item is implemented or declined (G13, declined as an in-calendar control, is written up in item 19); see `## Decisions`.
 - Touches: `core` (view `params`, a `{ "param" }` and a `{ "startOf" }` comparison value, `rowAction` targets and `label`, `FormView.initial`/`startFrom`/`record`, `ActionInputField.default`, `TableView.groupBy`/`emptyText`, `SubRecordSection.movable`, `NumberField.format`/`unitFrom`, `BatchOperations.update`, a `network` adapter error code; the validators, `describeContract`), `runtime` (resolving params, formatting and parsing numbers, batch updates, the state grid), `renderer` (one `params` prop, one `onOpen` callback, dashboard save events, form behaviour), `testing` (state checks, a protocol conformance suite), `editor` (the matching editors), `docs/records-protocol.md`, and the components repo (table headings, a text mode for number inputs, a layout probe).
 - No `specVersion` bump. Every contract key here is optional and additive (D52), so each item ships alone.
 
