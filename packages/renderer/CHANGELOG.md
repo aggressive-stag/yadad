@@ -1,5 +1,11 @@
 # @yadad/renderer
 
+## 0.41.0
+
+### Minor Changes
+
+- A drill heading names a reference binding by the referenced record's label, not its raw id. The heading above an in-place-opened table is now a structured value — the target's title and one chip per binding — and a chip whose source field is a reference is resolved through the same label rule a cell uses: the target's display field, else its first text field, else the record's id, and "Unknown" when the record is gone. Table, board and calendar drill headings all render through the shared DrillHeadingView, so a click and a controlled drill name the record alike. Text, select and number bindings are unchanged.
+
 ## 0.40.0
 
 ### Minor Changes
