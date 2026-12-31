@@ -156,7 +156,13 @@ export function analyze(o: SeedOptions): Analysis {
 /** The number of records the suite seeds. */
 export const SEED_COUNT = 12;
 
-/** The values of seed record `i`: role fields cycle through their values, and an optional one is left out now and then. */
+/**
+ * The values of seed record `i`: role fields cycle through their values, and an optional one is left out now and then.
+ * Each role is offset three apart so they do not move in lockstep. When a role offers more values than the suite
+ * seeds (SEED_COUNT), the window cannot cover them all, so its offset starts it at index 0 and the first value is
+ * always seeded (card 126); at or below SEED_COUNT the historic offset is kept, so the coverage the fault-detection
+ * tests depend on does not change.
+ */
 export function seedValues(a: Analysis, i: number, parent: { field: string; id: string } | undefined): Values {
   const out: Values = { ...a.base };
   if (parent !== undefined) out[parent.field] = parent.id;
@@ -170,7 +176,14 @@ export function seedValues(a: Analysis, i: number, parent: { field: string; id: 
       delete out[info.field.id];
       continue;
     }
-    if (info.values.length > 0) out[info.field.id] = info.values[(i + k * 3) % info.values.length]!;
+    if (info.values.length > 0) {
+      const n = info.values.length;
+      // When a role offers more values than the suite seeds, the window cannot cover them all, so it starts at the
+      // first value to guarantee values[0] is seeded (card 126). At or below SEED_COUNT the historic offset is kept,
+      // so the coverage the fault-detection tests depend on does not change.
+      const offset = n > SEED_COUNT ? (k - 1) * 3 : k * 3;
+      out[info.field.id] = info.values[(i + offset) % n]!;
+    }
   }
   return out;
 }
