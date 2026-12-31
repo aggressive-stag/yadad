@@ -303,6 +303,9 @@ export interface CalendarStateRender extends CollectionRenderBase {
 export function calendarToday(now?: Date): string;
 
 // @public
+export function canDelete(record: DataRecord): boolean;
+
+// @public
 export function canEditField(record: DataRecord, fieldId: string): boolean;
 
 // @public

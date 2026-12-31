@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { BoardView, CalendarView, Condition, DashboardView, DataRecord, Document, FormView, ResolvedViewer, TableView, ViewerCondition, ViewerDocument } from "@yadad/core";
 import {
+  canDelete,
   canEditField,
   canMoveColumn,
   canUpdate,
@@ -162,6 +163,15 @@ describe("view predicates", () => {
     expect(canUpdate({ ...record, can: { update: true } })).toBe(true);
     expect(canUpdate({ ...record, can: { delete: false } })).toBe(true);
     expect(canUpdate({ ...record, can: { update: false } })).toBe(false);
+  });
+
+  test("canDelete is false only for an explicit can.delete: false (card 119)", () => {
+    const record = { id: "1", entityId: "e", entityRevision: 1, version: "1", values: {} };
+    expect(canDelete(record)).toBe(true);
+    expect(canDelete({ ...record, can: {} })).toBe(true);
+    expect(canDelete({ ...record, can: { delete: true } })).toBe(true);
+    expect(canDelete({ ...record, can: { update: false } })).toBe(true);
+    expect(canDelete({ ...record, can: { delete: false } })).toBe(false);
   });
 
   test("canEditField: can.fields narrows update per field, fail-open without it (RFC 0008 item 9)", () => {

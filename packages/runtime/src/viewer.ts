@@ -146,6 +146,11 @@ export function canUpdate(record: DataRecord): boolean {
   return record.can?.update !== false;
 }
 
+/** Whether the server allows deleting this record: only an explicit `can.delete: false` says no (card 119). */
+export function canDelete(record: DataRecord): boolean {
+  return record.can?.delete !== false;
+}
+
 /**
  * Whether a record gets the Edit button of the view's `editForm` (card 106): the server allows the
  * update (`can.update` is not `false`) and the view's `editVisibleWhen`, when it has one, holds for the
