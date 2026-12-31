@@ -34,6 +34,7 @@ import {
   setCalendarListStart,
   setCalendarMaxEntriesPerDay,
   setCalendarAnchor, 
+  setCalendarChosen,
   setCalendarEditableWhen,
   
   setCalendarSort,
@@ -328,6 +329,9 @@ function CalendarViewEditorBody({ view, entity, registry, context, viewer, onSav
         {(current.anchor !== undefined || current.params?.some((p) => p.type === "date")) && (
           <AnchorPicker view={current} registry={registry} base={base} onPick={(param) => run(setCalendarAnchor(current, param), () => announce(param === undefined ? "Opens on today." : "Opens on the chosen day."))} />
         )}
+        {(current.chosen !== undefined || current.params?.some((p) => p.type === "date")) && (
+          <ChosenPicker view={current} registry={registry} base={base} onPick={(param) => run(setCalendarChosen(current, param), () => announce(param === undefined ? "No chosen day." : `The chosen day is held by the ${(current.params ?? []).find((p) => p.id === param)?.label ?? param} param.`))} />
+        )}
         {viewer && current.editable === true && (
           <ViewerRule registry={registry} viewer={viewer} rule="Allow moving" target={current.title ?? current.id} condition={current.editableWhen} otherwise="Moving is offered to everyone" onSet={(c) => run(setCalendarEditableWhen(current, c), () => announce(c === undefined ? "Moving is offered to everyone." : "Moving is limited by a viewer condition."))} />
         )}
@@ -416,6 +420,18 @@ function AnchorPicker({ view, registry, base, onPick }: { readonly view: Calenda
   const anchored = dates.find((p) => p.id === view.anchor?.param);
   const shown = anchored ? words(anchored) : TODAY;
   return propertyInput(registry, `${base}-anchor`, choiceField("anchor", "Opens on", [TODAY, ...dates.map(words)]), shown, (v) => {
+    if (v !== shown) onPick(dates.find((p) => words(p) === v)?.id);
+  });
+}
+
+/** RFC 0013 item 18: the date param the chosen day is held by, or none. */
+function ChosenPicker({ view, registry, base, onPick }: { readonly view: CalendarView; readonly registry: Registry<ReactNode>; readonly base: string; readonly onPick: (param: string | undefined) => void }): ReactNode {
+  const NONE = "No chosen day";
+  const dates = (view.params ?? []).filter((p) => p.type === "date");
+  const words = (p: { readonly id: string; readonly label: string }) => `Held by the ${pickLabel(p, dates)} param`;
+  const chosen = dates.find((p) => p.id === view.chosen?.param);
+  const shown = chosen ? words(chosen) : NONE;
+  return propertyInput(registry, `${base}-chosen`, choiceField("chosen", "Chosen day", [NONE, ...dates.map(words)]), shown, (v) => {
     if (v !== shown) onPick(dates.find((p) => words(p) === v)?.id);
   });
 }

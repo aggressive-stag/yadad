@@ -59,6 +59,8 @@ describe("the chosen day picker", () => {
   test("the picker offers one option per date param, named by its label", () => {
     setup({ ...view, params: [dayParam, { id: "end", label: "End", type: "date", optional: true }] });
     const select = screen.getByLabelText("Chosen day") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["No chosen day", "Held by the Day param", "Held by the End param"]);
+    // The mock select leads with a "Choose…" placeholder; the picker's own options follow.
+    const values = [...select.options].map((o) => o.value).filter((v) => v !== "");
+    expect(values).toEqual(["No chosen day", "Held by the Day param", "Held by the End param"]);
   });
 });
