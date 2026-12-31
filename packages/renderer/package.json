@@ -1,6 +1,6 @@
 {
   "name": "@yadad/renderer",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "description": "yadad React renderer: forms, tables and dashboards from JSON documents.",
   "license": "MIT",
   "type": "module",
