@@ -180,6 +180,17 @@ function checkRecordActions(errors: Errors, value: unknown): void {
   reportDuplicates(errors, ids, "action", "recordActions");
 }
 
+/** Checks a table's `delete` (card 119): an object with an optional `confirm` of the action-confirm shape. That the confirm's `subjectField` is a field of the entity is checked in the set pass. */
+function checkTableDelete(errors: Errors, value: unknown): void {
+  if (value === undefined) return;
+  if (!isObject(value)) {
+    errors.add(["delete"], "type", '"delete" must be an object.', 'Use { "confirm": { "message": "Delete this record?" } }, or remove "delete".');
+    return;
+  }
+  checkKeys(errors, value, [], ["confirm"], []);
+  validateActionConfirm(errors, value["confirm"], ["delete", "confirm"]);
+}
+
 function validateActionConfirm(errors: Errors, confirm: unknown, path: Path): void {
   if (confirm === undefined) return;
   if (!isObject(confirm)) {
@@ -577,13 +588,14 @@ function checkEditFormKeys(errors: Errors, doc: JsonObject): void {
 }
 
 function validateTable(errors: Errors, doc: JsonObject): void {
-  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen", "params", "emptyText", "groupBy"]);
+  checkKeys(errors, doc, [], ["kind", "specVersion", "id", "entity", "revision", "dataSource", "columns"], ["title", "sort", "sortable", "pageSize", "filter", "filters", "quickFilters", "rowAction", "recordActions", "addForm", "editForm", "editVisibleWhen", "params", "emptyText", "groupBy", "delete"]);
   checkParams(errors, doc);
   checkEditFormKeys(errors, doc);
   checkSortableFlag(errors, doc, []);
   checkCondition(errors, doc["filter"], ["filter"], "filter");
   checkRowAction(errors, doc["rowAction"]);
   checkRecordActions(errors, doc["recordActions"]);
+  checkTableDelete(errors, doc["delete"]);
   const saved = checkArray(errors, doc, [], "filters");
   const savedIds: { id: string; path: Path }[] = [];
   saved?.forEach((entry, i) => {
@@ -2103,6 +2115,7 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
       checkDates(entry.condition, ["filters", i, "condition"]);
     });
   checkRecordActionRefs(errors, view, entity);
+  if (view.kind === "table") checkTableDeleteRefs(errors, view, entity);
   checkCompareFields(errors, view, entity);
   if (view.rowAction) checkRowActionTarget(errors, view, entity, idx);
 }
@@ -2800,6 +2813,15 @@ function checkRecordActionRefs(errors: DocumentError[], view: TableView | Calend
       refError(view.id, ["recordActions", i], `"${id}" is not an action of entity "${entity.id}".`, ids.length > 0 ? `Use one of: ${ids.join(", ")}, or add the action to the entity first.` : `Entity "${entity.id}" declares no actions; add the action to the entity first.`, ids),
     );
   });
+}
+
+/** Checks that a table's `delete.confirm.subjectField` is a field of the view's entity (card 119). */
+function checkTableDeleteRefs(errors: DocumentError[], view: TableView, entity: EntityDocument): void {
+  const subject = view.delete?.confirm?.subjectField;
+  if (subject === undefined) return;
+  const fieldIds = entityFieldIds(entity);
+  if (fieldIds.includes(subject)) return;
+  errors.push(refError(view.id, ["delete", "confirm", "subjectField"], `Field "${subject}" is not on entity "${entity.id}".`, `Use a field id on "${entity.id}".`, fieldIds));
 }
 
 /** Checks that the fields an action's `visibleWhen` reads exist on its entity and fit the ops used on them (RFC 0007). */

@@ -1,0 +1,10 @@
+{
+  "kind": "table",
+  "specVersion": 0,
+  "id": "hello_delete",
+  "entity": "hello",
+  "revision": 1,
+  "dataSource": "default",
+  "columns": [{ "field": "name" }],
+  "delete": { "confirm": { "message": "Delete this greeting?", "subjectField": "name", "tone": "danger" } }
+}

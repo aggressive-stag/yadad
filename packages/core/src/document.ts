@@ -501,6 +501,17 @@ export interface TableGroupBy {
   readonly dir?: "asc" | "desc";
 }
 
+/**
+ * What a table's row delete says before it removes a record (card 119). The delete always asks first:
+ * with no `confirm`, the dialog uses built-in words ("Delete this record?") and a danger tone. `confirm`
+ * has the shape an action's confirm has (RFC 0007), over the table's entity; a `subjectField` shows that
+ * field's display value as the subject line, naming the record about to go.
+ */
+export interface TableDelete {
+  /** What the dialog says before the record is removed. Absent: built-in words, tone "danger". */
+  readonly confirm?: ActionConfirm;
+}
+
 /** Records of one entity as rows; columns reference entity fields by id. */
 export interface TableView {
   readonly kind: "table";
@@ -553,6 +564,13 @@ export interface TableView {
   readonly rowAction?: RowAction;
   /** Ids of the entity's actions this view offers on each record, in this order (RFC 0007). 1 to `RECORD_ACTIONS_MAX`, each once. */
   readonly recordActions?: readonly string[];
+  /**
+   * Card 119: the table offers a delete on each row: a Delete button that asks first and then removes the
+   * record through the protocol's DELETE, sending the row's loaded version as `baseVersion`, so a record
+   * changed elsewhere is a conflict the table shows instead of deleting. A row whose `can.delete` is false
+   * gets no button. The server still decides: a refused delete shows the refusal and reads the records again.
+   */
+  readonly delete?: TableDelete;
 }
 
 /** Row action modes. Slice 1 has `replace` only (the target takes the table's place, with Back). */

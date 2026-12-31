@@ -1825,6 +1825,11 @@ export interface TableColumnHeader {
 }
 
 // @public
+export interface TableDelete {
+    readonly confirm?: ActionConfirm;
+}
+
+// @public
 export interface TableGroupBy {
     readonly dir?: "asc" | "desc";
     readonly field: string;
@@ -1866,6 +1871,7 @@ export interface TableView {
     // (undocumented)
     readonly columns: readonly TableColumn[];
     readonly dataSource: string;
+    readonly delete?: TableDelete;
     readonly editForm?: string;
     readonly editVisibleWhen?: Condition;
     readonly emptyText?: string;
