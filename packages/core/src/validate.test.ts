@@ -227,6 +227,30 @@ describe("table views", () => {
     expect(problems({ ...table, sort: [{ field: "day", dir: "up" }] })).toEqual([["/sort/0/dir", "invalid-value"]]);
     expect(problems({ ...table, pageSize: 0 })).toEqual([["/pageSize", "invalid-value"]]);
   });
+
+  test("a sort key may carry a via: the reference field it sorts through (card 116)", () => {
+    expect(problems({ ...table, sort: [{ field: "day", via: "name", dir: "desc" }] })).toEqual([]);
+    expect(problems({ ...table, sort: [{ field: "day", via: 5, dir: "desc" }] })).toEqual([["/sort/0/via", "type"]]);
+    expect(problems({ ...table, sort: [{ field: "day", via: "Nope!", dir: "desc" }] })).toEqual([["/sort/0/via", "invalid-value"]]);
+    expect(problems({ ...table, sort: [{ field: "day", via: "name", dir: "desc", extra: 1 }] })).toEqual([["/sort/0/extra", "unknown-property"]]);
+  });
+
+  test("a via key and a plain key on the same field id are different keys; the same via key twice is a duplicate", () => {
+    expect(problems({ ...table, sort: [{ field: "day", dir: "asc" }, { field: "day", via: "name", dir: "asc" }] })).toEqual([]);
+    expect(problems({ ...table, sort: [{ field: "day", via: "name", dir: "asc" }, { field: "day", via: "name", dir: "desc" }] })).toEqual([["/sort/1/field", "duplicate-id"]]);
+  });
+
+  test("a via sort key is refused on a table with sortable: false, and never names a column", () => {
+    expect(problems({ ...table, sortable: false, sort: [{ field: "day", via: "name", dir: "asc" }] })).toEqual([["/sort/0/field", "invalid-value"]]);
+    // "day" is an unsortable column here, but the via key sorts the referenced record's "day", not the column.
+    const unsortableColumn = { ...table, columns: [{ field: "day", sortable: false }], sort: [{ field: "day", via: "name", dir: "asc" }] };
+    expect(problems(unsortableColumn)).toEqual([]);
+  });
+
+  test("a via sort key does not collide with groupBy, whose field and orderBy are the row's own", () => {
+    expect(problems({ ...table, groupBy: { field: "day" }, sort: [{ field: "day", via: "name", dir: "asc" }] })).toEqual([]);
+    expect(problems({ ...table, groupBy: { field: "day" }, sort: [{ field: "day", dir: "asc" }] })).toEqual([["/sort/0/field", "invalid-value"]]);
+  });
 });
 
 describe("dashboards", () => {

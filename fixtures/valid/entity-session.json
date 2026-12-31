@@ -1,0 +1,10 @@
+{
+  "kind": "entity",
+  "specVersion": 2,
+  "id": "session",
+  "revision": 1,
+  "fields": [
+    { "id": "name", "type": "text", "label": "Name" },
+    { "id": "routine", "type": "reference", "label": "Routine", "entity": "routine" }
+  ]
+}

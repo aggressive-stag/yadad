@@ -1,0 +1,17 @@
+{
+  "kind": "table",
+  "specVersion": 2,
+  "id": "session_sort",
+  "title": "Sessions by routine",
+  "entity": "session",
+  "revision": 1,
+  "dataSource": "default",
+  "columns": [
+    { "field": "name" },
+    { "field": "routine" }
+  ],
+  "sort": [
+    { "field": "name", "via": "routine", "dir": "asc" },
+    { "field": "name", "dir": "desc" }
+  ]
+}

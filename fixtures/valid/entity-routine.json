@@ -1,0 +1,10 @@
+{
+  "kind": "entity",
+  "specVersion": 2,
+  "id": "routine",
+  "revision": 1,
+  "fields": [
+    { "id": "name", "type": "text", "label": "Name" },
+    { "id": "order", "type": "number", "label": "Order" }
+  ]
+}

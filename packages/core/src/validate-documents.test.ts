@@ -684,3 +684,69 @@ test("a wrong datetime value under `not` is reported once", () => {
   const result = validateDocuments([entity, table]);
   expect(result.ok ? [] : result.errors.map((e) => e.path)).toEqual(["/filter/condition/value"]);
 });
+
+describe("a sort key that goes through a reference field (card 116)", () => {
+  const exercise = {
+    kind: "entity",
+    specVersion: 0,
+    id: "exercise",
+    revision: 1,
+    fields: [
+      { id: "name", type: "text", label: "Name" },
+      { id: "order", type: "number", label: "Order" },
+      { id: "labels", type: "tags", label: "Labels" },
+      { id: "parent", type: "reference", label: "Parent", entity: "exercise" },
+    ],
+  };
+  const entry = {
+    kind: "entity",
+    specVersion: 0,
+    id: "entry",
+    revision: 1,
+    fields: [
+      { id: "name", type: "text", label: "Name" },
+      { id: "day", type: "date", label: "Day" },
+      { id: "exercise", type: "reference", label: "Exercise", entity: "exercise" },
+    ],
+  };
+  const t = (sort: readonly unknown[]): unknown => ({ kind: "table", specVersion: 0, id: "entries", entity: "entry", revision: 1, dataSource: "default", columns: [{ field: "name" }], sort });
+
+  test("a sort key names a field of the record the reference points to", () => {
+    expect(validateDocuments([exercise, entry, t([{ field: "name", via: "exercise", dir: "asc" }])]).ok).toBe(true);
+    expect(validateDocuments([exercise, entry, t([{ field: "order", via: "exercise", dir: "desc" }])]).ok).toBe(true);
+    // beside a plain key on the row's own field, and the other way round
+    expect(validateDocuments([exercise, entry, t([{ field: "name", dir: "asc" }, { field: "name", via: "exercise", dir: "asc" }])]).ok).toBe(true);
+  });
+
+  test("via must name a reference field on the row's entity", () => {
+    expect(problems([exercise, entry, t([{ field: "name", via: "ghost", dir: "asc" }])])).toEqual([
+      { path: "/sort/0/via", code: "unknown-reference", document: "entries", allowed: ["name", "day", "exercise"] },
+    ]);
+    expect(problems([exercise, entry, t([{ field: "name", via: "name", dir: "asc" }])])).toEqual([
+      { path: "/sort/0/via", code: "invalid-value", document: "entries", allowed: undefined },
+    ]);
+  });
+
+  test("the sorted field must be a plain field of the referenced record", () => {
+    expect(problems([exercise, entry, t([{ field: "ghost", via: "exercise", dir: "asc" }])])).toEqual([
+      { path: "/sort/0/field", code: "unknown-reference", document: "entries", allowed: ["name", "order", "labels", "parent"] },
+    ]);
+    // no chaining: the target's own reference field is not a sort key
+    expect(problems([exercise, entry, t([{ field: "parent", via: "exercise", dir: "asc" }])])).toEqual([
+      { path: "/sort/0/field", code: "invalid-value", document: "entries", allowed: undefined },
+    ]);
+    expect(problems([exercise, entry, t([{ field: "labels", via: "exercise", dir: "asc" }])])).toEqual([
+      { path: "/sort/0/field", code: "invalid-value", document: "entries", allowed: undefined },
+    ]);
+  });
+
+  test("a calendar and a board sort through a reference the same way", () => {
+    const calendar = { kind: "calendar", specVersion: 0, id: "cal", entity: "entry", revision: 1, dataSource: "default", dateField: "day", sort: [{ field: "name", via: "exercise", dir: "asc" }] };
+    const board = { kind: "board", specVersion: 0, id: "board", entity: "entry", revision: 1, dataSource: "default", groupBy: [{ field: "exercise" }], sort: [{ field: "name", via: "exercise", dir: "asc" }] };
+    expect(validateDocuments([exercise, entry, calendar]).ok).toBe(true);
+    expect(validateDocuments([exercise, entry, board]).ok).toBe(true);
+    expect(problems([exercise, entry, { ...calendar, sort: [{ field: "name", via: "day", dir: "asc" }] }])).toEqual([
+      { path: "/sort/0/via", code: "invalid-value", document: "cal", allowed: undefined },
+    ]);
+  });
+});

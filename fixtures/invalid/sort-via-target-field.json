@@ -1,0 +1,9 @@
+[
+  { "kind": "entity", "specVersion": 2, "id": "exercise", "revision": 1, "fields": [{ "id": "name", "type": "text", "label": "Name" }, { "id": "labels", "type": "tags", "label": "Labels" }, { "id": "parent", "type": "reference", "label": "Parent", "entity": "exercise" }] },
+  { "kind": "entity", "specVersion": 2, "id": "entry", "revision": 1, "fields": [{ "id": "exercise", "type": "reference", "label": "Exercise", "entity": "exercise" }] },
+  {
+    "kind": "table", "specVersion": 2, "id": "entries", "entity": "entry", "revision": 1, "dataSource": "default",
+    "columns": [{ "field": "exercise" }],
+    "sort": [{ "field": "ghost", "via": "exercise", "dir": "asc" }, { "field": "parent", "via": "exercise", "dir": "asc" }, { "field": "labels", "via": "exercise", "dir": "asc" }]
+  }
+]

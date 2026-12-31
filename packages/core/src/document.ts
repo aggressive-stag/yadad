@@ -471,6 +471,14 @@ export interface TableColumn {
 
 export interface SortSpec {
   readonly field: string;
+  /**
+   * Id of a reference field on the row's entity (card 116): the sort reads `field` on the record the
+   * reference points to, so a table orders rows by a field of the record it references. A row whose
+   * reference is empty, or points at a missing record, reads the value as empty and sorts last in
+   * both directions. Without it, `field` is a field of the row's own entity, and a reference or tags
+   * field is refused; through a `via`, the target's field must be a plain one — no chaining.
+   */
+  readonly via?: string;
   readonly dir: "asc" | "desc";
 }
 

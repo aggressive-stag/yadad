@@ -661,22 +661,28 @@ function validateTable(errors: Errors, doc: JsonObject): void {
   }
 }
 
-/** Shape of a `sort` array: { field, dir? } entries, each field once. */
+/** Shape of a `sort` array: { field, via?, dir? } entries, each key once. A `via` names the reference field the key sorts through (card 116). */
 function checkSort(errors: Errors, doc: JsonObject, scope: string): void {
   const sort = checkArray(errors, doc, [], "sort");
   const sorted: { id: string; path: Path }[] = [];
   sort?.forEach((key, i) => {
     const path = ["sort", i];
     if (!isObject(key)) {
-      errors.add(path, "type", "A sort key must be a JSON object.", 'Use { "field": "<field id>", "dir": "asc" }.');
+      errors.add(path, "type", "A sort key must be a JSON object.", 'Use { "field": "<field id>", "dir": "asc" }, plus "via": "<reference field id>" to sort by a field of the record it points to.');
       return;
     }
-    checkKeys(errors, key, path, ["field", "dir"], []);
+    checkKeys(errors, key, path, ["field", "dir"], ["via"]);
     checkId(errors, key, path, "field");
+    checkId(errors, key, path, "via");
     if (key["dir"] !== undefined && key["dir"] !== "asc" && key["dir"] !== "desc") {
       errors.add([...path, "dir"], "invalid-value", `Unknown sort direction ${JSON.stringify(key["dir"])}.`, 'Use "asc" or "desc".');
     }
-    if (typeof key["field"] === "string") sorted.push({ id: key["field"], path: [...path, "field"] });
+    // A via key sorts a field of the referenced record, so it never repeats a plain key on the
+    // same field id, and two via keys repeat only when both the reference and the field match.
+    if (typeof key["field"] === "string") {
+      const via = typeof key["via"] === "string" ? key["via"] : undefined;
+      sorted.push({ id: via === undefined ? key["field"] : `${via}.${key["field"]}`, path: [...path, "field"] });
+    }
   });
   reportDuplicates(errors, sorted, "sort", scope);
 }
@@ -1517,6 +1523,9 @@ function checkTableGroupBy(errors: Errors, doc: JsonObject): void {
   if (!Array.isArray(sort)) return;
   sort.forEach((key, i) => {
     if (!isObject(key) || typeof key["field"] !== "string") return;
+    // A via key sorts a field of the referenced record (card 116); an id that matches the group's
+    // field or orderBy is a coincidence of naming, not the sort naming the group's key.
+    if (key["via"] !== undefined) return;
     if (key["field"] === groupBy["field"] || key["field"] === groupBy["orderBy"]) {
       errors.add(["sort", i, "field"], "invalid-value", `The sort names "${key["field"]}", which "groupBy" already sorts by.`, 'Remove this sort key; "groupBy.dir" sets the direction of the groups. "sort" orders the rows inside a group.');
     }
@@ -1542,9 +1551,19 @@ function checkSortAgainstSortable(errors: Errors, doc: JsonObject, columns: read
   });
   sort.forEach((key, i) => {
     if (!isObject(key) || typeof key["field"] !== "string") return;
+    const via = typeof key["via"] === "string" ? key["via"] : undefined;
     if (viewOff) {
-      errors.add(["sort", i, "field"], "invalid-value", `The sort names "${key["field"]}", but this table has "sortable": false.`, 'Remove "sort", or remove "sortable": false.');
-    } else if (off.has(key["field"])) {
+      // A via key is a declared sort like any other: the server then serves one order and cannot promise it.
+      errors.add(
+        ["sort", i, "field"],
+        "invalid-value",
+        via === undefined
+          ? `The sort names "${key["field"]}", but this table has "sortable": false.`
+          : `The sort goes through "${via}" to "${key["field"]}", but this table has "sortable": false.`,
+        'Remove "sort", or remove "sortable": false.',
+      );
+    } else if (via === undefined && off.has(key["field"])) {
+      // A via key sorts a field of the referenced record (card 116), never this table's column.
       errors.add(["sort", i, "field"], "invalid-value", `The sort names column "${key["field"]}", which has "sortable": false.`, `Sort by another column, or remove "sortable": false from "${key["field"]}".`);
     }
   });
@@ -2056,9 +2075,14 @@ function checkViewFields(errors: DocumentError[], view: FormView | TableView, id
     if (column.editable === true) checkNotReadOnly(errors, view.id, entity, column.field, ["columns", i, "field"], "an editable column (an inline edit)");
   });
   view.sort?.forEach((key, i) => {
-    checkField(key.field, ["sort", i, "field"]);
-    checkNotReference(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key");
-    checkNotTags(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key");
+    if (key.via === undefined) {
+      checkField(key.field, ["sort", i, "field"]);
+      checkNotReference(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key");
+      checkNotTags(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key");
+    } else {
+      // Card 116: the key sorts a field of the record the reference points to.
+      checkSortVia(errors, view.id, entity, idx, key.via, key.field, ["sort", i]);
+    }
   });
   if (view.kind === "table") checkTableGroupFields(errors, view, entity, checkField);
   if (view.kind === "table" && view.addForm !== undefined) checkFormTarget(errors, view, entity, idx, "addForm");
@@ -2632,6 +2656,11 @@ function checkViewFilterSortTail(
   checkDatetimeConditions(errors, view.id, entity, view.filter, ["filter"]);
   checkTimeTagsConditions(errors, view.id, entity, view.filter, ["filter"]);
   view.sort?.forEach((key, i) => {
+    if (key.via !== undefined) {
+      // Card 116: the key sorts a field of the record the reference points to.
+      checkSortVia(errors, view.id, entity, idx, key.via, key.field, ["sort", i]);
+      return;
+    }
     if (!checker.find(key.field)) checker.unknown(key.field, ["sort", i, "field"]);
     else { checkNotReference(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key"); checkNotTags(errors, view.id, entity, key.field, ["sort", i, "field"], "sort key"); }
   });
@@ -2862,6 +2891,53 @@ function checkTableGroupFields(errors: DocumentError[], view: TableView, entity:
     checkNotTags(errors, view.id, entity, orderBy, ["groupBy", "orderBy"], "sort key");
   } else if (field?.type === "reference") {
     errors.push({ path: jsonPointer(["groupBy"]), code: "required", message: `Grouping by the reference field "${field.id}" needs an "orderBy".`, hint: 'A record id says nothing about order: name the field that orders the groups, e.g. "orderBy": "<a number or text field>".', document: view.id });
+  }
+}
+
+/**
+ * A sort key's `via` (card 116): the reference field it names on the row's entity, and the field it
+ * sorts on the record the reference points to. The target's field must be a plain one — a sort goes
+ * through one reference only — and the reserved "id" is not a field, so it is not a sort key either.
+ */
+function checkSortVia(errors: DocumentError[], document: string, entity: EntityDocument, idx: SetIndex, via: string, field: string, base: Path): void {
+  const viaField = entity.fields.find((f) => f.id === via);
+  if (viaField === undefined) {
+    errors.push(refError(document, [...base, "via"], `Field "${via}" is not on entity "${entity.id}".`, `Use a field id on "${entity.id}".`, entityFieldIds(entity)));
+    return;
+  }
+  if (viaField.type !== "reference") {
+    errors.push({
+      path: jsonPointer([...base, "via"]),
+      code: "invalid-value",
+      message: `A sort can go through a reference field only, and "${via}" is a ${viaField.type} field.`,
+      hint: `Sort through a reference field to order rows by a field of the record it points to, or drop "via" to sort by a field of "${entity.id}" itself.`,
+      document,
+    });
+    return;
+  }
+  const target = idx.entities.get(viaField.entity);
+  if (target === undefined) return; // the reference field's own unknown target is reported on the entity
+  const targetField = target.fields.find((f) => f.id === field);
+  if (targetField === undefined) {
+    errors.push(refError(document, [...base, "field"], `Field "${field}" is not on entity "${target.id}", the entity "${via}" points to.`, `Use a field id on "${target.id}".`, entityFieldIds(target)));
+    return;
+  }
+  if (targetField.type === "reference") {
+    errors.push({
+      path: jsonPointer([...base, "field"]),
+      code: "invalid-value",
+      message: `A sort through "${via}" cannot go on to "${field}": it is a reference field, and a sort goes through one reference only.`,
+      hint: `Sort by a plain field of the referenced record instead.`,
+      document,
+    });
+  } else if (targetField.type === "tags") {
+    errors.push({
+      path: jsonPointer([...base, "field"]),
+      code: "invalid-value",
+      message: `A sort through "${via}" cannot use "${field}": a tags field holds a list, so it has no order.`,
+      hint: `Sort by a plain field of the referenced record.`,
+      document,
+    });
   }
 }
 

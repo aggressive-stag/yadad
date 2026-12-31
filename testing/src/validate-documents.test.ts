@@ -190,6 +190,15 @@ const expected: Record<string, Picked[]> = {
     { path: "/sort/0/field", code: "invalid-value", document: "entries" },
     { path: "/filter/op", code: "invalid-value", document: "entries" },
   ],
+  "sort-via-not-a-reference.json": [
+    { path: "/sort/0/via", code: "invalid-value", document: "entries" },
+    { path: "/sort/1/via", code: "unknown-reference", document: "entries", allowed: ["name", "exercise"] },
+  ],
+  "sort-via-target-field.json": [
+    { path: "/sort/0/field", code: "unknown-reference", document: "entries", allowed: ["name", "labels", "parent"] },
+    { path: "/sort/1/field", code: "invalid-value", document: "entries" },
+    { path: "/sort/2/field", code: "invalid-value", document: "entries" },
+  ],
   "row-action-unknown-view.json": [{ path: "/rowAction/open", code: "unknown-reference", document: "a", allowed: ["a"] }],
   "row-action-field-mismatch.json": [
     { path: "/rowAction/bind/0/field", code: "unknown-reference", document: "a", allowed: ["name", "qty"] },
