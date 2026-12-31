@@ -64,3 +64,29 @@ describe("filters that read the viewer", () => {
     await expect(db.find("hello", { filter })).rejects.toThrow("A filter cannot depend on the viewer.");
   });
 });
+
+describe("a filter on the record's own id", () => {
+  test("eq on the reserved id selects that one record, and an id matching none leaves the page empty", async () => {
+    const db = createMemoryAdapter();
+    const ada = await db.create("hello", { name: "Ada" }, { entityRevision: 1 });
+    await db.create("hello", { name: "Grace" }, { entityRevision: 1 });
+    const one = await db.find("hello", { filter: { op: "eq", field: "id", value: ada.id } });
+    expect(one.items.map((r) => r.id)).toEqual([ada.id]);
+    const none = await db.find("hello", { filter: { op: "eq", field: "id", value: "no-such-record" } });
+    expect(none.items).toEqual([]);
+    expect(none.total).toBe(0);
+  });
+
+  test("neq and in read the record's id too, and a real id field wins over the reserved one", async () => {
+    const db = createMemoryAdapter({ fields: { hello: ["id", "name"] } });
+    const a = await db.create("hello", { id: "real-a", name: "Ada" }, { entityRevision: 1 });
+    await db.create("hello", { id: "real-b", name: "Grace" }, { entityRevision: 1 });
+    // The entity declares an "id" field, so the filter compares that field, not the record's own id.
+    const byField = await db.find("hello", { filter: { op: "eq", field: "id", value: "real-a" } });
+    expect(byField.items.map((r) => r.id)).toEqual([a.id]);
+    const notField = await db.find("hello", { filter: { op: "neq", field: "id", value: "real-a" } });
+    expect(notField.items).toHaveLength(1);
+    const inField = await db.find("hello", { filter: { op: "in", field: "id", values: ["real-b", "ghost"] } });
+    expect(inField.items).toHaveLength(1);
+  });
+});

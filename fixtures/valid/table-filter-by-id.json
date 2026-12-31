@@ -1,0 +1,10 @@
+{
+  "kind": "table",
+  "specVersion": 0,
+  "id": "hello_by_id",
+  "entity": "hello",
+  "revision": 1,
+  "dataSource": "default",
+  "columns": [{ "field": "name" }],
+  "filter": { "op": "eq", "field": "id", "value": "42" }
+}
