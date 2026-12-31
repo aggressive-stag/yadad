@@ -12,6 +12,8 @@ import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
 import type { FormRendererProps } from "./form-renderer.js";
 import { plainText, useReferences } from "./references.js";
+import { DrillHeadingView, headingChip } from "./drill-heading.js";
+import type { DrillHeading } from "./drill-heading.js";
 import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js";
 import type { OpenTarget } from "./row-open.js";
 import { checkViewSetup } from "./setup.js";
@@ -102,7 +104,7 @@ type TargetState =
 /** An open card: the target table, with the clicked card's bindings applied, replacing the board. */
 interface Opened {
   readonly view: TableView;
-  readonly heading: string;
+  readonly heading: DrillHeading;
 }
 
 /**
@@ -175,11 +177,11 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
     const quickFilters = target.quickFilters?.filter((q) => !locked.includes(q.field));
     const { quickFilters: _dropped, filter: _filter, ...rest } = target;
     const filter = bindFilter(bindingValues(record, entity), bind, target.filter);
-    const chips = bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${text(b.field) || "(empty)"}`);
+    const chips = bind.map((b) => headingChip(entity.fields.find((f) => f.id === b.field), targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to, bindingValues(record, entity)[b.field] ?? null, text(b.field) || "(empty)"));
     afterRender.current = () => containerRef.current?.querySelector<HTMLElement>("[data-yadad-drill-heading]")?.focus();
     setOpened({
       view: { ...rest, ...(filter ? { filter } : {}), ...(quickFilters && quickFilters.length > 0 ? { quickFilters } : {}) },
-      heading: `${target.title ?? target.id}: ${chips.join(", ")}`,
+      heading: { title: target.title ?? target.id, chips },
     });
   };
 
@@ -230,7 +232,7 @@ function BoardLevels({ ready, params, entity: entityProp, view: viewProp, regist
           <div data-yadad-drill-header="">
             <Button label="Back" type="button" variant="secondary" disabled={false} onPress={back} />
             <h2 tabIndex={-1} data-yadad-drill-heading="">
-              {opened.heading}
+              <DrillHeadingView heading={opened.heading} adapter={dataSources.get(view.dataSource)} entities={refEntities ?? documents.entities} reloadKey={reloadKey} />
             </h2>
           </div>
           <TableRenderer {...(onOpen ? { onOpen } : {})} entity={targetEntity} view={opened.view} {...(params ? { params } : {})} registry={registry} dataSources={dataSources} entities={refEntities ?? documents.entities} documents={documents} reloadKey={reloadKey} viewer={viewer} {...(formatting ? { formatting } : {})} {...(now ? { now } : {})} {...(drafts !== undefined ? { drafts } : {})} {...(onChanged ? { onChanged } : {})} />

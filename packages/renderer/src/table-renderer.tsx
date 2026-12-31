@@ -17,6 +17,8 @@ import type { FieldFormatting } from "./fields.js";
 import { plainText, useReferenceFilterChoices, useReferences } from "./references.js";
 import { fieldBindings, opensThroughHost, useHostRowAction } from "./row-open.js";
 import type { OpenTarget } from "./row-open.js";
+import { DrillHeadingView, headingChip } from "./drill-heading.js";
+import type { DrillHeading } from "./drill-heading.js";
 import type { ReferenceFilterChoicesState } from "./references.js";
 import { useViewerSetup } from "./viewer.js";
 import { heldUnits, relabelledNumbers, stampTyped, useUnits, withTypedUnit, withUnits, withUnitText } from "./units.js";
@@ -186,7 +188,7 @@ interface Level {
   readonly baseFilter?: Condition | undefined;
   readonly lockedFields: readonly string[];
   /** The heading: what this level shows. */
-  readonly heading?: string;
+  readonly heading?: DrillHeading;
   /** The record whose action opened this level, to return focus to on Back. */
   readonly originRow?: string;
   /** The step that leads to this level, as a controlled `drill` holds it. */
@@ -476,7 +478,7 @@ function TableLevels({ ready, params, entity: entityProp, view: viewProp, regist
             <div data-yadad-drill-header="">
               <Button label="Back" type="button" variant="secondary" disabled={false} onPress={back} />
               <h2 tabIndex={-1} data-yadad-drill-heading="">
-                {level.heading}
+                {level.heading === undefined ? null : <DrillHeadingView heading={level.heading} adapter={dataSources.get(level.view.dataSource)} entities={refEntities} reloadKey={reloadKey} />}
               </h2>
             </div>
           )}
@@ -1639,13 +1641,13 @@ function levelFromBindings(parent: Level, parentIndex: number, step: DrillStep, 
     const value = values[b.field];
     return field !== undefined && isFormattedNumber(field) && typeof value === "number" ? formatNumberValue(value, field.format, locale) : step.bindings[b.to] || "(empty)";
   };
-  const chips = bind.map((b) => `${targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to} = ${shownBinding(b)}`);
+  const chips = bind.map((b) => headingChip(parent.entity.fields.find((f) => f.id === b.field), targetEntity.fields.find((f) => f.id === b.to)?.label ?? b.to, values[b.field] ?? null, shownBinding(b)));
   return {
     view: target,
     entity: targetEntity,
     baseFilter: bindFilter(values, bind, target.filter),
     lockedFields: bind.map((b) => b.to),
-    heading: `${target.title ?? target.id}: ${chips.join(", ")}`,
+    heading: { title: target.title ?? target.id, chips },
     step: { viewId: step.viewId, bindings: step.bindings },
   };
 }
