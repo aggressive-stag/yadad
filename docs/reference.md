@@ -466,8 +466,8 @@ Table keys:
 - `rowAction` says what a press on a row opens: see [Row actions](#row-actions).
 - `recordActions` lists the entity's actions this view offers on each row. A press runs, or asks first. An action the record or viewer withholds is not rendered.
 - A column's `compare` shows what changed in a text cell, against the previous or next row, or against another text field of the same record.
-- A table has no delete of its own. Removing a record is a record action the server performs.
-- **Conflicts.** A write is sent with the version it was made from. When the record has changed since, nothing is written and the view says so where the write was made: an inline edit and a checklist row keep their input and offer "Load the latest version", as the edit form does; an action dialog stays open with the same offer; a pressed action or a moved entry or card shows the server's message and reads the records again.
+- `delete` (optional) gives every row a Delete button: a press always asks first — a destructive write with no undo — and confirming removes the record through the protocol's DELETE. The row's loaded version goes as `baseVersion`, so a record changed elsewhere is a conflict the table shows instead of deleting over it. A row the server withholds (`can.delete: false`) has no button; a delete the server refuses shows the refusal and reads the records again, never a silent success. `delete` may carry `confirm` — the shape an action's `confirm` has (see [Entity and field types](#entity-and-field-types)): `{ "message", "title"?, "confirmLabel"?, "tone"?, "subjectField"? }` over the table's entity, and `subjectField` shows that field's display value as the subject line. Without `confirm` the dialog uses built-in words ("Delete this record?") and a danger tone. The actions column is headed after what it holds ("Edit and delete", "Delete").
+- **Conflicts.** A write is sent with the version it was made from. When the record has changed since, nothing is written and the view says so where the write was made: an inline edit and a checklist row keep their input and offer "Load the latest version", as the edit form does; an action dialog stays open with the same offer; a pressed action, a refused delete or a moved entry or card shows the server's message and reads the records again.
 - **Refetching.** A table reads on mount and when its query, the host's `reloadKey` or a write changes. A host can also ask it to re-read on a timer (`refetchInterval`, in milliseconds) and/or when the window gains focus (`refetchOnFocus`), so the table notices a record another session removed or a value edited in another tab without the host polling and bumping `reloadKey` by hand. A refetch keeps the rows on screen until the new ones land, and never discards an open inline edit's or edit form's draft.
 
 ```json
@@ -483,7 +483,8 @@ Table keys:
   "filters": [{ "id": "open", "name": "Open", "condition": { "op": "neq", "field": "status", "value": "closed" } }],
   "quickFilters": [{ "field": "status", "default": "open" }, { "field": "title", "placeholder": "Search" }],
   "addForm": "new_task", "editForm": "new_task", "rowAction": { "open": "task_steps", "bind": [{ "field": "id", "to": "task" }] },
-  "recordActions": ["archive"]
+  "recordActions": ["archive"],
+  "delete": { "confirm": { "message": "Delete this task?", "subjectField": "title", "tone": "danger" } }
 }
 ```
 
