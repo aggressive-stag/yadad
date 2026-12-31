@@ -1,5 +1,12 @@
 # @yadad/renderer
 
+## 0.43.1
+
+### Patch Changes
+
+- Updated dependencies [9c427de]
+  - @yadad/runtime@0.38.1
+
 ## 0.43.0
 
 ### Minor Changes
