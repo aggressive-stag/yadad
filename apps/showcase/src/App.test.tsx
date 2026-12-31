@@ -33,6 +33,15 @@ test("the bookings calendar page renders its demo", () => {
   expect(section).toContain("Previous month"); // navigation is available while the range loads
 });
 
+test("the chosen page renders a calendar that chooses a day, with the host's press channel", () => {
+  // RFC 0013 item 18 (card 110t): the host passes `onChosen` and the `day` param; the calendar
+  // marks the chosen day itself. No handler sits on yadad's own elements (see chosen.tsx).
+  const html = renderToStaticMarkup(<App registry={mockRegistry} initialPage="chosen" />);
+  expect(html).toContain('aria-label="Chosen day"');
+  expect(html).toContain('role="grid"');
+  expect(html).toContain("Previous month"); // navigation is available while the range loads
+});
+
 test("saved edits are restored, and edits that no longer validate are reported", () => {
   const saved = [
     { kind: "entity", specVersion: 0, id: "hello", revision: 3, fields: [{ id: "name", type: "text", label: "Restored name" }] },

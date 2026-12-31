@@ -24,6 +24,7 @@ import tableSets from "../../../fixtures/valid/table-sets.json?raw";
 import { loadDocumentSet } from "./documents";
 import { stressAdapter, stressDocuments } from "./stress";
 import { DayPage } from "./day";
+import { ChosenPage } from "./chosen";
 import { OpenPage } from "./open";
 import { WithStatesPreview } from "./editor-preview";
 import { StatesPage } from "./states";
@@ -318,7 +319,7 @@ export interface AppProps {
   readonly empty?: boolean;
 }
 
-export type Page = "views" | "states" | "review" | "day" | "open";
+export type Page = "views" | "states" | "review" | "day" | "chosen" | "open";
 
 const PREFIX = "yadad-showcase";
 const DOCUMENTS_KEY = `${PREFIX}:documents`;
@@ -423,9 +424,9 @@ export function App({ registry, sources = defaultSources, roots = defaultRoots, 
     <main>
       <h1>yadad showcase</h1>
       <nav aria-label="Pages" data-showcase-toolbar="">
-        {(["views", "states", "review", "day", "open"] as const).map((p) => (
+        {(["views", "states", "review", "day", "chosen", "open"] as const).map((p) => (
           <button key={p} type="button" aria-current={page === p ? "page" : undefined} onClick={() => { setPage(p); try { window.history.replaceState(null, "", p === "views" ? "#" : `#${p}`); } catch { /* no history in this environment */ } }}>
-            {p === "views" ? "Views" : p === "states" ? "States" : p === "review" ? "Review" : p === "day" ? "Day" : "Open"}
+            {p === "views" ? "Views" : p === "states" ? "States" : p === "review" ? "Review" : p === "day" ? "Day" : p === "chosen" ? "Chosen" : "Open"}
           </button>
         ))}
       </nav>
@@ -455,6 +456,7 @@ export function App({ registry, sources = defaultSources, roots = defaultRoots, 
       )}
       {page === "views" && documents.viewer && <ViewAs document={documents.viewer} viewer={viewer} onChange={(fact, value) => setViewerInput([...viewer.facts.filter((f) => f.fact !== fact), { fact, value }])} />}
       {page === "day" && <DayPage registry={registry} />}
+      {page === "chosen" && <ChosenPage registry={registry} />}
       {page === "open" && <OpenPage registry={registry} />}
       {page === "states" && <StatesPage documents={documents} registry={registry} {...(initialStatesView ? { initialView: initialStatesView } : {})} />}
       {page === "review" && (
