@@ -355,3 +355,65 @@ describe("button column headers", () => {
     expect(headerNames()).not.toContain("Actions");
   });
 });
+
+describe("drill heading through a reference field", () => {
+  const exercise: EntityDocument = {
+    kind: "entity",
+    specVersion: 2,
+    id: "exercise",
+    revision: 1,
+    fields: [{ id: "name", type: "text", label: "Name" }],
+  };
+  const setEntry: EntityDocument = {
+    kind: "entity",
+    specVersion: 2,
+    id: "set_entry",
+    revision: 1,
+    fields: [
+      { id: "exercise", type: "reference", label: "Exercise", entity: "exercise" },
+      { id: "reps", type: "number", label: "Reps" },
+    ],
+  };
+  const refBase = { kind: "table", specVersion: 2, entity: "set_entry", revision: 1, dataSource: "default" } as const;
+  const entries: TableView = {
+    ...refBase,
+    id: "entries",
+    title: "Entries",
+    columns: [{ field: "exercise" }, { field: "reps" }],
+    rowAction: { open: "history", bind: [{ field: "exercise", to: "exercise" }] },
+  };
+  const history: TableView = {
+    ...refBase,
+    id: "history",
+    title: "Exercise history",
+    columns: [{ field: "reps" }],
+  };
+  const refDocs: DocumentSet = {
+    entities: new Map([["exercise", exercise], ["set_entry", setEntry]]),
+    views: new Map<string, TableView>([["entries", entries], ["history", history]]),
+  };
+
+  test("names the referenced record by its label, not its raw id", async () => {
+    const db = createMemoryAdapter();
+    const squat = await db.create("exercise", { name: "Squat" }, { entityRevision: 1 });
+    const bench = await db.create("exercise", { name: "Bench" }, { entityRevision: 1 });
+    await db.create("set_entry", { exercise: squat.id, reps: 5 }, { entityRevision: 1 });
+    await db.create("set_entry", { exercise: bench.id, reps: 8 }, { entityRevision: 1 });
+    render(<TableRenderer entity={setEntry} view={entries} registry={mockRegistry} dataSources={new Map([["default", db]])} documents={refDocs} />);
+    await waitForRows(document.body);
+    const benchRow = (await screen.findByText("Bench")).closest("tr") as HTMLElement;
+    fireEvent.click(within(benchRow).getByRole("button", { name: /^Open/ }));
+    await screen.findByRole("heading", { name: "Exercise history: Exercise = Bench" });
+  });
+
+  test("says Unknown when the referenced record is gone", async () => {
+    const db = createMemoryAdapter();
+    const bench = await db.create("exercise", { name: "Bench" }, { entityRevision: 1 });
+    await db.create("set_entry", { exercise: bench.id, reps: 8 }, { entityRevision: 1 });
+    await db.delete("exercise", bench.id);
+    render(<TableRenderer entity={setEntry} view={entries} registry={mockRegistry} dataSources={new Map([["default", db]])} documents={refDocs} />);
+    await waitForRows(document.body);
+    fireEvent.click(screen.getByRole("button", { name: /^Open/ }));
+    await screen.findByRole("heading", { name: "Exercise history: Exercise = Unknown" });
+  });
+});
