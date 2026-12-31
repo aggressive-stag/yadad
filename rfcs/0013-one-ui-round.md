@@ -656,6 +656,44 @@ Added on 2026-12-31 for card 113, after this round's verdicts: a to-do app found
 
 **State grid.** None new. **Components.** None: the renderer draws the sentence above the columns. **Host code.** None. **Size.** Half a card.
 
+### 19. A chosen day, and a month grid on phones
+
+**Source.** The first app to build a calendar page with the chosen day's records below it had to catch presses on `data-part` names — which are not a contract — and paint the chosen day itself. On a phone the month became a list of every day of the period, about 1,900 px high, so the chosen day's records were far down the page. Added 2026-12-31, from that app's feedback.
+
+**Problem.** A calendar page that shows the chosen day's records is a common need, and yadad cannot do it: a press on a day — an empty one too — has no way to reach the host, and there is no mark for the day a value holds. On a phone the month is a list of every day, so the records are far below the fold.
+
+**Options.** For the chosen day: (a) a `date` param the host holds, `chosen` naming it, and a press channel on the renderer; (b) the host holds the value and catches presses on `data-part` names itself — what the first app did; the names are not a contract, and the host paints the mark; (c) yadad holds the selection internally — the host cannot read it, sync it with the URL, or show the records. For the phone grid: (a) a `phoneLayout` key, `"grid"` marking days instead of listing them; (b) the component decides on its own — then "existing calendars stay as they are" cannot be guaranteed per view; (c) a new mode — but it is not a period, it is a rendering option, like `listStart`.
+
+**Recommendation.** (a) for both.
+
+```json
+{
+  "kind": "calendar", "specVersion": 10, "id": "bookings_calendar", "entity": "booking", "revision": 1, "dataSource": "default",
+  "dateField": "day", "titleField": "title",
+  "params": [{ "id": "day", "label": "Day", "type": "date", "optional": true }],
+  "chosen": { "param": "day" },
+  "phoneLayout": "grid"
+}
+```
+
+- `chosen` names a `date` param this calendar declares, the way `anchor` does. The day the param holds is the chosen day: the calendar marks it and passes it to the component.
+- A press on any day — empty ones too — calls the renderer's `onChosen` with that day ("YYYY-MM-DD"). The host writes it into the param (its own state, the URL) and passes it back; the mark follows the param. The calendar does not move to the chosen day's period — that is `anchor`'s job; the two may name the same param.
+- The calendar never writes the param itself and holds no selection of its own: documents stay the only source of what the screen offers, and the host stays the only source of the value.
+- `phoneLayout: "grid"` marks the days that have entries (and the chosen day) with a month grid and shows no day list; the host shows the chosen day's records below. Absent — or `"list"` — the phone lists every day, as today. The laptop grid ignores it.
+- Existing calendars stay as they are: both keys are optional, and a document without them validates and draws exactly as before.
+
+**"Previous and next day that has a record".** Declined as an in-calendar control: it needs a new document key, a component draw, a keyboard and announcement design and state grid axes of its own, well beyond this card. With the chosen day a param, a host composes it from two buttons and one records read: `adapter.find` with `lt`/`gt` on the date field under the view's filter, sorted, limited to 1, then set the param. The pattern is written into the reference.
+
+**State grid.** None new: the params axis (item 1) already varies a chosen day given and unset. **Components.** Yes: `CalendarProps` gains `chosenDay`, `onDayChosen` and `phoneLayout`; the components card says what to draw. **Host code.** The showcase gains a page that shows a month and the chosen day's records. **Size.** One card.
+
+**Decided while building (card 110t).**
+
+- *The mark follows the param, not the press.* A press only reports the day; the host decides what the chosen day becomes, and the mark moves when the param does. A calendar that declares `chosen` but is given no `onChosen` marks the day the param holds and offers no press.
+- *A press on an entry is not a press on the day.* The entry's own control (open, move, action) wins; only a press on the day itself chooses it.
+- *The day's name carries the state.* While a calendar chooses a day, a day's accessible name says whether it has entries, whether it is today, and whether it is the chosen day, so keyboard movement announces all of it.
+- *"today" moves at midnight.* A calendar always follows the clock, even with no relative date in its document: at midnight the today mark moves without a reload, and a day chosen just before midnight keeps its mark on the day it was chosen.
+- *A list `notice` is drawn.* A range load answers with a `notice` on its first page; the calendar draws it beside the over-cap message, as a table draws one.
+
 ## Fix without a contract change
 
 Found while checking the claims. Each is a bug or a wrong sentence, and none waits for a decision.
@@ -722,6 +760,7 @@ The owner delegated this round on 2026-12-26. These are the verdicts, reviewed a
 | 16. Layout probe | Accept (a), built in the components repo |
 | 17. Stepper increments | Accept (a): on the form item, for the buttons only |
 | 18. Board empty text | Accept (a), as on tables — added for card 113 on 2026-12-31, after the verdicts above |
+| 19. Chosen day and phone grid | Accept (a) for both — added for card 110t on 2026-12-31, after the verdicts above |
 
 ## Build order
 
