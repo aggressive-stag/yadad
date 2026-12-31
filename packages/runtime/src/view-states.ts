@@ -263,6 +263,19 @@ function fitText(field: Field | undefined, head: string, suffix = ""): string {
   return suffix.length >= max ? suffix.slice(-max) : `${head.slice(0, max - suffix.length)}${suffix}`;
 }
 
+/**
+ * A picker's or a board column's display value: one of the select's own options when the display
+ * field is a `select`, else `head` + `suffix` fitted to the field. A select value the select does
+ * not offer is a record the real UI can never show, so the sample must come from the options.
+ */
+function displaySample(field: Field | undefined, head: string, suffix = ""): string {
+  if (field?.type === "select") {
+    const first = field.options.values[0];
+    if (first !== undefined) return optionValue(first);
+  }
+  return fitText(field, head, suffix);
+}
+
 /** The long sample: exactly `maxLength` characters when there is one, ending in an unbroken run as the unlimited sample does. */
 function longText(maxLength: number | undefined): string {
   if (maxLength === undefined) return LONG_TEXT;
@@ -1035,7 +1048,7 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
             if (typeof value === "string" && value !== "") ids.add(value);
           }
           for (const id of ids)
-            if (!targets.has(`${rf.target.id}/${id}`)) targets.set(`${rf.target.id}/${id}`, { id, entityId: rf.target.id, entityRevision: rf.target.revision, version: "1", values: { [rf.displayField]: fitText(rf.target.fields.find((f) => f.id === rf.displayField), "Option ", id) } });
+            if (!targets.has(`${rf.target.id}/${id}`)) targets.set(`${rf.target.id}/${id}`, { id, entityId: rf.target.id, entityRevision: rf.target.revision, version: "1", values: { [rf.displayField]: displaySample(rf.target.fields.find((f) => f.id === rf.displayField), "Option ", id) } });
         }
         withTargets = [...marked, ...targets.values()];
       }
@@ -1074,10 +1087,10 @@ function planCollection(view: CollectionView, ctx: Context): Plan {
         for (const record of marked) {
           const value = record.values[groupBy];
           if (typeof value === "string" && value !== "" && !seeded.has(value))
-            seeded.set(value, { id: value, entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: fitText(columnDisplay, "Column ", value) } });
+            seeded.set(value, { id: value, entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: displaySample(columnDisplay, "Column ", value) } });
         }
         if (selection[COLUMNS_AXIS] === "empty-column")
-          seeded.set("ref-uncovered", { id: "ref-uncovered", entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: fitText(columnDisplay, "No cards") } });
+          seeded.set("ref-uncovered", { id: "ref-uncovered", entityId: columnsTarget.target.id, entityRevision: columnsTarget.target.revision, version: "1", values: { [columnsTarget.displayField]: displaySample(columnDisplay, "No cards") } });
         boardRecords = [...marked, ...seeded.values()];
       }
       return { ok: true, render: { kind: "board", ...base, records: boardRecords, groupBy } };

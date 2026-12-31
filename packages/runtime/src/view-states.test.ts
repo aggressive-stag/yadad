@@ -1088,6 +1088,60 @@ describe("samples inside the field limits", () => {
     expect(samples.every((s) => s === "2031-03-05")).toBe(true);
   });
 
+  it("a picker or column label whose display field is a select samples one of its options", () => {
+    const tag: EntityDocument = {
+      kind: "entity", specVersion: 4, id: "tag", revision: 1,
+      fields: [{ id: "label", label: "Label", type: "select", options: { source: "static", values: ["Alpha", "Beta", "Gamma"] } }],
+    };
+    const item: EntityDocument = {
+      kind: "entity", specVersion: 4, id: "item", revision: 1,
+      fields: [
+        { id: "name", label: "Name", type: "text" },
+        { id: "tag", label: "Tag", type: "reference", entity: "tag", display: "label" },
+      ],
+    };
+    const table: TableView = { ...base, kind: "table", id: "sel-table", entity: "item", columns: [{ field: "name" }], quickFilters: [{ field: "tag" }] };
+    const board: BoardView = { ...base, kind: "board", id: "sel-board", entity: "item", groupBy: [{ field: "tag" }], columnsFrom: "options" };
+    const docs: Document[] = [tag, item, table, board];
+    const options = new Set(["Alpha", "Beta", "Gamma"]);
+    for (const view of [table, board]) {
+      const r = viewStates(view, docs, { now: NOW });
+      expect(r.skipped).toEqual([]);
+      const displays = recordsOf(r).filter((x) => x.entityId === "tag").map((x) => String(x.values["label"]));
+      expect(displays.length).toBeGreaterThan(0);
+      expect(displays.filter((d) => !options.has(d))).toEqual([]);
+    }
+  });
+
+  it("a select display field with a single option, and a non-select display field, still sample and are not skipped", () => {
+    const one: EntityDocument = {
+      kind: "entity", specVersion: 4, id: "one", revision: 1,
+      fields: [{ id: "label", label: "Label", type: "select", options: { source: "static", values: ["Only"] } }],
+    };
+    const textTarget: EntityDocument = {
+      kind: "entity", specVersion: 4, id: "txt", revision: 1,
+      fields: [{ id: "label", label: "Label", type: "text", maxLength: 12 }],
+    };
+    const item: EntityDocument = {
+      kind: "entity", specVersion: 4, id: "item", revision: 1,
+      fields: [
+        { id: "name", label: "Name", type: "text" },
+        { id: "one", label: "One", type: "reference", entity: "one", display: "label" },
+        { id: "txt", label: "Txt", type: "reference", entity: "txt", display: "label" },
+      ],
+    };
+    const table: TableView = { ...base, kind: "table", id: "edge-table", entity: "item", columns: [{ field: "name" }], quickFilters: [{ field: "one" }, { field: "txt" }] };
+    const docs: Document[] = [one, textTarget, item, table];
+    const r = viewStates(table, docs, { now: NOW });
+    expect(r.skipped).toEqual([]);
+    const oneLabels = recordsOf(r).filter((x) => x.entityId === "one").map((x) => String(x.values["label"]));
+    expect(oneLabels.length).toBeGreaterThan(0);
+    expect(oneLabels.every((l) => l === "Only")).toBe(true);
+    const txtLabels = recordsOf(r).filter((x) => x.entityId === "txt").map((x) => String(x.values["label"]));
+    expect(txtLabels.length).toBeGreaterThan(0);
+    expect(txtLabels.every((l) => l.length <= 12)).toBe(true);
+  });
+
   it("a series groups a limited text field, and a date field bounded away from today", () => {
     const series = (field: string): SeriesStateWidget | undefined => {
       const dashboard: DashboardView = { specVersion: 4, revision: 1, kind: "dashboard", id: "d", tabs: [{ id: "t", title: "T", items: [{ id: "w", widget: "series", view: "list-table", groupBy: { field }, measure: { op: "count" }, at: { column: 1, row: 1, width: 1, height: 1 } } as never] }] };
