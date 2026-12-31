@@ -1,0 +1,27 @@
+{
+  "kind": "calendar",
+  "specVersion": 10,
+  "id": "cal_chosen",
+  "entity": "workout_set",
+  "revision": 1,
+  "dataSource": "default",
+  "dateField": "day",
+  "titleField": "notes",
+  "params": [
+    {
+      "id": "day",
+      "label": "Day",
+      "type": "date",
+      "default": {
+        "daysFromToday": 0
+      }
+    }
+  ],
+  "anchor": {
+    "param": "day"
+  },
+  "chosen": {
+    "param": "day"
+  },
+  "phoneLayout": "grid"
+}
