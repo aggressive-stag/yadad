@@ -563,6 +563,8 @@ A **calendar** places records on the days of a month or week by one `date` field
 
 A **board** shows records as cards in columns, one column per value of a field. `groupBy` lists the fields the viewer may group by (select, boolean or reference; 1 to 5, the first is the default). With `editable`, dragging a card to another column changes that field. With a reference group, `columnsFrom: "options"` builds the columns from the target's records so an empty column is still a drop target.
 
+`emptyText` (1 to 200 characters) is what the board says when it has no cards for its own filter, instead of "No cards yet.", for example `"Nothing to do today."`. The rule for when the board instead says "No cards match the filters." follows card 112's rule for tables: the view's own fixed `filter` is not the viewer's doing, so a filter that matches nothing on its own gets `emptyText`. A board has no quick filters and no saved filters, and a drill opens it with params, so the one thing that makes "match the filters" true is an optional param with a value that the view's `filter` reads — a search box outside the view. Loading, a failed load and a missing param keep their own words.
+
 `editForm` (and `editVisibleWhen`) work as on a table: each card gets an Edit control, drawn with its record actions, that opens the record in that form in place of the board; a save returns to the board with focus on the card.
 
 ```json
