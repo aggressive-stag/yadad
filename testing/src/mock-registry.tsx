@@ -550,7 +550,7 @@ function MockCalendar({
   const returnFocus = useRef<HTMLElement | null>(null);
   const noun = mode === "month" ? "month" : "week";
   const rows = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
-  // RFC 0013 item 18: a calendar that chooses a day marks it, makes the days pressable, and
+  // RFC 0013 item 19: a calendar that chooses a day marks it, makes the days pressable, and
   // names each day with its state. A calendar without `chosen` draws exactly as before.
   const pressable = onDayChosen !== undefined;
   const featureOn = pressable || chosenDay !== undefined;

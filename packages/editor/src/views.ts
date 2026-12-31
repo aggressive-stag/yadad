@@ -1263,7 +1263,7 @@ export function setCalendarAnchor(view: CalendarView, paramId: string | undefine
   return ok([{ op: "test", path: "/id", value: view.id }, ...setOptional(view.anchor !== undefined, "/anchor", paramId === undefined ? undefined : { param: paramId })]);
 }
 
-/** Sets or clears the date param a calendar's chosen day is held by (RFC 0013 item 18). */
+/** Sets or clears the date param a calendar's chosen day is held by (RFC 0013 item 19). */
 export function setCalendarChosen(view: CalendarView, paramId: string | undefined): Result {
   if (paramId !== undefined && !view.params?.some((p) => p.id === paramId && p.type === "date")) return fail(["chosen"], `"${paramId}" is not a date param of this calendar.`, "Add a date param first.");
   if (view.chosen?.param === paramId) return ok([]);

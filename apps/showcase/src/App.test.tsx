@@ -34,7 +34,7 @@ test("the bookings calendar page renders its demo", () => {
 });
 
 test("the chosen page renders a calendar that chooses a day, with the host's press channel", () => {
-  // RFC 0013 item 18 (card 110t): the host passes `onChosen` and the `day` param; the calendar
+  // RFC 0013 item 19 (card 110t): the host passes `onChosen` and the `day` param; the calendar
   // marks the chosen day itself. No handler sits on yadad's own elements (see chosen.tsx).
   const html = renderToStaticMarkup(<App registry={mockRegistry} initialPage="chosen" />);
   expect(html).toContain('aria-label="Chosen day"');

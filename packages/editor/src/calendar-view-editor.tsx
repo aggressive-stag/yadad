@@ -424,7 +424,7 @@ function AnchorPicker({ view, registry, base, onPick }: { readonly view: Calenda
   });
 }
 
-/** RFC 0013 item 18: the date param the chosen day is held by, or none. */
+/** RFC 0013 item 19: the date param the chosen day is held by, or none. */
 function ChosenPicker({ view, registry, base, onPick }: { readonly view: CalendarView; readonly registry: Registry<ReactNode>; readonly base: string; readonly onPick: (param: string | undefined) => void }): ReactNode {
   const NONE = "No chosen day";
   const dates = (view.params ?? []).filter((p) => p.type === "date");

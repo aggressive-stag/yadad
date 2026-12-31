@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { describeContract, validateDocument, validateDocuments } from "./index.js";
 
-// RFC 0013 item 18 (card 110t): a calendar's chosen day and phone month grid. Fixtures in
+// RFC 0013 item 19 (card 110t): a calendar's chosen day and phone month grid. Fixtures in
 // fixtures/invalid/params-chosen-*.json and fixtures/invalid/calendar-phone-layout-*.json cover each
 // refusal; these tests cover the legal edges and the shapes the fixtures cannot show.
 

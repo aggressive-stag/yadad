@@ -243,7 +243,7 @@ export function calendarAnchor(view: Pick<CalendarView, "anchor">, params: Ready
 }
 
 /**
- * RFC 0013 item 18: the chosen day, the day the `date` param `chosen` names holds.
+ * RFC 0013 item 19: the chosen day, the day the `date` param `chosen` names holds.
  * Undefined when the view declares no `chosen`, the param is unset, or it holds
  * something that is not a real "YYYY-MM-DD" day. The renderer marks that day and
  * passes it to the component; a press reports a day back through `onChosen`.

@@ -1,4 +1,4 @@
-// RFC 0013 item 18 (card 110t): a host shows a month and the chosen day's records with no handler on
+// RFC 0013 item 19 (card 110t): a host shows a month and the chosen day's records with no handler on
 // yadad's own elements. The calendar declares a `chosen` date param and asks for the phone grid; the
 // host holds the day, passes it as that param and as `onChosen`, and draws the day's records below.
 // The calendar marks the chosen day itself and makes the days pressable; the host never reaches into

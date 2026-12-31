@@ -773,7 +773,7 @@ function validateCalendar(errors: Errors, doc: JsonObject): void {
     errors.add(["listStart"], "invalid-value", `Unknown listStart ${JSON.stringify(listStart)}.`, `Use one of: ${CALENDAR_LIST_STARTS.join(", ")} — or remove the key to get "period".`, [...CALENDAR_LIST_STARTS]);
   }
 
-  // RFC 0013 item 18 (2026-12-31): what a phone shows in place of the day list.
+  // RFC 0013 item 19 (2026-12-31): what a phone shows in place of the day list.
   // Absent means "list", which is byte-identical to the pre-item behaviour.
   const phoneLayout = doc["phoneLayout"];
   if (phoneLayout !== undefined && !CALENDAR_PHONE_LAYOUTS.some((s) => s === phoneLayout)) {
@@ -1888,7 +1888,7 @@ function checkParams(errors: Errors, doc: JsonObject): void {
     }
   }
 
-  // RFC 0013 item 18: the chosen day, checked exactly as the anchor is.
+  // RFC 0013 item 19: the chosen day, checked exactly as the anchor is.
   if (doc["chosen"] !== undefined) {
     const path: Path = ["chosen"];
     if (!isParamRef(doc["chosen"])) {

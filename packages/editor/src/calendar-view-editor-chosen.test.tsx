@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// RFC 0013 item 18 (card 110t): the chosen day picker in the calendar view editor.
+// RFC 0013 item 19 (card 110t): the chosen day picker in the calendar view editor.
 // Must fail on the code before the change (no "Chosen day" control exists yet).
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CalendarView, EntityDocument } from "@yadad/core";

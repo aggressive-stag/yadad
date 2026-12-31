@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// RFC 0013 item 18 (card 110t): a calendar's chosen day and the phone month grid.
+// RFC 0013 item 19 (card 110t): a calendar's chosen day and the phone month grid.
 // The must-fail proof for the card runs these files on the code before the change.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CalendarProps, CalendarView, DataAdapter, EntityDocument, ParamValues, Query, Registry, TableView } from "@yadad/core";
@@ -83,7 +83,7 @@ async function open(options: Options = {}) {
 
 const cell = (date: string): HTMLElement => document.querySelector<HTMLElement>(`[data-date="${date}"]`)!;
 
-describe("a chosen day (RFC 0013 item 18)", () => {
+describe("a chosen day (RFC 0013 item 19)", () => {
   test("the day the param holds is marked, and only that day", async () => {
     await open({ view: chosenCalendar, params: { day: "2026-10-15" }, onChosen: () => undefined });
     expect(cell("2026-10-15").getAttribute("data-chosen")).toBe("true");
@@ -177,7 +177,7 @@ describe("a chosen day (RFC 0013 item 18)", () => {
   });
 });
 
-describe("the phone month grid (RFC 0013 item 18)", () => {
+describe("the phone month grid (RFC 0013 item 19)", () => {
   test("phoneLayout reaches the component; absent means the key is not forwarded", async () => {
     const captured: { props?: CalendarProps<ReactNode> } = {};
     const RecordingCalendar = (props: CalendarProps<ReactNode>): ReactNode => {
@@ -201,7 +201,7 @@ describe("the phone month grid (RFC 0013 item 18)", () => {
   });
 });
 
-describe("midnight (RFC 0013 item 18, from the first app's feedback)", () => {
+describe("midnight (RFC 0013 item 19, from the first app's feedback)", () => {
   const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
   const after = async (ms: number) => {
     await act(() => vi.advanceTimersByTimeAsync(ms));

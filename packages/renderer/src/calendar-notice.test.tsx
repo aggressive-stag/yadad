@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// RFC 0013 item 18 (card 110t), from the first app's feedback: a list `notice` on a range load
+// RFC 0013 item 19 (card 110t), from the first app's feedback: a list `notice` on a range load
 // must be drawn by the calendar, as a table draws one. Must fail on the code before the change.
 import { cleanup, render, screen } from "@testing-library/react";
 import type { CalendarView, DataAdapter, EntityDocument } from "@yadad/core";

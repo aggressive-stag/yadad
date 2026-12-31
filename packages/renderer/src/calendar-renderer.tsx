@@ -78,7 +78,7 @@ export interface CalendarRendererProps {
   readonly onChanged?: () => void;
   /**
    * Called when the viewer presses any day — empty ones too — and the view declares `chosen`
-   * (RFC 0013 item 18): the host writes the day ("YYYY-MM-DD") into the param `chosen` names and
+   * (RFC 0013 item 19): the host writes the day ("YYYY-MM-DD") into the param `chosen` names and
    * passes it back; the mark follows the param. Without it, or without `chosen`, days are not
    * pressable. A press on an entry is not a press on the day.
    */
@@ -262,7 +262,7 @@ interface CalendarBodyProps {
   /** Opt-in drafts for the edit form (`editForm`) and for tables opened from here: unsaved input survives leaving it. */
   readonly drafts?: FormRendererProps["drafts"];
   readonly onChanged?: () => void;
-  /** RFC 0013 item 18: the host's press channel, passed to the component only when the view declares `chosen`. */
+  /** RFC 0013 item 19: the host's press channel, passed to the component only when the view declares `chosen`. */
   readonly onChosen?: (day: string) => void;
 }
 
@@ -296,7 +296,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
   // RFC 0013 item 1: the day a param names. The calendar opens on it and moves there when it changes;
   // Previous and Next stay the viewer's.
   const paramDay = calendarAnchor(view, ready);
-  // RFC 0013 item 18: the chosen day — the day the param `chosen` names holds. The mark follows the param.
+  // RFC 0013 item 19: the chosen day — the day the param `chosen` names holds. The mark follows the param.
   const chosenDay = calendarChosen(view, ready);
   const [anchor, setAnchor] = useState(() => {
     const today = paramDay ?? calendarToday(clock());
@@ -321,7 +321,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     return filter === undefined ? rest : { ...rest, filter };
   }, [view, ready]);
   // RFC 0013 item 9: read again when midnight or a shown page changes what a relative value means.
-  // RFC 0013 item 18: the calendar always follows the clock, so the today mark moves at midnight even
+  // RFC 0013 item 19: the calendar always follows the clock, so the today mark moves at midnight even
   // with no relative date in the document. The epoch only changes when a relative value's meaning does,
   // so a calendar with no relative date reads nothing again at midnight.
   const zone = formatting?.timeZone;
@@ -555,7 +555,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     return {
       ...day,
       label: dayLabel(day.date),
-      // RFC 0013 item 18: the chosen day, when the param `chosen` names holds it.
+      // RFC 0013 item 19: the chosen day, when the param `chosen` names holds it.
       ...(chosenDay !== undefined && day.date === chosenDay ? { isChosen: true } : {}),
       entries,
       ...(hidden > 0 ? { overflow: { shown: maxEntries, hidden } } : {}),
@@ -637,7 +637,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
   };
 
   const offersWeek = modes.includes("week") && mode !== "week";
-  // RFC 0013 item 18: a list `notice` on the first page is drawn beside the over-cap message,
+  // RFC 0013 item 19: a list `notice` on the first page is drawn beside the over-cap message,
   // as a table draws one. Either, both, or neither.
   const notice = (() => {
     if (here?.status !== "loaded") return undefined;

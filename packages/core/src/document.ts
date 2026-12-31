@@ -652,7 +652,7 @@ export type CalendarListStart = (typeof CALENDAR_LIST_STARTS)[number];
 export const CALENDAR_LIST_START_DEFAULT: CalendarListStart = "period";
 
 /**
- * What a phone shows in place of the day list (RFC 0013 item 18, 2026-12-31). A
+ * What a phone shows in place of the day list (RFC 0013 item 19, 2026-12-31). A
  * rendering option, not a period (so not a mode): `"list"` lists every day of the
  * period, as today; `"grid"` marks the days that have entries (and the chosen day)
  * with a month grid and shows no day list, so the host shows the chosen day's
@@ -714,14 +714,14 @@ export interface CalendarView {
    */
   readonly anchor?: ParamRef;
   /**
-   * RFC 0013 item 18: names a `date` param this calendar declares, the way `anchor` does. The day the param
+   * RFC 0013 item 19: names a `date` param this calendar declares, the way `anchor` does. The day the param
    * holds is the chosen day: the calendar marks it and passes it to the component as `chosenDay`. A press on
    * any day (empty ones too) calls the renderer's `onChosen` with that day; the host writes it into the param
    * and the mark follows the param. The calendar never writes the param and holds no selection of its own.
    * Unset, no day is chosen and days are not pressable.
    */
   readonly chosen?: ParamRef;
-  /** What a phone shows in place of the day list (RFC 0013 item 18). Defaults to "list"; the laptop grid ignores it. */
+  /** What a phone shows in place of the day list (RFC 0013 item 19). Defaults to "list"; the laptop grid ignores it. */
   readonly phoneLayout?: CalendarPhoneLayout;
   /** Moving an entry changes `dateField`. Defaults to false. */
   readonly editable?: boolean;

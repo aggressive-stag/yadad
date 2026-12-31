@@ -240,7 +240,7 @@ export interface CalendarLoad {
   readonly total: number;
   /** True when `total` exceeds the records read (the cap, or data that shifted between pages). */
   readonly truncated: boolean;
-  /** The notice on the first page, when the server sent one (RFC 0013 item 18). Drawn beside the over-cap message. */
+  /** The notice on the first page, when the server sent one (RFC 0013 item 19). Drawn beside the over-cap message. */
   readonly notice?: PageNotice;
 }
 
