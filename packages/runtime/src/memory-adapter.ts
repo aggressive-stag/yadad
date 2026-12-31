@@ -4,6 +4,7 @@ import type {
   DataAdapter,
   DataRecord,
   DocumentError,
+  EntityDocument,
   FieldValue,
   Page,
   Query,
@@ -23,6 +24,14 @@ import type { ActionHandler } from "./actions.js";
  */
 export interface AdapterOptions {
   readonly fields?: Record<string, readonly string[]>;
+  /**
+   * The entity documents, so an in-process query can resolve a sort key's `via`
+   * (card 116): the value of `field` on the record the row's reference points to.
+   * Without the document for the row's entity (or without the map), a `via` key
+   * reads empty and sorts last, like a dangling reference. Host code, like
+   * `recordPermissions`.
+   */
+  readonly entities?: ReadonlyMap<string, EntityDocument>;
   /**
    * States what the current viewer may do with a record (RFC 0006). It is
    * applied at read time to every record the adapter returns, as `can`, and
@@ -88,7 +97,8 @@ export function createMemoryAdapter(options?: AdapterOptions): DataAdapter {
 
   return {
     async find(entity, query) {
-      const page = runQuery([...table(entity).values()], query, options?.paging);
+      const resolve = options?.entities === undefined ? undefined : viaSortResolver(options.entities, entity, (target, id) => table(target).get(id));
+      const page = runQuery([...table(entity).values()], query, options?.paging, undefined, resolve);
       return { ...page, items: page.items.map((r) => withPermissions(options, r)) };
     },
     async findOne(entity, id) {
@@ -188,8 +198,8 @@ export function createMemoryAdapter(options?: AdapterOptions): DataAdapter {
   };
 }
 
-/** Filter, then sort, then page: the query semantics every in-process adapter shares. A `viewerIn` leaf in the filter is rejected. With `paging: "cursor"` the page carries no `total` and an opaque `next` (RFC 0007). `now` freezes relative-date resolution (the state grid's frozen clock); callers without one resolve against the current time. */
-export function runQuery(records: readonly DataRecord[], query: Query, paging?: "cursor", now?: Date): Page<DataRecord> {
+/** Filter, then sort, then page: the query semantics every in-process adapter shares. A `viewerIn` leaf in the filter is rejected. With `paging: "cursor"` the page carries no `total` and an opaque `next` (RFC 0007). `now` freezes relative-date resolution (the state grid's frozen clock); callers without one resolve against the current time. `resolve` reads a sort key's `via` through the referenced record (card 116); without it a `via` key reads empty and sorts last. */
+export function runQuery(records: readonly DataRecord[], query: Query, paging?: "cursor", now?: Date, resolve?: ReferenceSortResolver): Page<DataRecord> {
   assertQueryHasNoViewer(query);
   const { filter } = query;
   // A filter may name the record's own id with the reserved field "id" (RFC 0008 item 1).
@@ -198,7 +208,7 @@ export function runQuery(records: readonly DataRecord[], query: Query, paging?: 
   // in-process filter runs through — and only when the filter actually reads it.
   const readsId = filter !== undefined && conditionFields(filter).includes("id");
   const matching = records.filter((r) => !filter || evaluateCondition(filter, readsId && !Object.hasOwn(r.values, "id") ? { ...r.values, id: r.id } : r.values, now));
-  const all = sortRecords(matching, query.sort ?? []);
+  const all = sortRecords(matching, query.sort ?? [], resolve);
   if (paging === "cursor") {
     const limit = query.page?.limit ?? all.length;
     const offset = query.page === undefined || !("cursor" in query.page) ? 0 : decodeCursor(query.page.cursor);
@@ -278,15 +288,61 @@ export function compareFieldValues(a: FieldValue | undefined, b: FieldValue | un
   return dir === "asc" ? order : -order;
 }
 
-/** Stable multi-key sort; ties keep creation order. */
-export function sortRecords(records: readonly DataRecord[], sort: readonly SortSpec[]): DataRecord[] {
-  return [...records].sort((a, b) => {
-    for (const { field, dir } of sort) {
-      const order = compareFieldValues(a.values[field], b.values[field], dir);
-      if (order !== 0) return order;
-    }
-    return 0;
-  });
+/**
+ * Resolves a sort key's `via` (card 116): the value of `field` on the record the
+ * row's reference points to. `undefined` — an empty value, last in both
+ * directions — when the reference is empty, the record is missing, or the key
+ * cannot be resolved. `sortRecords` calls it once per record per via key, never
+ * per comparison, so a resolver may read another table.
+ */
+export type ReferenceSortResolver = (key: SortSpec, record: DataRecord) => FieldValue | undefined;
+
+/**
+ * Builds the resolver an in-process adapter needs for a sort key's `via`: `via`
+ * names a reference field on `entity`, and the target record is read through
+ * `lookup`. A row whose entity has no document, a `via` that is not a reference,
+ * an empty reference or a missing target all resolve to `undefined` — the value
+ * reads empty and sorts last, like a dangling reference.
+ */
+export function viaSortResolver(
+  entities: ReadonlyMap<string, EntityDocument>,
+  entity: string,
+  lookup: (targetEntity: string, id: string) => DataRecord | undefined,
+): ReferenceSortResolver {
+  const doc = entities.get(entity);
+  return (key, record) => {
+    if (key.via === undefined) return record.values[key.field];
+    const field = doc?.fields.find((f) => f.id === key.via);
+    if (field?.type !== "reference") return undefined;
+    const id = record.values[field.id];
+    if (typeof id !== "string" || id === "") return undefined;
+    return lookup(field.entity, id)?.values[key.field];
+  };
+}
+
+/** Stable multi-key sort; ties keep creation order. A key's `via` (card 116) reads through `resolve`; without it, or when the reference is empty or missing, the value reads empty and sorts last. */
+export function sortRecords(records: readonly DataRecord[], sort: readonly SortSpec[], resolve?: ReferenceSortResolver): DataRecord[] {
+  if (!sort.some((s) => s.via !== undefined)) {
+    return [...records].sort((a, b) => {
+      for (const { field, dir } of sort) {
+        const order = compareFieldValues(a.values[field], b.values[field], dir);
+        if (order !== 0) return order;
+      }
+      return 0;
+    });
+  }
+  // A via key reads the referenced record, so resolve each row's keys once — the
+  // comparator runs many times per row, and a resolver may read another table.
+  const keyed = records.map((r) => ({ r, keys: sort.map((s) => (s.via === undefined ? r.values[s.field] : resolve?.(s, r))) }));
+  return keyed
+    .sort((a, b) => {
+      for (const [i, { dir }] of sort.entries()) {
+        const order = compareFieldValues(a.keys[i], b.keys[i], dir);
+        if (order !== 0) return order;
+      }
+      return 0;
+    })
+    .map(({ r }) => r);
 }
 
 /**

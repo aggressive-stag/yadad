@@ -20,13 +20,14 @@ export interface RowGroupSpan {
 /**
  * The query's sort on a grouped table: `orderBy`, then `field`, then `sort` (the viewer's or the document's).
  * `field` is sorted by even when it is a reference: its ids say nothing about order, but they keep two records
- * with the same `orderBy` from mixing their rows.
+ * with the same `orderBy` from mixing their rows. A sort key's `via` (card 116) sorts a field of the referenced
+ * record, so it never repeats a group key and always stays.
  */
 export function groupSort(groupBy: TableGroupBy, sort: readonly SortSpec[]): readonly SortSpec[] {
   const dir = groupBy.dir ?? "asc";
   const orderBy = groupBy.orderBy ?? groupBy.field;
   const keys: SortSpec[] = [{ field: orderBy, dir }, ...(orderBy === groupBy.field ? [] : [{ field: groupBy.field, dir }])];
-  return [...keys, ...sort.filter((s) => !keys.some((k) => k.field === s.field))];
+  return [...keys, ...sort.filter((s) => s.via !== undefined || !keys.some((k) => k.field === s.field))];
 }
 
 const isNoValue = (value: FieldValue | undefined): boolean => value === undefined || value === null || value === "";

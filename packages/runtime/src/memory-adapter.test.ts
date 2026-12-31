@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { compareFieldValues, createMemoryAdapter } from "./memory-adapter.js";
+import type { DataRecord, EntityDocument, FieldValue, SortSpec } from "@yadad/core";
+import { compareFieldValues, createMemoryAdapter, sortRecords } from "./memory-adapter.js";
 
 describe("memory adapter", () => {
   test("create stores the record with its entity revision", async () => {
@@ -51,6 +52,80 @@ describe("sorting", () => {
   test("text sorts naturally and case-insensitively; booleans false first", () => {
     expect(["item 10", "Item 9", "item 1"].sort((a, b) => compareFieldValues(a, b, "asc"))).toEqual(["item 1", "Item 9", "item 10"]);
     expect(compareFieldValues(false, true, "asc")).toBeLessThan(0);
+  });
+});
+
+describe("sorting through a reference field (card 116)", () => {
+  const entities: ReadonlyMap<string, EntityDocument> = new Map([
+    ["routine", { kind: "entity", specVersion: 10, id: "routine", revision: 1, fields: [{ id: "name", type: "text", label: "Name" }, { id: "order", type: "number", label: "Order" }] }],
+    ["session", { kind: "entity", specVersion: 10, id: "session", revision: 1, fields: [{ id: "name", type: "text", label: "Name" }, { id: "routine", type: "reference", label: "Routine", entity: "routine" }] }],
+  ]);
+
+  test("a via sort key orders rows by the referenced record's field", async () => {
+    const db = createMemoryAdapter({ entities });
+    const alpha = await db.create("routine", { name: "Alpha", order: 2 }, { entityRevision: 1 });
+    const beta = await db.create("routine", { name: "Beta", order: 1 }, { entityRevision: 1 });
+    await db.create("session", { name: "s1", routine: beta.id }, { entityRevision: 1 });
+    await db.create("session", { name: "s2", routine: alpha.id }, { entityRevision: 1 });
+    const names = (await db.find("session", { sort: [{ field: "name", via: "routine", dir: "asc" }] })).items.map((r) => r.values["name"]);
+    // s1 points at Beta, s2 at Alpha: Alpha sorts first.
+    expect(names).toEqual(["s2", "s1"]);
+  });
+
+  test("a row whose reference is empty or dangling sorts last in both directions", async () => {
+    const db = createMemoryAdapter({ entities });
+    const alpha = await db.create("routine", { name: "Alpha" }, { entityRevision: 1 });
+    await db.create("session", { name: "s1", routine: alpha.id }, { entityRevision: 1 });
+    await db.create("session", { name: "s2" }, { entityRevision: 1 });
+    await db.create("session", { name: "s3", routine: "999" }, { entityRevision: 1 });
+    const names = async (dir: "asc" | "desc") =>
+      (await db.find("session", { sort: [{ field: "name", via: "routine", dir }] })).items.map((r) => r.values["name"]);
+    expect(await names("asc")).toEqual(["s1", "s2", "s3"]);
+    expect(await names("desc")).toEqual(["s1", "s2", "s3"]);
+  });
+
+  test("a via key beside a plain key sorts by the plain key first", async () => {
+    const db = createMemoryAdapter({ entities });
+    const alpha = await db.create("routine", { name: "Alpha" }, { entityRevision: 1 });
+    const beta = await db.create("routine", { name: "Beta" }, { entityRevision: 1 });
+    await db.create("session", { name: "b", routine: alpha.id }, { entityRevision: 1 });
+    await db.create("session", { name: "a", routine: beta.id }, { entityRevision: 1 });
+    await db.create("session", { name: "a", routine: alpha.id }, { entityRevision: 1 });
+    const names = (await db.find("session", { sort: [{ field: "name", dir: "asc" }, { field: "name", via: "routine", dir: "asc" }] })).items.map((r) => [r.values["name"], r.values["routine"]]);
+    expect(names).toEqual([
+      ["a", alpha.id],
+      ["a", beta.id],
+      ["b", alpha.id],
+    ]);
+  });
+
+  test("without the entity documents a via key reads empty and keeps creation order", async () => {
+    const db = createMemoryAdapter();
+    await db.create("session", { name: "s1", routine: "2" }, { entityRevision: 1 });
+    await db.create("session", { name: "s2", routine: "1" }, { entityRevision: 1 });
+    const names = (await db.find("session", { sort: [{ field: "name", via: "routine", dir: "asc" }] })).items.map((r) => r.values["name"]);
+    expect(names).toEqual(["s1", "s2"]);
+  });
+
+  test("sortRecords resolves each via key once per record, not once per comparison", () => {
+    const records: DataRecord[] = [
+      { id: "1", entityId: "session", entityRevision: 1, version: "1", values: { name: "s1", routine: "b" } },
+      { id: "2", entityId: "session", entityRevision: 1, version: "2", values: { name: "s2", routine: "a" } },
+      { id: "3", entityId: "session", entityRevision: 1, version: "3", values: { name: "s3", routine: "c" } },
+    ];
+    const target: Record<string, Record<string, FieldValue>> = {
+      a: { name: "Alpha" },
+      b: { name: "Beta" },
+      c: { name: "Gamma" },
+    };
+    let calls = 0;
+    const resolve = (key: SortSpec, record: DataRecord): FieldValue | undefined => {
+      calls += 1;
+      return target[String(record.values["routine"])]?.[key.field];
+    };
+    const sorted = sortRecords(records, [{ field: "name", via: "routine", dir: "asc" }], resolve);
+    expect(sorted.map((r) => r.id)).toEqual(["2", "1", "3"]);
+    expect(calls).toBe(records.length);
   });
 });
 

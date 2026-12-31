@@ -21,6 +21,13 @@ describe("groupSort", () => {
     expect(groupSort({ field: "topic", orderBy: "pos", dir: "desc" }, [{ field: "pos", dir: "asc" }, { field: "title", dir: "desc" }, { field: "topic", dir: "asc" }]))
       .toEqual([{ field: "pos", dir: "desc" }, { field: "topic", dir: "desc" }, { field: "title", dir: "desc" }]);
   });
+
+  test("a via key sorts the referenced record's field, so it stays even when a group key shares the id (card 116)", () => {
+    expect(groupSort({ field: "topic" }, [{ field: "topic", via: "exercise", dir: "asc" }])).toEqual([
+      { field: "topic", dir: "asc" },
+      { field: "topic", via: "exercise", dir: "asc" },
+    ]);
+  });
 });
 
 describe("rowGroups", () => {

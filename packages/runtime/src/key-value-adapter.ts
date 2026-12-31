@@ -1,7 +1,7 @@
 import type { BatchOperations, BatchResult, DataAdapter, DataRecord, DocumentError } from "@yadad/core";
 import { RecordConflictError, RecordNotFoundError, RecordValidationError } from "@yadad/core";
 import { assertPermitted, checkBatchUpdates, withPermissions, assertActionRunnable, actEffect } from "./adapter-guards.js";
-import { runQuery, validateFieldIds } from "./memory-adapter.js";
+import { runQuery, validateFieldIds, viaSortResolver } from "./memory-adapter.js";
 import type { AdapterOptions } from "./memory-adapter.js";
 
 /**
@@ -71,7 +71,8 @@ export function createKeyValueAdapter(store: KeyValueStore, prefix: string, opti
 
   return {
     async find(entity, query) {
-      const page = runQuery(load(entity), query, options?.paging);
+      const resolve = options?.entities === undefined ? undefined : viaSortResolver(options.entities, entity, (target, id) => load(target).find((r) => r.id === id));
+      const page = runQuery(load(entity), query, options?.paging, undefined, resolve);
       return { ...page, items: page.items.map((r) => withPermissions(options, r)) };
     },
     async findOne(entity, id) {
