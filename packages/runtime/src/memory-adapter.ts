@@ -11,7 +11,7 @@ import type {
   RecordValues,
   SortSpec,
 } from "@yadad/core";
-import { jsonPointer, RecordConflictError, RecordNotFoundError, RecordValidationError } from "@yadad/core";
+import { conditionFields, jsonPointer, RecordConflictError, RecordNotFoundError, RecordValidationError } from "@yadad/core";
 import { assertQueryHasNoViewer, withPermissions, assertPermitted, checkBatchUpdates, assertActionRunnable, actEffect } from "./adapter-guards.js";
 import { evaluateCondition } from "./condition.js";
 import type { ActionHandler } from "./actions.js";
@@ -192,7 +192,12 @@ export function createMemoryAdapter(options?: AdapterOptions): DataAdapter {
 export function runQuery(records: readonly DataRecord[], query: Query, paging?: "cursor", now?: Date): Page<DataRecord> {
   assertQueryHasNoViewer(query);
   const { filter } = query;
-  const matching = records.filter((r) => !filter || evaluateCondition(filter, r.values, now));
+  // A filter may name the record's own id with the reserved field "id" (RFC 0008 item 1).
+  // The validator only allows it while the entity declares no field of that name, so a
+  // record's values never carry an "id" key to shadow; inject it here — the one place every
+  // in-process filter runs through — and only when the filter actually reads it.
+  const readsId = filter !== undefined && conditionFields(filter).includes("id");
+  const matching = records.filter((r) => !filter || evaluateCondition(filter, readsId && !Object.hasOwn(r.values, "id") ? { ...r.values, id: r.id } : r.values, now));
   const all = sortRecords(matching, query.sort ?? []);
   if (paging === "cursor") {
     const limit = query.page?.limit ?? all.length;
