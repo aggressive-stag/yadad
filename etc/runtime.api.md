@@ -81,6 +81,7 @@ export function adapterFailure(error: unknown): readonly DocumentError[];
 // @public
 export interface AdapterOptions {
     readonly actions?: Readonly<Record<string, ActionHandler>>;
+    readonly entities?: ReadonlyMap<string, EntityDocument>;
     // (undocumented)
     readonly fields?: Record<string, readonly string[]>;
     readonly paging?: "cursor";
@@ -857,6 +858,9 @@ export interface ReferenceOptionsResult {
     readonly total: number;
 }
 
+// @public
+export type ReferenceSortResolver = (key: SortSpec, record: DataRecord) => FieldValue | undefined;
+
 // @public (undocumented)
 export interface RefusedParam {
     // (undocumented)
@@ -969,7 +973,7 @@ export type RowOpen =
 export function rowOpenParams(bind: readonly RowParamBinding[], row: RecordValues, target: ParamsHolder, source: ReadyParams): RowOpen;
 
 // @public
-export function runQuery(records: readonly DataRecord[], query: Query, paging?: "cursor", now?: Date): Page<DataRecord>;
+export function runQuery(records: readonly DataRecord[], query: Query, paging?: "cursor", now?: Date, resolve?: ReferenceSortResolver): Page<DataRecord>;
 
 // @public
 export function sameFieldValue(field: Field, a: FieldValue | undefined, b: FieldValue | undefined, timeZone?: string): boolean;
@@ -1050,7 +1054,7 @@ export interface SkippedState {
 }
 
 // @public
-export function sortRecords(records: readonly DataRecord[], sort: readonly SortSpec[]): DataRecord[];
+export function sortRecords(records: readonly DataRecord[], sort: readonly SortSpec[], resolve?: ReferenceSortResolver): DataRecord[];
 
 // @public
 export interface StartingContext {
@@ -1151,6 +1155,9 @@ export interface ValidateRecordOptions {
     // (undocumented)
     readonly mode?: "write" | "stored";
 }
+
+// @public
+export function viaSortResolver(entities: ReadonlyMap<string, EntityDocument>, entity: string, lookup: (targetEntity: string, id: string) => DataRecord | undefined): ReferenceSortResolver;
 
 // @public
 export const VIEW_STATES_DEFAULT_EMBEDDED_LIMIT = 3;

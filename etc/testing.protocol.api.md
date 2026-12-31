@@ -75,6 +75,10 @@ export interface ConformanceOptions {
     };
     readonly unique?: readonly string[];
     readonly values?: Readonly<Record<string, readonly FieldValue[]>>;
+    readonly viaSort?: {
+        readonly via: string;
+        readonly field: string;
+    };
 }
 
 // @public

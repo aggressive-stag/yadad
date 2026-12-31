@@ -1741,6 +1741,7 @@ export interface SortSpec {
     readonly dir: "asc" | "desc";
     // (undocumented)
     readonly field: string;
+    readonly via?: string;
 }
 
 // @public
