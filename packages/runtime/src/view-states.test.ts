@@ -178,7 +178,7 @@ describe("form", () => {
     const first = r.states[0];
     expect(first?.render).toEqual({ kind: "form", view: "task-form", values: {}, now: NOW });
     const doneFilled = r.states.find((s) => s.values["field:status"] === "v:done" && s.values["fill"] === "filled");
-    expect(doneFilled?.render).toMatchObject({ kind: "form", values: { status: "done", title: "Sample text", amount: 0 } });
+    expect(doneFilled?.render).toMatchObject({ kind: "form", values: { status: "done", title: expect.stringMatching(/^A long/), amount: 0 } });
     expect(doneFilled?.label).toBe("status = done · other fields filled");
     const emptyFilled = r.states.find((s) => s.values["field:status"] === "empty" && s.values["fill"] === "filled");
     expect(emptyFilled?.render).toMatchObject({ kind: "form" });
@@ -1016,7 +1016,45 @@ describe("samples inside the field limits", () => {
     const filled = r.states.find((s) => s.values["fill"] === "filled")!;
     if (filled.render.kind !== "form") throw new Error("not a form");
     expect(validateRecord(limited, filled.render.values)).toEqual([]);
-    expect(filled.render.values).toMatchObject({ emoji: "Sample t", code: "S", count: -6, at: "00:00", until: "00:00", day: "2031-03-01" });
+    expect(filled.render.values).toMatchObject({ emoji: "A loUnbr", code: "A", count: -6, at: "00:00", until: "00:00", day: "2031-03-01" });
+  });
+
+  it("a form's filled state samples the longest allowed text and the widest number", () => {
+    const wide: EntityDocument = {
+      kind: "entity", specVersion: 4, id: "wide", revision: 1,
+      fields: [
+        { id: "note", label: "Note", type: "text", maxLength: 50 },
+        { id: "amount", label: "Amount", type: "number", format: { decimals: 2 } },
+      ],
+    };
+    const form: FormView = { ...base, kind: "form", id: "wide-form", entity: "wide", sections: [{ id: "s", items: [{ field: "note" }, { field: "amount" }] }] };
+    const r = viewStates(form, [wide, form], { now: NOW });
+    expect(r.skipped).toEqual([]);
+    const filled = r.states.find((s) => s.values["fill"] === "filled")!;
+    if (filled.render.kind !== "form") throw new Error("not a form");
+    const note = String(filled.render.values["note"]);
+    expect(note.length).toBe(50);
+    const amount = filled.render.values["amount"];
+    const places = typeof amount === "number" ? (String(amount).split(".")[1]?.length ?? 0) : 0;
+    expect(places).toBeGreaterThan(2);
+  });
+
+  it("a filled form whose fields have no maxLength or no numeric limit still samples and is not skipped", () => {
+    const open: EntityDocument = {
+      kind: "entity", specVersion: 4, id: "open", revision: 1,
+      fields: [
+        { id: "note", label: "Note", type: "text" },
+        { id: "amount", label: "Amount", type: "number" },
+      ],
+    };
+    const form: FormView = { ...base, kind: "form", id: "open-form", entity: "open", sections: [{ id: "s", items: [{ field: "note" }, { field: "amount" }] }] };
+    const r = viewStates(form, [open, form], { now: NOW });
+    expect(r.skipped).toEqual([]);
+    const filled = r.states.find((s) => s.values["fill"] === "filled")!;
+    if (filled.render.kind !== "form") throw new Error("not a form");
+    expect(validateRecord(open, filled.render.values)).toEqual([]);
+    expect(String(filled.render.values["note"]).length).toBeGreaterThan(0);
+    expect(typeof filled.render.values["amount"]).toBe("number");
   });
 
   it("long text is exactly maxLength characters, ending in an unbroken run", () => {

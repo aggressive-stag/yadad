@@ -778,7 +778,7 @@ function planForm(view: FormView, ctx: Context, editing: boolean = view.record !
       }
       if (selection["fill"] === "filled") {
         for (const field of formFields) {
-          const value = typicalValue(field, ctx.today, ctx.datetime);
+          const value = longValue(field, ctx.today, ctx.datetime);
           if (value !== null) values[field.id] = value;
         }
       }
