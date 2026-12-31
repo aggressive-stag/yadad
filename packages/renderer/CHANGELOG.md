@@ -1,5 +1,17 @@
 # @yadad/renderer
 
+## 0.44.0
+
+### Minor Changes
+
+- 4010e5d: A board with no cards says why (card 113; RFC 0013 item 18), as the table does: a board whose filter leaves no cards says "No cards match the filters." when an optional param with a value narrows it — a search box outside the view, read by the view's `filter` — and `emptyText`, or "No cards yet." without one, when it is empty of its own. The view's own fixed `filter` is not the viewer's doing (card 112's rule on tables): a filter that matches nothing on its own gets `emptyText`. Loading, a failed load and a missing param keep their own words.
+
+### Patch Changes
+
+- Updated dependencies [3b9a757]
+  - @yadad/core@0.36.0
+  - @yadad/runtime@0.38.2
+
 ## 0.43.1
 
 ### Patch Changes

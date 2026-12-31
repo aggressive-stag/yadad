@@ -1,5 +1,12 @@
 # @yadad/runtime
 
+## 0.38.2
+
+### Patch Changes
+
+- Updated dependencies [3b9a757]
+  - @yadad/core@0.36.0
+
 ## 0.38.1
 
 ### Patch Changes
