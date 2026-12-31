@@ -869,7 +869,9 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
 
   const refs = [
     ...view.columns.map((c, i) => ({ field: c.field, path: ["columns", i, "field"] })),
-    ...(view.sort ?? []).map((s, i) => ({ field: s.field, path: ["sort", i, "field"] })),
+    // A via sort key (card 116) names the reference field it sorts through; the field it sorts on the
+    // referenced record is checked by the validator, not against this entity.
+    ...(view.sort ?? []).map((s, i) => (s.via === undefined ? { field: s.field, path: ["sort", i, "field"] } : { field: s.via, path: ["sort", i, "via"] })),
     ...(groupBy ? [{ field: groupBy.field, path: ["groupBy", "field"] }, { field: groupBy.orderBy ?? groupBy.field, path: ["groupBy", "orderBy"] }] : []),
     // the reserved "id" is a legal filter target even when the entity declares no "id" field
     ...(view.filter ? conditionFields(view.filter).filter((field) => !isReservedIdField(entity, field)).map((field) => ({ field, path: ["filter"] })) : []),
@@ -915,7 +917,8 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
 
   const headers: TableColumnHeader[] = [
     ...columns.map(({ field, sortable }) => {
-      const active = sort[0]?.field === field.id ? { sort: sort[0].dir } : {};
+      // A via sort key (card 116) orders the referenced record's field, not this column's.
+      const active = sort[0]?.field === field.id && sort[0]?.via === undefined ? { sort: sort[0].dir } : {};
       // A reference holds a record id, which says nothing about order.
       // Every row of a group has one value for the group's keys, so sorting by them inside it changes nothing.
       const grouping = field.id === groupBy?.field || field.id === groupBy?.orderBy;
@@ -924,10 +927,10 @@ function TableBody({ ready, params, entity, view, viewer, registry, dataSources,
     ...(hasActions ? [{ id: ACTIONS_COLUMN, headerId: headerId(ACTIONS_COLUMN), label: rowButtonsLabel, sortable: false }] : []),
   ];
 
-  /** First click sorts ascending; clicking the sorted column again flips it. */
+  /** First click sorts ascending; clicking the sorted column again flips it. A via key never sorts this column, so the first click is always ascending. */
   const onSort = (columnId: string): void => {
     if (!headers.some((h) => h.id === columnId && h.sortable)) return;
-    const dir = sort[0]?.field === columnId && sort[0].dir === "asc" ? "desc" : "asc";
+    const dir = sort[0]?.field === columnId && sort[0]?.via === undefined && sort[0].dir === "asc" ? "desc" : "asc";
     setSort([{ field: columnId, dir }]);
     setPage(0);
   };

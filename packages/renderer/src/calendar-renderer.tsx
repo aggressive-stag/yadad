@@ -384,7 +384,9 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     ...(view.colorField ? [{ field: view.colorField, path: ["colorField"] }] : []),
     ...(view.doneField ? [{ field: view.doneField, path: ["doneField"] }] : []),
     ...(view.detailFields ?? []).map((field, i) => ({ field, path: ["detailFields", i] })),
-    ...(view.sort ?? []).map((s, i) => ({ field: s.field, path: ["sort", i, "field"] })),
+    // A via sort key (card 116) names the reference field it sorts through; the field it sorts on the
+    // referenced record is checked by the validator, not against this entity.
+    ...(view.sort ?? []).map((s, i) => (s.via === undefined ? { field: s.field, path: ["sort", i, "field"] } : { field: s.via, path: ["sort", i, "via"] })),
     // the reserved "id" is a legal filter target even when the entity declares no "id" field
     ...(view.filter ? conditionFields(view.filter).filter((field) => !isReservedIdField(entity, field)).map((field) => ({ field, path: ["filter"] })) : []),
   ];

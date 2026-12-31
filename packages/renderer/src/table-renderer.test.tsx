@@ -674,3 +674,66 @@ describe("page notice (RFC 0010 item 7)", () => {
   });
 
 });
+
+describe("a sort key that goes through a reference field (card 116)", () => {
+  const routine: EntityDocument = { kind: "entity", specVersion: 0, id: "routine", revision: 1, fields: [{ id: "name", type: "text", label: "Name" }] };
+  const session: EntityDocument = {
+    kind: "entity",
+    specVersion: 0,
+    id: "session",
+    revision: 1,
+    fields: [
+      { id: "name", type: "text", label: "Name" },
+      { id: "routine", type: "reference", label: "Routine", entity: "routine" },
+    ],
+  };
+  const view: TableView = {
+    kind: "table",
+    specVersion: 0,
+    id: "sessions",
+    entity: "session",
+    revision: 1,
+    dataSource: "default",
+    columns: [{ field: "name" }, { field: "routine" }],
+    sort: [{ field: "name", via: "routine", dir: "asc" }],
+  };
+
+  async function setupVia(): Promise<void> {
+    const db = createMemoryAdapter({ entities: new Map([["routine", routine], ["session", session]]) });
+    const alpha = await db.create("routine", { name: "Alpha" }, { entityRevision: 1 });
+    const beta = await db.create("routine", { name: "Beta" }, { entityRevision: 1 });
+    await db.create("session", { name: "s1", routine: beta.id }, { entityRevision: 1 });
+    await db.create("session", { name: "s2", routine: alpha.id }, { entityRevision: 1 });
+    render(<TableRenderer entity={session} view={view} registry={mockRegistry} dataSources={new Map([["default", db]])} />);
+    await screen.findAllByRole("row");
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+  }
+
+  /** Name of each body row, top to bottom. */
+  const names = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[0]?.textContent);
+
+  const header = (label: string) => screen.getByRole("columnheader", { name: new RegExp(`^${label}`) });
+
+  test("renders rows in the order the referenced record's field gives", async () => {
+    await setupVia();
+    // s2 points at Alpha, s1 at Beta: Alpha sorts first.
+    expect(names()).toEqual(["s2", "s1"]);
+  });
+
+  test("the via key does not mark the same-named column header active", async () => {
+    await setupVia();
+    // The Name column sorts the session's own name; the via key sorts the routine's name.
+    expect(header("Name").getAttribute("aria-sort")).toBeNull();
+  });
+
+  test("clicking the Name header after a via sort starts ascending", async () => {
+    await setupVia();
+    fireEvent.click(within(header("Name")).getByRole("button"));
+    await waitFor(() => expect(header("Name").getAttribute("aria-sort")).toBe("ascending"));
+    expect(names()).toEqual(["s1", "s2"]);
+  });
+});
