@@ -2,6 +2,12 @@
 
 > **Upgrade notes (0.12 and 0.13.1).** Hand-written `checkViewStates` drivers must pass `state.render.savedFilter` to `TableRenderer`'s `savedFilter` (and the other `state.render` keys the README lists), or the `saved-filter` check fails. Since runtime 0.14.1, states skipped silently before (labelled select values, entities with a `readOnly` value) are generated and checked, so expect new failures that are real. A `readOnly` field keeps its `field:<id>` axis only when a view condition references it. The calendar `done-missing` check respects `maxEntriesPerDay`. See "Upgrading hand-written drivers" in the README.
 
+## 0.26.3
+
+### Patch Changes
+
+- 80321eb: The conformance seeder now reaches the first value of a field that offers more values than the suite seeds. Before, with `unique` on a text field and more than about 14 `values`, the seed window started at index 3 and never wrapped to index 0, so `values[0]` was never written and "total counts only the matching records" failed on a correct server. The offset is now conditional on the value count: a field with SEED_COUNT or fewer values keeps the historic offset, so the default fixtures' coverage the fault-detection tests depend on is unchanged; one with more values starts the window at the first value.
+
 ## 0.26.2
 
 ### Patch Changes
