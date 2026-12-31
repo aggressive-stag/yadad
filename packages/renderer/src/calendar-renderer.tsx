@@ -1,12 +1,12 @@
 import { AdapterError, CALENDAR_MAX_ENTRIES_PER_DAY_DEFAULT, RecordValidationError, conditionFields, isReservedIdField, optionLabel, optionValue } from "@yadad/core";
-import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
-import { formatNumberValue, numberUnit, applyParams, bindFilter, bindingValues, calendarAnchor, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
+import type { FormView, RecordActionItem, CalendarEntry, CalendarMode, CalendarView, DataAdapter, DataRecord, DocumentError, EntityDocument, ParamValues, Field, PageNotice, ReferenceField, Registry, ResolvedViewer, TableView } from "@yadad/core";
+import { formatNumberValue, numberUnit, applyParams, bindFilter, bindingValues, calendarAnchor, calendarChosen, calendarToday, canEditField, canMoveColumn, UNANSWERED_WRITE_HINT, colorSlot, dayLabel, groupByDay, loadCalendarRange, moveDay, periodLength, periodTitle, editFormOffered, resolveRelativeDates, rowActionVisible, shiftAnchor, visibleDays, visibleRange, viewEditable, weekdayLabels } from "@yadad/runtime";
 import type { CalendarLoad, DateRange, ReadyParams } from "@yadad/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LoadFailure, failureOf } from "./load-failure.js";
 import type { Failure } from "./load-failure.js";
-import { followsClock, useClock, useRollover } from "./relative.js";
+import { useClock, useRollover } from "./relative.js";
 import type { DocumentSet } from "./document-set.js";
 import { renderDisplay } from "./fields.js";
 import type { FieldFormatting } from "./fields.js";
@@ -76,6 +76,13 @@ export interface CalendarRendererProps {
    * refresh — a reload does not call it, so passing a bump down cannot loop.
    */
   readonly onChanged?: () => void;
+  /**
+   * Called when the viewer presses any day — empty ones too — and the view declares `chosen`
+   * (RFC 0013 item 18): the host writes the day ("YYYY-MM-DD") into the param `chosen` names and
+   * passes it back; the mark follows the param. Without it, or without `chosen`, days are not
+   * pressable. A press on an entry is not a press on the day.
+   */
+  readonly onChosen?: (day: string) => void;
 }
 
 const DEFAULT_MODES: readonly CalendarMode[] = ["month", "week"];
@@ -86,7 +93,7 @@ const DEFAULT_MODES: readonly CalendarMode[] = ["month", "week"];
 const MODE_LABELS: Record<CalendarMode, string> = { month: "Month", week: "Week", "1day": "1 day", "2day": "2 days", "3day": "3 days", "4day": "4 days", "5day": "5 days", "6day": "6 days" };
 const UNTITLED = "(untitled)";
 
-type Loaded = { readonly status: "loaded"; readonly read: unknown; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean };
+type Loaded = { readonly status: "loaded"; readonly read: unknown; readonly records: readonly DataRecord[]; readonly total: number; readonly truncated: boolean; readonly notice?: PageNotice };
 /** The state of one range load; `key` names the range it is for, so a stale one is never shown on another range. */
 type RangeState = ({ readonly status: "failed"; readonly failure: Failure } | Loaded) & { readonly key: string; readonly for: ReadyParams };
 
@@ -115,7 +122,7 @@ export function CalendarRenderer({ params, ...props }: CalendarRendererProps): R
 }
 
 /** The calendar and the table opened from it. */
-function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, drafts, onChanged, onOpen }: CalendarRendererProps & { readonly ready: ReadyParams }): ReactNode {
+function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, registry, dataSources: dataSourcesProp, entities: entitiesProp, reloadKey, documents: documentsProp, now, viewer: viewerProp, initialMode, initialAnchor, formatting, drafts, onChanged, onOpen, onChosen }: CalendarRendererProps & { readonly ready: ReadyParams }): ReactNode {
   const entity = useContentStable(entityProp);
   const view = useContentStable(viewProp);
   const dataSources = useContentStable(dataSourcesProp);
@@ -212,6 +219,7 @@ function CalendarLevels({ ready, params, entity: entityProp, view: viewProp, reg
           {...(drafts !== undefined ? { drafts } : {})}
           {...rows}
           {...(onChanged ? { onChanged } : {})}
+          {...(onChosen ? { onChosen } : {})}
         />
       </div>
       {opened && targetEntity && documents && (
@@ -254,6 +262,8 @@ interface CalendarBodyProps {
   /** Opt-in drafts for the edit form (`editForm`) and for tables opened from here: unsaved input survives leaving it. */
   readonly drafts?: FormRendererProps["drafts"];
   readonly onChanged?: () => void;
+  /** RFC 0013 item 18: the host's press channel, passed to the component only when the view declares `chosen`. */
+  readonly onChosen?: (day: string) => void;
 }
 
 const rangeKey = (range: DateRange): string => `${range.first}/${range.last}`;
@@ -276,7 +286,7 @@ function moveErrors(error: unknown): DocumentError[] {
   return [{ path: "", code, message: failureMessage(error), hint: "The entry is back on its day. Try again." }];
 }
 
-function CalendarBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, opens, initialMode, initialAnchor, formatting, drafts, onChanged }: CalendarBodyProps): ReactNode {
+function CalendarBody({ ready, params, entity, view, registry, dataSources, entities, reloadKey, now, extraErrors, editForm, documents, viewer, onOpen, opens, initialMode, initialAnchor, formatting, drafts, onChanged, onChosen }: CalendarBodyProps): ReactNode {
   // RFC 0013 item 8: which unit each number is in.
   const units = useUnits(entity, viewer);
   const clock = (): Date => now ?? new Date();
@@ -286,6 +296,8 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
   // RFC 0013 item 1: the day a param names. The calendar opens on it and moves there when it changes;
   // Previous and Next stay the viewer's.
   const paramDay = calendarAnchor(view, ready);
+  // RFC 0013 item 18: the chosen day — the day the param `chosen` names holds. The mark follows the param.
+  const chosenDay = calendarChosen(view, ready);
   const [anchor, setAnchor] = useState(() => {
     const today = paramDay ?? calendarToday(clock());
     if (initialAnchor === undefined) return today;
@@ -309,8 +321,11 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     return filter === undefined ? rest : { ...rest, filter };
   }, [view, ready]);
   // RFC 0013 item 9: read again when midnight or a shown page changes what a relative value means.
+  // RFC 0013 item 18: the calendar always follows the clock, so the today mark moves at midnight even
+  // with no relative date in the document. The epoch only changes when a relative value's meaning does,
+  // so a calendar with no relative date reads nothing again at midnight.
   const zone = formatting?.timeZone;
-  const tick = useClock(followsClock(view, entity), zone, now);
+  const tick = useClock(true, zone, now);
   const epoch = useRollover(() => JSON.stringify(resolveRelativeDates(queried.filter, now, { entity, timeZone: zone }) ?? null), queried, tick);
   const [state, setState] = useState<RangeState | undefined>(undefined);
   const [reloads, setReloads] = useState(0);
@@ -340,7 +355,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     let current = true;
     const since = writes.mark(); // writes answered while this read is out are put into what it brings
     loadCalendarRange(adapter, queried, range, { entity, now: clock(), ...(zone !== undefined ? { timeZone: zone } : {}) }).then(
-      (load: CalendarLoad) => current && setState({ status: "loaded", key, for: ready, read: load, records: writes.apply(entity.id, since, load.records), total: load.total, truncated: load.truncated }),
+      (load: CalendarLoad) => current && setState({ status: "loaded", key, for: ready, read: load, records: writes.apply(entity.id, since, load.records), total: load.total, truncated: load.truncated, ...(load.notice !== undefined ? { notice: load.notice } : {}) }),
       (error: unknown) => current && setState({ status: "failed", key, for: ready, failure: failureOf(error) }),
     );
     return () => {
@@ -540,6 +555,8 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
     return {
       ...day,
       label: dayLabel(day.date),
+      // RFC 0013 item 18: the chosen day, when the param `chosen` names holds it.
+      ...(chosenDay !== undefined && day.date === chosenDay ? { isChosen: true } : {}),
       entries,
       ...(hidden > 0 ? { overflow: { shown: maxEntries, hidden } } : {}),
     };
@@ -620,12 +637,30 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
   };
 
   const offersWeek = modes.includes("week") && mode !== "week";
-  const notice =
-    here?.status === "loaded" && here.truncated ? (
+  // RFC 0013 item 18: a list `notice` on the first page is drawn beside the over-cap message,
+  // as a table draws one. Either, both, or neither.
+  const notice = (() => {
+    if (here?.status !== "loaded") return undefined;
+    const server =
+      here.notice !== undefined ? (
+        <p role="status" data-yadad-page-notice="" data-tone={here.notice.tone}>
+          {here.notice.text}
+        </p>
+      ) : undefined;
+    const overCap = here.truncated ? (
       <p data-yadad-calendar-notice="">
         Showing the first {NUMBER.format(here.records.length)} of {NUMBER.format(here.total)} entries in this range. {offersWeek ? "Switch to a week or narrow the filter." : "Narrow the filter."}
       </p>
     ) : undefined;
+    if (server === undefined) return overCap;
+    if (overCap === undefined) return server;
+    return (
+      <>
+        {server}
+        {overCap}
+      </>
+    );
+  })();
 
   // Opens on today: once, when the first range has loaded, bring today's cell into
   // view (on a phone the row is often below the fold). The component owns the
@@ -676,6 +711,8 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
         weekdays={weekdayLabels(days[0]?.weekday ?? weekStartsOn, undefined, mode === "month" ? 7 : periodLength(mode))}
         days={days}
         {...(view.listStart ? { listStart: view.listStart } : {})}
+        {...(view.phoneLayout !== undefined ? { phoneLayout: view.phoneLayout } : {})}
+        {...(chosenDay !== undefined ? { chosenDay } : {})}
         legend={legend.map(({ slot, label, color }) => (color === undefined ? { slot, label } : { slot, label, color }))}
         loading={here === undefined}
         {...(notice ? { notice } : {})}
@@ -684,6 +721,7 @@ function CalendarBody({ ready, params, entity, view, registry, dataSources, enti
         onPrevious={() => navigate(() => setAnchor((a) => shiftAnchor(a, mode, -1)))}
         onNext={() => navigate(() => setAnchor((a) => shiftAnchor(a, mode, 1)))}
         onToday={() => navigate(() => setAnchor(calendarToday(clock())))}
+        {...(view.chosen !== undefined && onChosen !== undefined ? { onDayChosen: onChosen } : {})}
         {...(onOpen
           ? {
               onOpenEntry: (id: string) => {

@@ -2,7 +2,7 @@
 // RFC 0013 item 18 (card 110t): a calendar's chosen day and the phone month grid.
 // The must-fail proof for the card runs these files on the code before the change.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { CalendarProps, CalendarView, DataAdapter, EntityDocument, Query, Registry, TableView } from "@yadad/core";
+import type { CalendarProps, CalendarView, DataAdapter, EntityDocument, ParamValues, Query, Registry, TableView } from "@yadad/core";
 import { createMemoryAdapter } from "@yadad/runtime";
 import { mockRegistry, waitForRows } from "@yadad/testing";
 import type { ReactNode } from "react";
@@ -58,7 +58,7 @@ interface Options {
   readonly view?: CalendarView;
   readonly adapter?: DataAdapter;
   readonly registry?: Registry<ReactNode>;
-  readonly params?: Record<string, unknown>;
+  readonly params?: ParamValues;
   readonly onChosen?: (day: string) => void;
   readonly now?: Date | undefined;
 }
@@ -154,8 +154,9 @@ describe("a chosen day (RFC 0013 item 18)", () => {
     expect(chosen).toEqual([]);
   });
 
-  test("a day chosen in another month marks no visible day and draws the same", async () => {
-    await open({ view: chosenCalendar, params: { day: "2026-11-05" }, onChosen: () => undefined });
+  test("a day chosen outside the visible grid marks no day and draws the same", async () => {
+    // The October grid runs 27 Sep – 7 Nov, so a December day is in no cell.
+    await open({ view: chosenCalendar, params: { day: "2026-12-05" }, onChosen: () => undefined });
     expect(screen.getByRole("heading", { name: "October 2026" })).toBeTruthy();
     expect(document.querySelector("[data-chosen='true']")).toBeNull(); // the mark is outside the grid
     expect(screen.getAllByRole("gridcell")).toHaveLength(42);
