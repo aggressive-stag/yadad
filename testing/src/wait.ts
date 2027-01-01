@@ -50,9 +50,20 @@ function assertSettled(container: HTMLElement): void {
   if (reading.length > 0) throw new Error(`${reading.length} table view(s) are still reading their rows.`);
 }
 
+/** Options for {@link waitForSettled}. */
+export interface WaitForSettledOptions {
+  /**
+   * Give up after this many milliseconds instead of Testing Library's default of 1000. A bounded wait lets a
+   * test that deliberately holds a read (or gates a save) assert the loading state without hanging: the wait
+   * returns as soon as the view settles, or gives up at the bound. The caller swallows the timeout when the
+   * loading state is the thing under test.
+   */
+  readonly timeout?: number;
+}
+
 /** Wait until nothing under `container` reports busy. Returns the container. */
-export async function waitForSettled(container: HTMLElement = document.body): Promise<HTMLElement> {
-  await waitFor(() => assertSettled(container));
+export async function waitForSettled(container: HTMLElement = document.body, options: WaitForSettledOptions = {}): Promise<HTMLElement> {
+  await waitFor(() => assertSettled(container), { timeout: options.timeout ?? 1000 });
   return container;
 }
 

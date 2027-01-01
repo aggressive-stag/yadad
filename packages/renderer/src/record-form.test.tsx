@@ -5,7 +5,7 @@ import { AdapterError, ForbiddenError } from "@yadad/core";
 import type { DashboardView, DataAdapter, DataRecord, EntityDocument, FormView, ParamValues, RecordPermissions, TableView } from "@yadad/core";
 import { createDraftStore, createMemoryAdapter } from "@yadad/runtime";
 import type { DraftStorage } from "@yadad/runtime";
-import { mockRegistry } from "@yadad/testing";
+import { mockRegistry, waitForSettled } from "@yadad/testing";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { DashboardRenderer } from "./dashboard-renderer.js";
@@ -99,7 +99,14 @@ const memoryStorage = (): DraftStorage & { readonly data: Map<string, string> } 
   return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
 };
 const draftsOn = (storage = memoryStorage()) => ({ storage, drafts: { store: createDraftStore(storage, { scope: "u" }), debounceMs: 0 } });
-const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+// Card 127: a record read may still be in flight — a real backend answers slower than a microtask,
+// and a fixed tick asserts before the form is drawn. Wait for the view to settle (the form's loading
+// marker cleared, a table's rows drawn) instead of a fixed delay. The wait is bounded so a read the
+// test deliberately holds (`state.held`) or a gated save does not hang it: those tests assert the
+// loading state themselves and then release the read.
+const tick = async (): Promise<void> => {
+  await waitForSettled(document.body, { timeout: 200 }).catch(() => undefined);
+};
 
 async function mount(adapter: DataAdapter, view: FormView, values: ParamValues | undefined, extra: Partial<FormRendererProps> = {}) {
   const documents = docs(view);
