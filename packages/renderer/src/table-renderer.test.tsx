@@ -124,7 +124,8 @@ describe("TableRenderer", () => {
       },
     };
     render(<TableRenderer entity={entity} view={view} registry={mockRegistry} dataSources={new Map([["default", locked]])} />);
-    await screen.findAllByRole("row");
+    // Card 127: wait for the drawn rows; the "Loading…" cell is a row too, with no Edit button.
+    await waitForRows(document.body);
     const firstRow = screen.getAllByRole("row")[1]!;
     fireEvent.click(within(firstRow).getByRole("button", { name: "Edit" })); // the row has an editable field left: done
     const row = screen.getAllByRole("row")[1]!;
@@ -144,7 +145,8 @@ describe("TableRenderer", () => {
     await db.create("note", { body: "home only", tags: ["home"] }, { entityRevision: 1 });
     await db.create("note", { body: "no tags" }, { entityRevision: 1 });
     render(<TableRenderer entity={tagEntity} view={tagView} registry={mockRegistry} dataSources={new Map([["default", db]])} />);
-    await screen.findAllByRole("row");
+    // Card 127: wait for the drawn rows before reading their cells.
+    await waitForRows(document.body);
     const bodies = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0]?.textContent);
     expect(bodies().sort()).toEqual(["home only", "no tags", "urgent one"]);
     const chipInput = () => screen.getByTestId("input-tags") as HTMLInputElement;
@@ -492,7 +494,8 @@ describe("RFC 0008 surfaces (card 47e)", () => {
     expect(pager.querySelector("span")?.textContent).toBe("Page 1 of 3");
     fireEvent.click(within(pager).getByRole("button", { name: "Next" }));
     await waitFor(() => expect(pager.querySelector("span")?.textContent).toBe("Page 2 of 3"));
-    expect(days()).toEqual(["2026-10-02"]);
+    // Card 127: the pager label moves with the click; the page's rows land with its read.
+    await waitFor(() => expect(days()).toEqual(["2026-10-02"]));
   });
 
   // RFC 0009 item 5: named saved filters as chips. The renderer draws them and
@@ -595,7 +598,9 @@ describe("RFC 0010 items 4, 5, 6, 8 (card 48j)", () => {
     await db.create("note", { sid: "s1", body: "alpha", state: "pending", flag: true }, { entityRevision: 1 });
     await db.create("note", { sid: "s2", body: "beta", state: "done", flag: false }, { entityRevision: 1 });
     render(<TableRenderer entity={noteEntity} view={v} registry={registry} dataSources={new Map([["default", db]])} />);
-    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(1));
+    // Card 127: a table reports nothing as busy while it reads; the header plus the "Loading…" cell
+    // are already two rows, so wait for the drawn rows themselves, not a row count.
+    await waitForRows(document.body);
     return db;
   }
 
@@ -734,6 +739,7 @@ describe("a sort key that goes through a reference field (card 116)", () => {
     await setupVia();
     fireEvent.click(within(header("Name")).getByRole("button"));
     await waitFor(() => expect(header("Name").getAttribute("aria-sort")).toBe("ascending"));
-    expect(names()).toEqual(["s1", "s2"]);
+    // Card 127: the header marks itself at once; the rows re-sort when the new read lands.
+    await waitFor(() => expect(names()).toEqual(["s1", "s2"]));
   });
 });
