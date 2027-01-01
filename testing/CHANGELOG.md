@@ -2,6 +2,12 @@
 
 > **Upgrade notes (0.12 and 0.13.1).** Hand-written `checkViewStates` drivers must pass `state.render.savedFilter` to `TableRenderer`'s `savedFilter` (and the other `state.render` keys the README lists), or the `saved-filter` check fails. Since runtime 0.14.1, states skipped silently before (labelled select values, entities with a `readOnly` value) are generated and checked, so expect new failures that are real. A `readOnly` field keeps its `field:<id>` axis only when a view condition references it. The calendar `done-missing` check respects `maxEntriesPerDay`. See "Upgrading hand-written drivers" in the README.
 
+## 0.29.0
+
+### Minor Changes
+
+- waitForSettled now waits for a table view that is still reading its rows. A table reports nothing as busy while it reads: during a read it draws no rows and its empty cell says "Loading…", so waitForSettled returned before the rows were there and tests asserted into the race — green on a fast adapter, red on a slow one. It now also waits for those rows. A table that already has rows is never "still reading", and one that reads to empty settles as soon as its empty words replace "Loading…", so a genuinely-empty table still settles. A new `timeout` option bounds the wait: it gives up after that many milliseconds instead of Testing Library's default of 1000, so a test that deliberately holds a read or gates a save can assert the loading state without hanging — the caller swallows the timeout when the loading state is the thing under test. The option is optional and the row wait only extends a wait that was already incomplete, so existing calls keep working.
+
 ## 0.28.0
 
 ### Minor Changes
