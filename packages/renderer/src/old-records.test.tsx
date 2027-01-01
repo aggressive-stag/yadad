@@ -6,7 +6,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { DataAdapter, EntityDocument, FieldValue, RecordValues, TableView } from "@yadad/core";
 import { createMemoryAdapter } from "@yadad/runtime";
-import { mockRegistry } from "@yadad/testing";
+import { mockRegistry, waitForRows } from "@yadad/testing";
 import { afterEach, describe, expect, test } from "vitest";
 import { TableRenderer } from "./table-renderer.js";
 
@@ -54,8 +54,9 @@ async function open(values: RecordValues, entityRevision: number): Promise<{ cal
     },
   };
   render(<TableRenderer entity={entity} view={view} registry={mockRegistry} dataSources={new Map([["default", adapter]])} />);
-  await screen.findAllByRole("row");
-  await waitFor(() => expect(screen.getAllByRole("row").length).toBe(2));
+  // Card 127: the "Loading…" cell is a row too, so a row count passes before the read lands;
+  // wait for the drawn row itself.
+  await waitForRows(document.body);
   return { calls, db, row: () => screen.getAllByRole("row")[1]! };
 }
 
