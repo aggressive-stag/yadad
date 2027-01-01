@@ -143,7 +143,9 @@ describe("row action", () => {
     if (!a) throw new Error("no a");
     render(<TableRenderer entity={entity} view={a} registry={mockRegistry} dataSources={dataSources} documents={docs} />);
     for (const next of ["b", "c", "d"]) {
-      await screen.findAllByText("2026-10-01");
+      // Card 127: the level below stays in the DOM, hidden, so a text wait matches its rows too;
+      // wait for a visible Open button — the row action of the level being drilled.
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /^Open / }).length).toBeGreaterThan(0));
       fireEvent.click(screen.getAllByRole("button", { name: /^Open / })[0] as HTMLElement);
       await screen.findByRole("heading", { name: new RegExp(`^${next}:`) });
     }
@@ -282,6 +284,10 @@ describe("dashboard drills keyed by widget (RFC 0010 item 1)", () => {
     const step = { viewId: "history", bindings: { exercise: "Bench" } };
     const r = render(ui(dataSources, { w1: [step] }, () => undefined));
     await screen.findByRole("heading", { name: "Exercise history: Exercise = Bench" });
+    // Card 127: the hidden base level reads when it mounts, and the focus restore needs its Bench
+    // row's Open button; wait for that row in w1 before going Back.
+    const w1 = document.querySelectorAll<HTMLElement>("[data-yadad-grid-item]")[0]!;
+    await waitFor(() => expect(within(w1).queryAllByText(/Open Exercise history — Bench/).length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     r.rerender(ui(dataSources, { w1: [] }, () => undefined));
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Open Exercise history — Bench (2026-10-02)"));
