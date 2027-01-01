@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Condition, DashboardView, DataAdapter, EntityDocument, FormView, Registry, SeriesWidgetProps, TableView, ViewDocument } from "@yadad/core";
 import { createMemoryAdapter } from "@yadad/runtime";
-import { mockRegistry, waitForSettled } from "@yadad/testing";
+import { mockRegistry, waitForRows, waitForSettled } from "@yadad/testing";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ReactNode } from "react";
 import { DashboardRenderer } from "./dashboard-renderer.js";
@@ -238,7 +238,9 @@ describe("DashboardRenderer", () => {
     const onChanged = vi.fn();
     const onSaved = vi.fn();
     render(<DashboardRenderer dashboard={dash} documents={{ entities: new Map([["set", entity]]), views: new Map([[editableTable.id, editableTable]]) }} registry={mockRegistry} dataSources={new Map([["default", db]])} onChanged={onChanged} onSaved={onSaved} />);
-    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
+    // Card 127: the "Loading…" cell is a row too, so a row count passes before the read lands;
+    // wait for the drawn row whose Edit button the test presses.
+    await waitForRows(document.body);
     const row = () => screen.getAllByRole("row")[1]!;
     fireEvent.click(within(row()).getByRole("button", { name: "Edit" }));
     fireEvent.click(within(row()).getByRole("checkbox", { name: "Warm-up" }));
