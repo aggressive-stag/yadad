@@ -8,6 +8,18 @@ const MOCK_ROWS = '[data-testid^="row-"]:not([data-testid^="row-actions-"]), [da
 /** What a view that is still loading reports: `aria-busy`, a loading quick filter, or the series widget's loading marker. */
 const BUSY = '[aria-busy="true"], [data-yadad-filter-loading], [data-testid="series-loading"]';
 
+/**
+ * Card 127: a table view reports nothing as busy while it reads its rows. During a read it draws no rows and
+ * its empty cell says "Loading…"; once the read lands it draws the rows, or the empty words when there are
+ * none. A view that is still reading must not settle a wait, or the helper returns before the rows are there.
+ * The empty cell is only drawn when no rows are, so a table that has rows is never "still reading", and a
+ * table that reads to empty settles as soon as its empty words replace "Loading…".
+ */
+function tableStillReading(view: HTMLElement): boolean {
+  if (view.querySelector(MOCK_ROWS) !== null) return false;
+  return (view.textContent ?? "").includes("Loading…");
+}
+
 /** Options for {@link waitForRows}. */
 export interface WaitForRowsOptions {
   /** Only look inside this view (the renderer's `data-yadad-table-view`, `-board-view` or `-calendar-view` id). */
@@ -25,9 +37,17 @@ function scope(container: HTMLElement, view: string | undefined): HTMLElement {
   return found;
 }
 
+/** Every table view at or under `root` that is still reading its rows (card 127): no rows drawn, empty cell saying "Loading…". */
+function readingTables(root: HTMLElement): HTMLElement[] {
+  const candidates = [root, ...root.querySelectorAll<HTMLElement>("[data-yadad-table-view]")];
+  return candidates.filter((el) => el.hasAttribute("data-yadad-table-view") && tableStillReading(el));
+}
+
 function assertSettled(container: HTMLElement): void {
   const busy = container.querySelectorAll(BUSY);
   if (busy.length > 0) throw new Error(`${busy.length} element(s) still report loading.`);
+  const reading = readingTables(container);
+  if (reading.length > 0) throw new Error(`${reading.length} table view(s) are still reading their rows.`);
 }
 
 /** Wait until nothing under `container` reports busy. Returns the container. */
