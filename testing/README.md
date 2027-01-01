@@ -44,7 +44,9 @@ const rows = await waitForRows(container, { view: "log", count: 3 }); // exactly
 await waitForSettled(container); // nothing under the container reports busy
 ```
 
-`waitForSettled` waits until no element reports `aria-busy="true"`, a loading quick filter or the series loading marker. `waitForRows` also waits for the view's rows (table rows, board cards and calendar entries of the mock registry; pass `rowSelector` for another registry) and resolves with them. `view` limits it to one view's id; `count` makes it wait for exactly that many.
+`waitForSettled` waits until no element reports `aria-busy="true"`, a loading quick filter or the series loading marker, **and until no table view is still reading its rows** — a table that has drawn no rows and whose empty cell says "Loading…" (card 127; a table that already has rows is never "still reading", and one that reads to empty settles when its empty words replace "Loading…"). Pass `timeout` for a bounded wait: it gives up after that many milliseconds instead of Testing Library's default of 1000, so a test that deliberately holds a read or gates a save can assert the loading state without hanging — swallow the timeout when the loading state is the thing under test. `waitForRows` also waits for the view's rows (table rows, board cards and calendar entries of the mock registry; pass `rowSelector` for another registry) and resolves with them. `view` limits it to one view's id; `count` makes it wait for exactly that many.
+
+**Wait for data, not ticks.** A view draws its rows asynchronously and a slow adapter only widens the gap, so an assertion made after a fixed `setTimeout`/`tick()` races the read: it passes on a fast adapter and fails on a slow one. Wait for the outcome you are about to assert — `waitForRows` for a table's rows, `findBy*`/`waitFor` for a form's fields, a conflict or gone message, a reloaded value, a resolved reference label — never for a length of time. `waitForSettled` now catches a table that is still reading, but it cannot see a form, a board card's resolved label, or a value a reload is about to replace; those still need an explicit wait.
 
 ## Source states
 
