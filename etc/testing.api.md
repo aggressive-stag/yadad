@@ -100,7 +100,12 @@ export interface WaitForRowsOptions {
 }
 
 // @public
-export function waitForSettled(container?: HTMLElement): Promise<HTMLElement>;
+export function waitForSettled(container?: HTMLElement, options?: WaitForSettledOptions): Promise<HTMLElement>;
+
+// @public
+export interface WaitForSettledOptions {
+    readonly timeout?: number;
+}
 
 // (No @packageDocumentation comment for this package)
 
