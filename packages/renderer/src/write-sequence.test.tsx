@@ -172,6 +172,12 @@ async function move(kind: Kind): Promise<void> {
   fireEvent.submit(form);
   await settled();
 }
+// Card 127 (Category B): settled() is a 0ms flush on purpose. This suite builds its races with the
+// held/answers queues above — they, not a timer, decide when each read and write lands — and several
+// tests assert state while a read is still held. A settle that waited for rows would block on those
+// held reads and deadlock, so it stays a flush. Under a uniform per-read delay (the slow-adapter
+// harness) the delay lands inside the read wrapper and skews this constructed timing; those failures
+// are an artifact of the harness, not a wait-for-data bug — the committed suite runs clean without it.
 const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
 async function annotate(text: string): Promise<void> {
