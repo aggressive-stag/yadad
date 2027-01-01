@@ -114,6 +114,9 @@ describe.each<Kind>(["form", "dialog", "record", "row"])("a restored draft: %s",
     expect(s.update).not.toHaveBeenCalled();
     expect((await s.now()).values["title"]).toBe("Theirs");
     await again.load();
+    // Card 127: loading the latest version re-reads the record; the clash note and the new base land
+    // only when that read does, so wait for it instead of saving into the race.
+    await waitFor(() => expect(again.text()).toContain("Loaded the latest version"));
     expect(again.text()).toContain("Theirs");
     await again.save();
     await waitFor(async () => expect((await s.now()).values["title"]).toBe("Mine"));
@@ -151,6 +154,8 @@ describe.each<Kind>(["form", "dialog", "record", "row"])("a restored draft: %s",
     await again.save();
     expect(s.update).not.toHaveBeenCalled();
     await again.load();
+    // Card 127: the re-read behind "Load the latest version" is a real read; wait for it before saving.
+    await waitFor(() => expect(again.text()).toContain("Loaded the latest version"));
     await again.save();
     await waitFor(async () => expect((await s.now()).values).toMatchObject({ title: "Mine", note: "their note" }));
   });
@@ -219,7 +224,8 @@ describe.each<Kind>(["form", "dialog", "record", "row"])("a restored draft: %s",
     const again = await open(kind, s);
     await s.db.delete("task", s.record.id, { entityRevision: 1, baseVersion: (await s.now()).version });
     await again.load();
-    expect(again.text()).toContain("no longer exists");
+    // Card 127: the re-read behind "Load the latest version" is a real read; the gone message lands with it.
+    await waitFor(() => expect(again.text()).toContain("no longer exists"));
     expect(again.input("title").value).toBe("Mine");
   });
 });
