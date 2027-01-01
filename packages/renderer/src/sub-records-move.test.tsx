@@ -252,6 +252,9 @@ describe("a movable checklist", () => {
     await waitFor(() => expect(said()).toBe("This list was changed elsewhere, so nothing was moved."));
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
     // Moving now, with the newer title read, goes through; the open edit still holds the older one.
+    // Card 127: the conflict's reload brings the newer title, and the move control names the row by it;
+    // wait for the control instead of pressing into the race.
+    await waitFor(() => expect(screen.getByRole("group", { name: "Move Theirs" })).toBeTruthy());
     press("Theirs", "Move down");
     await waitFor(() => expect(said()).toBe("Moved Theirs to position 2 of 3."));
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
@@ -311,7 +314,13 @@ describe("a movable checklist", () => {
 
     test("takes 1 on an empty list", async () => {
       const { db } = await seeded([]);
-      show(db);
+      // Card 127: the empty cell says "No rows yet." while the list is still reading, and a new row
+      // takes no position until the read says the list is empty. Nothing on screen tells the two
+      // apart, so count the read and wait for it to have answered.
+      let reads = 0;
+      const counted: DataAdapter = { ...db, find: async (e, q) => { const r = await db.find(e, q); reads += 1; return r; } };
+      show(counted);
+      await waitFor(() => expect(reads).toBeGreaterThan(0));
       await screen.findByText("No rows yet.");
       await add("New");
       await shows("New");
