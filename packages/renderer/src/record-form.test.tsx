@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // RFC 0013 item 4: a form for the record a param names.
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdapterError, ForbiddenError } from "@yadad/core";
 import type { DashboardView, DataAdapter, DataRecord, EntityDocument, FormView, ParamValues, RecordPermissions, TableView } from "@yadad/core";
 import { createDraftStore, createMemoryAdapter } from "@yadad/runtime";
@@ -240,8 +240,10 @@ describe("record: saving", () => {
     await save();
     expect(input("Notes").value).toBe("mine");
     await press("Load the latest version");
+    // Card 127: loading the latest version re-reads the record; the form keeps the old record
+    // while that read is out, so wait for the clash note instead of a fixed tick.
+    await waitFor(() => expect(text()).toContain("Also changed by someone else: Notes (now theirs)"));
     expect(input("Notes").value).toBe("mine");
-    expect(text()).toContain("Also changed by someone else: Notes (now theirs)");
     await save();
     expect((await stored(s.db, s.squat)).notes).toBe("mine");
   });
@@ -354,12 +356,15 @@ describe("record: drafts", () => {
 });
 
 describe("record: read again while open", () => {
+  // Card 127: a reload does not clear the record the form holds and draws no loading marker
+  // while the re-read is out, so waitForSettled cannot see it. Each test waits for its own
+  // outcome — the reloaded values, the clash note, or the gone message — instead of a tick.
   test("with nothing typed it shows the new values", async () => {
     const s = await seeded();
     const view = await mount(s.adapter, details, { exercise: s.squat });
     await change(s.db, s.squat, { notes: "theirs" });
     await view.to({ exercise: s.squat }, { reloadKey: 1 });
-    expect(input("Notes").value).toBe("theirs");
+    await waitFor(() => expect(input("Notes").value).toBe("theirs"));
   });
 
   test("a change elsewhere in the record keeps the text and saves over the new version", async () => {
@@ -368,7 +373,7 @@ describe("record: read again while open", () => {
     type("Notes", "mine");
     await change(s.db, s.squat, { name: "Back squat" });
     await view.to({ exercise: s.squat }, { reloadKey: 1 });
-    expect([input("Name").value, input("Notes").value]).toEqual(["Back squat", "mine"]);
+    await waitFor(() => expect([input("Name").value, input("Notes").value]).toEqual(["Back squat", "mine"]));
     await save();
     expect(await stored(s.db, s.squat)).toMatchObject({ name: "Back squat", notes: "mine" });
   });
@@ -379,12 +384,12 @@ describe("record: read again while open", () => {
     type("Notes", "mine");
     await change(s.db, s.squat, { notes: "theirs" });
     await view.to({ exercise: s.squat }, { reloadKey: 1 });
+    await waitFor(() => expect(text()).toContain("Someone else changed this while you were typing."));
     expect(input("Notes").value).toBe("mine");
-    expect(text()).toContain("Someone else changed this while you were typing.");
     await save();
     expect((await stored(s.db, s.squat)).notes).toBe("theirs");
     await press("Load the latest version");
-    expect(text()).toContain("Notes (now theirs)");
+    await waitFor(() => expect(text()).toContain("Notes (now theirs)"));
     await save();
     expect((await stored(s.db, s.squat)).notes).toBe("mine");
   });
@@ -394,7 +399,7 @@ describe("record: read again while open", () => {
     const view = await mount(s.adapter, details, { exercise: s.squat });
     await s.db.delete("exercise", s.squat);
     await view.to({ exercise: s.squat }, { reloadKey: 1 });
-    expect(text()).toContain("This record no longer exists.");
+    await waitFor(() => expect(text()).toContain("This record no longer exists."));
     noForm();
   });
 
@@ -404,8 +409,8 @@ describe("record: read again while open", () => {
     type("Notes", "mine");
     await s.db.delete("exercise", s.squat);
     await view.to({ exercise: s.squat }, { reloadKey: 1 });
+    await waitFor(() => expect(text()).toContain("This record no longer exists. What you typed is still here, but it cannot be saved."));
     expect(input("Notes").value).toBe("mine");
-    expect(text()).toContain("This record no longer exists. What you typed is still here, but it cannot be saved.");
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.submit(form());
     await tick();
@@ -444,8 +449,10 @@ describe("record: read again while open", () => {
     type("Notes", "mine");
     await s.db.delete("exercise", s.squat);
     await save();
+    // Card 127: the save's not-found error says so at once, but the form only stops offering Save
+    // once its re-read of the gone record lands — a real read. Wait for the gone banner.
+    await waitFor(() => expect(text()).toContain("This record no longer exists. What you typed is still here, but it cannot be saved."));
     expect(input("Notes").value).toBe("mine");
-    expect(text()).toContain("This record no longer exists.");
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 });
@@ -478,7 +485,8 @@ describe("record: can", () => {
     type("Notes", "x");
     s.can.set(s.squat, { fields: { name: false } });
     await view.to({ exercise: s.squat }, { reloadKey: 1 });
-    expect(text()).toContain("You may not change this now, so it will not be saved: Name (Mine)");
+    // Card 127: the re-read that brings the new `can` is a real read; wait for its outcome.
+    await waitFor(() => expect(text()).toContain("You may not change this now, so it will not be saved: Name (Mine)"));
     await save();
     expect(s.calls.at(-1)).toBe(`update exercise ${s.squat} {"notes":"x"}`);
     expect(text()).toContain("Name (Mine)");
