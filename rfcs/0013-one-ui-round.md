@@ -658,7 +658,7 @@ Added on 2026-12-31 for card 113, after this round's verdicts: a to-do app found
 
 ### 19. A chosen day, and a month grid on phones
 
-**Implemented** (card 110t): `@yadad/core` 0.37.0, `@yadad/runtime` 0.39.0, `@yadad/renderer` 0.45.0, `@yadad/editor` 0.34.0 and `@yadad/testing` 0.28.0. The components release that draws it (yadad-components card 58) follows this one.
+**Implemented** (card 110t): `@yadad/core` 0.37.0, `@yadad/runtime` 0.39.0, `@yadad/renderer` 0.45.0, `@yadad/editor` 0.34.0 and `@yadad/testing` 0.28.0. The components release that draws it (yadad-components card 58) is `@yadad/components` 0.56.0.
 
 **Source.** The first app to build a calendar page with the chosen day's records below it had to catch presses on `data-part` names — which are not a contract — and paint the chosen day itself. On a phone the month became a list of every day of the period, about 1,900 px high, so the chosen day's records were far down the page. Added 2026-12-31, from that app's feedback.
 
