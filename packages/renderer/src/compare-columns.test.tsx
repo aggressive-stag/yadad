@@ -111,7 +111,10 @@ describe("compare columns", () => {
     // page 2: rows "one two three" and "one two three four"
     const next = screen.getByRole("button", { name: "Next" }) as HTMLButtonElement;
     next.click();
-    await waitFor(() => expect(bodyCells()).toHaveLength(2)); // NOT 3: the edge row stays out of the table
+    // Card 127: both pages hold two rows, so a count wait passes on page 1; wait for page 2's first
+    // row content, then check the edge row stayed out of the table.
+    await waitFor(() => expect(visibleText(bodyCells()[0]!)).toBe("one two three"));
+    expect(bodyCells()).toHaveLength(2); // NOT 3: the edge row stays out of the table
     const [first] = bodyCells();
     expect(visibleText(first!)).toBe("one two three");
     expect(marks(first!)).toBe("+ three"); // diffed against page 1's last row, loaded from beyond the edge
