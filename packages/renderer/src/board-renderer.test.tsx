@@ -168,8 +168,8 @@ describe("groupings", () => {
     const find = vi.spyOn(db, "find");
     render(<BoardRenderer entity={entity} view={{ ...board, groupBy: [{ field: "assignee" }] }} registry={mockRegistry} dataSources={new Map([["default", db]])} entities={documents.entities} />);
     await waitForSettled(document.body);
-    const headings = await screen.findAllByRole("heading", { level: 4 });
-    expect(headings.map((h) => h.textContent)).toEqual(["Ada (1)"]);
+    // Card 127: the column's label is the target record's resolved name — a real read; wait for it.
+    await waitFor(() => expect(screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Ada (1)"]));
     // only the card find ran — no query against the target entity (the cap and the latency both stand down)
     expect(find.mock.calls.filter(([e]) => e === "person")).toHaveLength(0);
   });
@@ -363,6 +363,8 @@ describe("moving a card", () => {
     const { db, ids } = await open();
     groupBy("assignee");
     await screen.findByTestId(`column-v:${ids["Bo"]}`);
+    // Card 127: the move announces the column by its resolved label — a real read; wait for it.
+    await waitFor(() => expect(column(`v:${ids["Bo"]}`).getAttribute("aria-label")).toContain("Bo"));
     moveTo("Pay rent", `v:${ids["Bo"]}`);
     await waitFor(() => expect(status()).toBe("Moved Pay rent to Bo"));
     expect((await db.findOne("task", ids["Pay rent"]!))?.values["assignee"]).toBe(ids["Bo"]);
@@ -419,6 +421,7 @@ describe("moving a card", () => {
               <div
                 key={col.id}
                 data-testid={`column-${col.id}`}
+                aria-label={`${col.label}, ${col.cards.length} cards`}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
@@ -446,6 +449,8 @@ describe("moving a card", () => {
   test("a card moved out of the empty column by the Move to… control ends up in exactly one column and stays after a reload", async () => {
     const { db, ids, rerender } = await open({ groupBy: "assignee" });
     await screen.findByTestId(`column-v:${ids["Ada"]}`);
+    // Card 127: the move announces the column by its resolved label — a real read; wait for it.
+    await waitFor(() => expect(column(`v:${ids["Ada"]}`).getAttribute("aria-label")).toContain("Ada"));
     expect(titles("empty")).toContain("Unsorted");
     moveTo("Unsorted", `v:${ids["Ada"]}`);
     await waitFor(() => expect(status()).toBe("Moved Unsorted to Ada"));
@@ -463,6 +468,8 @@ describe("moving a card", () => {
   test("a card dropped from the empty column onto a person column ends up in exactly one column and stays after a reload", async () => {
     const { db, ids, rerender } = await openWithDrop({ groupBy: "assignee" });
     await screen.findByTestId(`column-v:${ids["Ada"]}`);
+    // Card 127: the move announces the column by its resolved label — a real read; wait for it.
+    await waitFor(() => expect(column(`v:${ids["Ada"]}`).getAttribute("aria-label")).toContain("Ada"));
     fireEvent.drop(screen.getByTestId(`column-v:${ids["Ada"]}`), {
       dataTransfer: fakeDataTransfer([
         [DRAG_TYPE, ids["Unsorted"]!],
