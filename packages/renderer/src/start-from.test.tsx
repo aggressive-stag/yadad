@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { DashboardView, DataAdapter, EntityDocument, FormView, ParamValues, Query, TableView } from "@yadad/core";
 import { createDraftStore, createMemoryAdapter } from "@yadad/runtime";
 import type { DraftStorage } from "@yadad/runtime";
-import { mockRegistry } from "@yadad/testing";
+import { mockRegistry, waitForRows } from "@yadad/testing";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DashboardRenderer } from "./dashboard-renderer.js";
@@ -123,12 +123,14 @@ const save = async (): Promise<void> => {
   await press();
 };
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+// Card 127: a `startFrom` read is a real read; a fixed tick asserts before it lands. Tests wait for the
+// copied values (or the outcome they need) with `waitFor` instead of a tick.
 
 describe("startFrom: opening", () => {
   test("one read of one record fills the fields, and typing reads nothing more", async () => {
     const s = await seeded();
     await mount(s.adapter);
-    expect(shows()).toEqual(["60", "5"]);
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     type("Weight", "62");
     type("Weight", "625");
     type("Reps", "3");
@@ -140,7 +142,7 @@ describe("startFrom: opening", () => {
     const s = await seeded();
     const { storage, drafts } = draftsOn();
     await mount(s.adapter, log, { exercise: "squat" }, { drafts });
-    await tick();
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     expect(storage.data.size).toBe(0);
     await save();
     expect((await all(s.db)).at(-1)).toEqual({ exercise: "squat", weight: 60, reps: 5 });
@@ -218,7 +220,10 @@ describe("startFrom: opening", () => {
     const view: FormView = { ...log, startFrom: { view: "last_sets", fields: ["weight", "reps", "grip", "with"] }, sections: [{ id: "main", items: [{ field: "weight" }, { field: "reps" }, { field: "grip" }, { field: "with" }] }] };
     const s = slowDb();
     await mount({ ...found, create: s.db.create.bind(s.db) }, view);
-    await tick();
+    // Card 127: the copied reference is kept until its resolution — a real read — says the record is
+    // gone; wait for the copy to land and then for the forget, instead of a fixed tick.
+    await waitFor(() => expect(input("With").value).toBe("nobody"));
+    await waitFor(() => expect(input("With").value).toBe(""));
     expect(shows()).toEqual(["", ""]);
     expect(input("Grip").value).toBe("");
     await save();
@@ -235,6 +240,7 @@ describe("startFrom: opening", () => {
     };
     await mount(s.adapter, view, { exercise: "squat" }, { viewer: { facts: [{ fact: "role", value: "athlete" }] } as never });
     expect(screen.queryByLabelText("Weight")).toBeNull();
+    await waitFor(() => expect(input("Reps").value).toBe("4"));
     await save();
     expect((await all(s.db)).at(-1)).toEqual({ exercise: "squat", reps: 4 });
   });
@@ -242,7 +248,7 @@ describe("startFrom: opening", () => {
   test("initial wins where both give a value", async () => {
     const s = await seeded();
     await mount(s.adapter, { ...log, initial: [...log.initial!, { field: "reps", value: 12 }] });
-    expect(shows()).toEqual(["60", "12"]);
+    await waitFor(() => expect(shows()).toEqual(["60", "12"]));
   });
 
   test("editing a record reads nothing", async () => {
@@ -263,6 +269,7 @@ describe("startFrom: after a save", () => {
   test("the next form shows what was saved at once, with no second read, whatever others save", async () => {
     const s = await seeded();
     await mount(s.adapter);
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     s.state.held = true;
     type("Weight", "65");
     await s.db.create("set", { exercise: "squat", weight: 200, reps: 1, seq: 99 }, meta);
@@ -302,7 +309,7 @@ describe("startFrom: after a save", () => {
     const s = await seeded();
     const documents = docs(log);
     await act(async () => void render(<StrictMode><FormRenderer entity={set} view={log} registry={mockRegistry} documents={documents} dataSources={new Map([["default", s.adapter]])} params={{ exercise: "squat" }} /></StrictMode>));
-    expect(shows()).toEqual(["60", "5"]);
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
   });
 
   test("an answer from before the save is ignored", async () => {
@@ -318,6 +325,7 @@ describe("startFrom: after a save", () => {
   test("an emptied field stays empty", async () => {
     const s = await seeded();
     await mount(s.adapter);
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     type("Reps", "");
     await save();
     expect(shows()).toEqual(["60", ""]);
@@ -329,6 +337,7 @@ describe("startFrom: after a save", () => {
     const create = s.db.create.bind(s.db);
     const adapter: DataAdapter = { ...s.adapter, create: (...a) => new Promise((resolve) => (release = () => resolve(create(...a)))) };
     await mount(adapter);
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     type("Weight", "65");
     await save();
     type("Weight", "60");
@@ -353,6 +362,7 @@ describe("startFrom: after a save", () => {
     const s = await seeded();
     const view: FormView = { ...log, sections: [{ id: "main", items: [{ field: "exercise" }, { field: "weight" }, { field: "reps" }] }] };
     await mount(s.adapter, view);
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     type("Exercise", "bench");
     type("Weight", "45");
     s.state.held = true;
@@ -366,6 +376,7 @@ describe("startFrom: after a save", () => {
   test("reloadKey reads again: untouched fields follow, typed ones stay, a failure keeps what is shown", async () => {
     const s = await seeded();
     const view = await mount(s.adapter, log, { exercise: "squat" }, { reloadKey: 0 });
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     type("Weight", "77");
     await s.db.create("set", { exercise: "squat", weight: 100, reps: 2, seq: 9 }, meta);
     s.state.held = true;
@@ -409,9 +420,10 @@ describe("startFrom: a param changes", () => {
     const s = await seeded();
     const view: FormView = { ...log, sections: [{ id: "main", items: [{ field: "exercise" }, { field: "weight" }, { field: "reps" }] }] };
     const shown = await mount(s.adapter, view);
+    await waitFor(() => expect(shows()).toEqual(["60", "5"]));
     type("Weight", "80");
     await shown.to({ exercise: "bench" });
-    expect(shows()).toEqual(["80", "8"]);
+    await waitFor(() => expect(shows()).toEqual(["80", "8"]));
     expect(input("Exercise").value).toBe("bench");
   });
 });
@@ -438,21 +450,21 @@ describe("startFrom: batch and dashboard", () => {
     const table: TableView = { ...lastSets, id: "today", columns: [{ field: "reps", editable: true }] };
     const page: DashboardView = { kind: "dashboard", specVersion: 10, id: "page", revision: 1, params: [{ id: "exercise", label: "Exercise", type: "text" }], tabs: [{ id: "main", title: "Main", items: [{ id: "f", widget: "view", view: "log_set", x: 0, y: 0, w: 12, h: 1 }, { id: "t", widget: "view", view: "today", x: 0, y: 1, w: 12, h: 1 }] }] };
     await act(async () => void render(<DashboardRenderer dashboard={page} documents={docs(log, table, page)} registry={mockRegistry} dataSources={new Map([["default", s.adapter]])} params={{ exercise: "squat" }} />));
-    await tick();
     const form = document.querySelector<HTMLElement>("[data-yadad-form]")!;
     const oneRead = () => s.reads.filter((q) => q.page !== undefined && "limit" in q.page && q.page.limit === 1).length;
+    // Card 127: the form's `startFrom` read and the table's rows are real reads; wait for them.
+    await waitFor(() => expect(input("Weight", form).value).toBe("60"));
     expect(oneRead()).toBe(1);
-    expect(input("Weight", form).value).toBe("60");
     clock += 1000;
     await press(/^Save$/, form);
     await tick();
     expect(oneRead()).toBe(1);
     expect(input("Weight", form).value).toBe("60");
+    await waitForRows(document.body, { view: "today" });
     await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /^Edit/ })[0]!));
     const row = document.querySelector<HTMLElement>("[data-testid^='row-']:not([data-testid^='row-actions']) input")!;
     fireEvent.change(row, { target: { value: "9" } });
     await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "Save" })[1]!));
-    await tick();
-    expect(oneRead()).toBe(2);
+    await waitFor(() => expect(oneRead()).toBe(2));
   });
 });
