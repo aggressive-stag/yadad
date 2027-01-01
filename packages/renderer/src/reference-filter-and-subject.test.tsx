@@ -71,7 +71,8 @@ describe("reference quick filter (RFC 0011 item 3)", () => {
     const failing: DataAdapter = Object.assign(Object.create(db), { find: (entity: string, query: never) => (entity === "owner" ? Promise.reject(new Error("boom")) : db.find(entity, query)) }) as DataAdapter;
     show(failing);
     await waitFor(() => expect(document.querySelector("[data-yadad-filter-error]")?.textContent).toContain("boom"));
-    expect(titles()).toEqual(["one", "two"]);
+    // Card 127: the filter's read failed on its own schedule; the table's rows land with theirs.
+    await waitFor(() => expect(titles()).toEqual(["one", "two"]));
   });
 
   test("while loading, the control is disabled inside the filter", async () => {
