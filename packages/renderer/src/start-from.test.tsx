@@ -219,11 +219,23 @@ describe("startFrom: opening", () => {
     const found: DataAdapter = { ...createMemoryAdapter(), find: async (e, q) => (e === "set" ? { items: [{ id: "a", entityId: "set", entityRevision: 1, version: "1", values: { weight: 900, reps: 2.5, grip: "mixed", with: "nobody" } }], total: 1 } : db.find(e, q)) };
     const view: FormView = { ...log, startFrom: { view: "last_sets", fields: ["weight", "reps", "grip", "with"] }, sections: [{ id: "main", items: [{ field: "weight" }, { field: "reps" }, { field: "grip" }, { field: "with" }] }] };
     const s = slowDb();
-    await mount({ ...found, create: s.db.create.bind(s.db) }, view);
-    // Card 127: the copied reference is kept until its resolution — a real read — says the record is
-    // gone; wait for the copy to land and then for the forget, instead of a fixed tick.
-    await waitFor(() => expect(input("With").value).toBe("nobody"));
-    await waitFor(() => expect(input("With").value).toBe(""));
+    // Card 127: the copied reference is kept until its resolution — a real read of the target — says
+    // the record is gone, and only then is it forgotten. A fast adapter resolves it inside the mount's
+    // act, a slow one 30 ms later; count those reads and wait for the forget instead of a fixed tick.
+    let goneReads = 0;
+    const counted: DataAdapter = {
+      ...found,
+      findOne: async (e, id) => {
+        const r = await found.findOne(e, id);
+        if (e === "exercise") goneReads += 1;
+        return r;
+      },
+    };
+    await mount({ ...counted, create: s.db.create.bind(s.db) }, view);
+    await waitFor(() => {
+      expect(goneReads).toBeGreaterThan(0);
+      expect(input("With").value).toBe("");
+    });
     expect(shows()).toEqual(["", ""]);
     expect(input("Grip").value).toBe("");
     await save();
