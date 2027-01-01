@@ -577,7 +577,8 @@ describe("rolling N-day modes and listStart (RFC 0004 amendment, card 61c)", () 
     fireEvent.click(screen.getByRole("button", { name: "3 days" }));
     await waitFor(() => expect(last()).toEqual({ gte: "2026-10-15", lte: "2026-10-17" }));
     // the rolling period shows only its own entries
-    expect(screen.getByText("Pay rent")).toBeTruthy();
+    // Card 127: the range read is issued by the mode switch but lands later; wait for the entry.
+    await screen.findByText("Pay rent");
     expect(screen.queryByText("Book flights")).toBeNull(); // due 2026-10-20 is outside
 
     fireEvent.click(screen.getByRole("button", { name: "5 days" }));
@@ -847,7 +848,9 @@ describe("RFC 0008 surfaces (card 47e)", () => {
       box.focus();
       fireEvent.click(box);
       await waitFor(() => expect(status()).toMatch(/^Could not update Pay rent/));
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      // Card 127: the hiding filter bites on the reload; wait for the record to be gone (the reload
+      // landed and the focus logic has decided) instead of a fixed tick that races the re-read.
+      await waitFor(() => expect(screen.queryByRole("checkbox", { name: /Done: Pay rent/ })).toBeNull());
       expect(document.activeElement === document.body || document.activeElement === null).toBe(true);
     });
 
